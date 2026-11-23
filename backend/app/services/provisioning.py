@@ -66,7 +66,9 @@ async def execute_user_creation(
             exc_reason = f"บัญชี Local Account สร้างผ่าน Central IAM โดย {actor_username}"
 
             admin_user = db.query(AdminUser).filter(func.lower(AdminUser.username) == clean_username.lower()).first()
-            email_val = (request.email or "").strip() or f"{clean_username.lower()}@ciam.local"
+            from app.services.daily_digest_service import is_deliverable_email_domain
+            raw_email = (request.email or "").strip()
+            email_val = raw_email if (raw_email and is_deliverable_email_domain(raw_email)) else None
             if not admin_user:
                 admin_user = AdminUser(
                     username=clean_username,
@@ -87,6 +89,10 @@ async def execute_user_creation(
                 admin_user.locked_until = None
                 admin_user.must_change_password = must_change_pwd
                 admin_user.password_changed_at = now
+                if email_val:
+                    admin_user.email = email_val
+                elif admin_user.email and not is_deliverable_email_domain(admin_user.email):
+                    admin_user.email = None
                 if admin_user.role not in ["SUPER_ADMIN", "ADMIN"]:
                     admin_user.role = "PORTAL_USER"
 
@@ -94,7 +100,7 @@ async def execute_user_creation(
                 employee_id=request.employee_id.strip() if request.employee_id else None,
                 username=clean_username,
                 full_name=request.full_name.strip(),
-                email=request.email.strip() if request.email else None,
+                email=email_val,
                 department=request.department.strip() if request.department else None,
                 telephone=request.telephone.strip() if request.telephone else None,
                 telegram_id=request.telegram_id.strip() if request.telegram_id else None,

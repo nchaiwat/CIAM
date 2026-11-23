@@ -829,14 +829,37 @@ def init_db():
         if cleared_emails > 0 or cleared_depts > 0:
             logger.info("Cleaned up %d non-M365 emails and %d non-OU departments", cleared_emails, cleared_depts)
 
-        # Auto-heal: sanitize admin email addresses (strip any stray non-ascii or thai karants)
-        from app.services.daily_digest_service import sanitize_email_address
+        # Auto-heal: sanitize admin & identity email addresses and purge non-routable local domains (e.g. @ciam.local)
+        from sqlalchemy.orm.attributes import flag_modified
+        from app.services.daily_digest_service import sanitize_email_address, is_deliverable_email_domain, _clean_recipient_list
         all_admins = db.query(AdminUser).filter(AdminUser.email != None).all()
         for a in all_admins:
-            clean_em = sanitize_email_address(a.email)
-            if clean_em and clean_em != a.email:
-                logger.info("Auto-healed AdminUser %s email: %s -> %s", a.username, a.email, clean_em)
-                a.email = clean_em
+            if not is_deliverable_email_domain(a.email):
+                logger.info("Auto-healed AdminUser %s: cleared non-routable email %s", a.username, a.email)
+                a.email = None
+            else:
+                clean_em = sanitize_email_address(a.email)
+                if clean_em and clean_em != a.email:
+                    logger.info("Auto-healed AdminUser %s email: %s -> %s", a.username, a.email, clean_em)
+                    a.email = clean_em
+
+        all_ident_emails = db.query(MasterIdentity).filter(MasterIdentity.email != None).all()
+        for ident_em in all_ident_emails:
+            if not is_deliverable_email_domain(ident_em.email):
+                logger.info("Auto-healed MasterIdentity %s: cleared non-routable email %s", ident_em.username, ident_em.email)
+                ident_em.email = None
+
+        digest_setting = db.query(SystemSetting).filter_by(setting_key="daily_email_digest_schedule").first()
+        if digest_setting and isinstance(digest_setting.setting_value, dict):
+            raw_rcpts = digest_setting.setting_value.get("recipients")
+            if raw_rcpts:
+                cleaned_rcpts = _clean_recipient_list(raw_rcpts)
+                if cleaned_rcpts != raw_rcpts:
+                    val_copy = dict(digest_setting.setting_value)
+                    val_copy["recipients"] = cleaned_rcpts
+                    digest_setting.setting_value = val_copy
+                    flag_modified(digest_setting, "setting_value")
+                    logger.info("Auto-healed daily_email_digest_schedule recipients: %s -> %s", raw_rcpts, cleaned_rcpts)
 
         # Auto-heal: Reset falsely cached spoke_sso_status='DISABLED' on SSO-enabled apps at startup
         db.query(ConnectedApplication).filter(

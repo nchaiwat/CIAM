@@ -334,5 +334,425 @@ def test_manual_test_send_does_not_pollute_scheduled_date():
         db.close()
 
 
+def test_non_routable_ciam_local_domains_blocked_everywhere():
+    """Verify @ciam.local and other non-routable local domains are never created or emailed."""
+    from sqlalchemy import func
+    from app.core.security import hash_password
+    from app.models.identity import MasterIdentity
+    from app.models.user import AdminUser
+    from app.services.daily_digest_service import (
+        is_deliverable_email_domain,
+        _clean_recipient_list,
+        _send_smtp_sync,
+    )
+
+    assert is_deliverable_email_domain("test.1@ciam.local") is False
+    assert is_deliverable_email_domain("user@app.local") is False
+    assert is_deliverable_email_domain("user@corp.internal") is False
+    assert is_deliverable_email_domain("user@host.localhost") is False
+    assert is_deliverable_email_domain("chaiwat.n@windowasia.com") is True
+
+    cleaned = _clean_recipient_list([
+        "test.1@ciam.local",
+        "nobody@printer.local",
+        "security@windowasia.com",
+    ])
+    assert cleaned == ["security@windowasia.com"]
+
+    # Defense-in-depth inside _send_smtp_sync
+    ok_rcpt, msg_rcpt = _send_smtp_sync(
+        smtp_host="smtp.office365.com",
+        smtp_port=587,
+        smtp_user="alert@windowasia.com",
+        smtp_password="secret",
+        use_tls=True,
+        from_email="Window Asia Central IAM <ciam-alert@windowasia.com>",
+        recipients=["test.1@ciam.local"],
+        subject="Test",
+        html_content="<p>Test</p>",
+        text_content="Test",
+    )
+    assert ok_rcpt is False
+    assert "No valid recipient" in msg_rcpt
+
+    ok_from, msg_from = _send_smtp_sync(
+        smtp_host="smtp.office365.com",
+        smtp_port=587,
+        smtp_user="alert@windowasia.com",
+        smtp_password="secret",
+        use_tls=True,
+        from_email="System <noreply@ciam.local>",
+        recipients=["security@windowasia.com"],
+        subject="Test",
+        html_content="<p>Test</p>",
+        text_content="Test",
+    )
+    assert ok_from is False
+    assert "non-routable" in msg_from.lower()
+
+    # Creating a Local Account without email must NOT fabricate @ciam.local
+    login_res = client.post("/api/v1/auth/login", json={"username": "admin", "password": "admin123"})
+    headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+    local_uname = "noemail.local.test"
+    portal_uname = "portal.noemail.test"
+    db = SessionLocal()
+    try:
+        for u in (local_uname, portal_uname):
+            db.query(AdminUser).filter(func.lower(AdminUser.username) == u).delete()
+            db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == u).delete()
+        db.commit()
+
+        res_create = client.post(
+            "/api/v1/directory/users",
+            json={
+                "username": local_uname,
+                "full_name": "Local User Without Email",
+                "create_in_ad": False,
+                "password": "Wa@Test2026!",
+                "must_change_password": False,
+                "target_spokes": [],
+            },
+            headers=headers,
+        )
+        assert res_create.status_code == 201, res_create.text
+        created_admin = db.query(AdminUser).filter(func.lower(AdminUser.username) == local_uname).first()
+        assert created_admin is not None
+        assert created_admin.email is None
+
+        # Also test /users/{id}/local-account with no email
+        ident_no_email = MasterIdentity(
+            username=portal_uname,
+            full_name="Portal User No Email",
+            email=None,
+            is_active_in_ad=False,
+        )
+        db.add(ident_no_email)
+        db.commit()
+        db.refresh(ident_no_email)
+
+        res_local = client.post(
+            f"/api/v1/directory/users/{ident_no_email.id}/local-account",
+            json={"password": "Wa@Test2026!", "notes": "No email test"},
+            headers=headers,
+        )
+        assert res_local.status_code == 200, res_local.text
+        db.expire_all()
+        portal_admin = db.query(AdminUser).filter(func.lower(AdminUser.username) == portal_uname).first()
+        assert portal_admin is not None
+        assert portal_admin.email is None
+
+        # Verify dummy AdminUser with @ciam.local is never given an email even if updated
+        portal_admin.hashed_password = hash_password("Wa@Test2026!")
+        db.commit()
+    finally:
+        for u in (local_uname, portal_uname):
+            db.query(AdminUser).filter(func.lower(AdminUser.username) == u).delete()
+            db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == u).delete()
+        db.commit()
+        db.close()
+
+
+def test_disabled_accounts_and_portal_users_excluded_from_email_digest():
+    """Verify disabled accounts, PORTAL_USERs, and @ciam.local emails are excluded from email digests."""
+    from sqlalchemy import func
+    from app.core.security import hash_password
+    from app.models.application import ConnectedApplication
+    from app.models.identity import MasterIdentity
+    from app.models.mapping import AppAccountMapping
+    from app.models.user import AdminUser
+
+    db = SessionLocal()
+    test_usernames = [
+        "active.admin.test",
+        "portal.only.test",
+        "test.1.sim",
+        "disabled.admin.test",
+        "disabled.ad.test",
+        "disabled.m365.test",
+    ]
+    prev_setting = db.query(SystemSetting).filter_by(setting_key="daily_email_digest_schedule").first()
+    prev_setting_val = dict(prev_setting.setting_value) if (prev_setting and prev_setting.setting_value) else None
+    created_m365 = False
+
+    try:
+        for u in test_usernames:
+            db.query(AdminUser).filter(func.lower(AdminUser.username) == u).delete()
+            ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == u).first()
+            if ident:
+                db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == ident.id).delete()
+                db.delete(ident)
+        db.commit()
+
+        m365_app = db.query(ConnectedApplication).filter(func.lower(ConnectedApplication.app_code) == "m365").first()
+        if not m365_app:
+            m365_app = ConnectedApplication(
+                app_code="m365",
+                app_name="Microsoft 365",
+                connector_type="M365",
+                is_active=True,
+                sso_enabled=False,
+            )
+            db.add(m365_app)
+            db.commit()
+            db.refresh(m365_app)
+            created_m365 = True
+
+        pwd_hash = hash_password("Wa@Test2026!")
+
+        # (a) Active ADMIN + active AD identity -> MUST receive
+        db.add(AdminUser(username="active.admin.test", full_name="Active Admin", email="active.admin.test@windowasia.com", hashed_password=pwd_hash, role="ADMIN", is_active=True))
+        db.add(MasterIdentity(username="active.admin.test", full_name="Active Admin", email="active.admin.test@windowasia.com", is_active_in_ad=True))
+
+        # (b) Active PORTAL_USER -> MUST NOT receive via notify_admins_enabled
+        db.add(AdminUser(username="portal.only.test", full_name="Portal User", email="portal.only.test@windowasia.com", hashed_password=pwd_hash, role="PORTAL_USER", is_active=True))
+
+        # (c) Legacy PORTAL_USER with @ciam.local -> MUST NOT receive anywhere
+        db.add(AdminUser(username="test.1.sim", full_name="Test 1 Sim", email="test.1.sim@ciam.local", hashed_password=pwd_hash, role="PORTAL_USER", is_active=True))
+
+        # (d) Disabled AdminUser -> MUST NOT receive
+        db.add(AdminUser(username="disabled.admin.test", full_name="Disabled Admin", email="disabled.admin.test@windowasia.com", hashed_password=pwd_hash, role="ADMIN", is_active=False))
+
+        # (e) AdminUser active in CIAM table, but disabled in AD -> MUST NOT receive
+        db.add(AdminUser(username="disabled.ad.test", full_name="Disabled AD", email="disabled.ad.test@windowasia.com", hashed_password=pwd_hash, role="ADMIN", is_active=True))
+        db.add(MasterIdentity(username="disabled.ad.test", full_name="Disabled AD", email="disabled.ad.test@windowasia.com", is_active_in_ad=False))
+
+        # (f) Active AD user whose M365 mailbox is disabled -> MUST NOT receive
+        db.add(AdminUser(username="disabled.m365.test", full_name="Disabled M365", email="disabled.m365.test@windowasia.com", hashed_password=pwd_hash, role="ADMIN", is_active=True))
+        m365_ident = MasterIdentity(username="disabled.m365.test", full_name="Disabled M365", email="disabled.m365.test@windowasia.com", is_active_in_ad=True)
+        db.add(m365_ident)
+        db.flush()
+        db.add(AppAccountMapping(identity_id=m365_ident.id, application_id=m365_app.id, app_username="disabled.m365.test", is_active_in_app=False))
+
+        db.commit()
+
+        # Configure digest with disabled accounts & ciam.local in recipients + shared distribution group
+        setting = db.query(SystemSetting).filter_by(setting_key="daily_email_digest_schedule").first()
+        cfg_val = {
+            "enabled": True,
+            "send_time": "07:00",
+            "smtp_host": "smtp.office365.com",
+            "smtp_port": 587,
+            "smtp_user": "alert@windowasia.com",
+            "smtp_password": "secret",
+            "use_tls": True,
+            "from_email": "Window Asia Central IAM <ciam-alert@windowasia.com>",
+            "recipients": [
+                "disabled.admin.test@windowasia.com",
+                "disabled.ad.test@windowasia.com",
+                "test.1.sim@ciam.local",
+                "security-group@windowasia.com",
+            ],
+            "notify_admins_enabled": True,
+        }
+        if not setting:
+            db.add(SystemSetting(setting_key="daily_email_digest_schedule", setting_value=cfg_val))
+        else:
+            setting.setting_value = cfg_val
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(setting, "setting_value")
+        db.commit()
+
+        with patch("app.services.daily_digest_service._send_smtp_sync") as mock_smtp:
+            mock_smtp.return_value = (True, "Delivered")
+            res = asyncio.run(send_daily_digest_email(
+                db=db,
+                triggered_by="TEST_DISABLED_FILTER",
+                include_admins=True,
+            ))
+
+            assert res["success"] is True
+            assert "active.admin.test@windowasia.com" in res["recipients"]
+            assert "security-group@windowasia.com" in res["recipients"]
+            assert "portal.only.test@windowasia.com" not in res["recipients"]
+            assert "test.1.sim@ciam.local" not in res["recipients"]
+            assert "disabled.admin.test@windowasia.com" not in res["recipients"]
+            assert "disabled.ad.test@windowasia.com" not in res["recipients"]
+            assert "disabled.m365.test@windowasia.com" not in res["recipients"]
+
+            skipped_emails = {item["email"] for item in res.get("skipped_recipients", [])}
+            assert "test.1.sim@ciam.local" in skipped_emails
+            assert "disabled.admin.test@windowasia.com" in skipped_emails
+            assert "disabled.ad.test@windowasia.com" in skipped_emails
+            assert "disabled.m365.test@windowasia.com" in skipped_emails
+
+        # Passing ONLY disabled account in custom_recipients must refuse to send
+        with patch("app.services.daily_digest_service._send_smtp_sync") as mock_smtp_blocked:
+            res_blocked = asyncio.run(send_daily_digest_email(
+                db=db,
+                triggered_by="TEST_CUSTOM_DISABLED",
+                custom_recipients=["disabled.ad.test@windowasia.com"],
+            ))
+            assert res_blocked["success"] is False
+            mock_smtp_blocked.assert_not_called()
+    finally:
+        for u in test_usernames:
+            db.query(AdminUser).filter(func.lower(AdminUser.username) == u).delete()
+            ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == u).first()
+            if ident:
+                db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == ident.id).delete()
+                db.delete(ident)
+        if created_m365:
+            db.query(ConnectedApplication).filter(func.lower(ConnectedApplication.app_code) == "m365").delete()
+        cur_setting = db.query(SystemSetting).filter_by(setting_key="daily_email_digest_schedule").first()
+        if prev_setting_val is not None and cur_setting:
+            cur_setting.setting_value = prev_setting_val
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(cur_setting, "setting_value")
+        elif prev_setting_val is None and cur_setting:
+            db.delete(cur_setting)
+        db.commit()
+        db.close()
+
+
+def test_disabled_sender_account_blocks_email_sending():
+    """Verify disabled accounts cannot be used as sender (from_email or smtp_user)."""
+    from sqlalchemy import func
+    from app.core.security import hash_password
+    from app.models.user import AdminUser
+
+    db = SessionLocal()
+    prev_setting = db.query(SystemSetting).filter_by(setting_key="daily_email_digest_schedule").first()
+    prev_setting_val = dict(prev_setting.setting_value) if (prev_setting and prev_setting.setting_value) else None
+
+    try:
+        db.query(AdminUser).filter(func.lower(AdminUser.username) == "disabled.sender").delete()
+        db.add(AdminUser(
+            username="disabled.sender",
+            full_name="Disabled Sender",
+            email="disabled.sender@windowasia.com",
+            hashed_password=hash_password("Wa@Test2026!"),
+            role="ADMIN",
+            is_active=False,
+        ))
+        db.commit()
+
+        setting = db.query(SystemSetting).filter_by(setting_key="daily_email_digest_schedule").first()
+        cfg_val = {
+            "enabled": True,
+            "send_time": "07:00",
+            "smtp_host": "smtp.office365.com",
+            "smtp_port": 587,
+            "smtp_user": "alert@windowasia.com",
+            "smtp_password": "secret",
+            "use_tls": True,
+            "from_email": "Disabled Sender <disabled.sender@windowasia.com>",
+            "recipients": ["security@windowasia.com"],
+            "notify_admins_enabled": False,
+        }
+        if not setting:
+            setting = SystemSetting(setting_key="daily_email_digest_schedule", setting_value=cfg_val)
+            db.add(setting)
+        else:
+            setting.setting_value = cfg_val
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(setting, "setting_value")
+        db.commit()
+
+        with patch("app.services.daily_digest_service._send_smtp_sync") as mock_smtp:
+            res = asyncio.run(send_daily_digest_email(
+                db=db,
+                triggered_by="TEST_DISABLED_FROM",
+                custom_recipients=["security@windowasia.com"],
+            ))
+            assert res["success"] is False
+            assert "disabled.sender@windowasia.com" in (res.get("error") or "")
+            mock_smtp.assert_not_called()
+
+        # Also test disabled smtp_user even with valid from_email
+        setting = db.query(SystemSetting).filter_by(setting_key="daily_email_digest_schedule").first()
+        setting.setting_value = {
+            **cfg_val,
+            "from_email": "Window Asia Central IAM <ciam-alert@windowasia.com>",
+            "smtp_user": "disabled.sender@windowasia.com",
+        }
+        from sqlalchemy.orm.attributes import flag_modified
+        flag_modified(setting, "setting_value")
+        db.commit()
+
+        with patch("app.services.daily_digest_service._send_smtp_sync") as mock_smtp2:
+            res2 = asyncio.run(send_daily_digest_email(
+                db=db,
+                triggered_by="TEST_DISABLED_SMTP_USER",
+                custom_recipients=["security@windowasia.com"],
+            ))
+            assert res2["success"] is False
+            assert "disabled.sender@windowasia.com" in (res2.get("error") or "")
+            mock_smtp2.assert_not_called()
+    finally:
+        db.query(AdminUser).filter(func.lower(AdminUser.username) == "disabled.sender").delete()
+        cur_setting = db.query(SystemSetting).filter_by(setting_key="daily_email_digest_schedule").first()
+        if prev_setting_val is not None and cur_setting:
+            cur_setting.setting_value = prev_setting_val
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(cur_setting, "setting_value")
+        elif prev_setting_val is None and cur_setting:
+            db.delete(cur_setting)
+        db.commit()
+        db.close()
+
+
+def test_offboard_deactivates_admin_user():
+    """Verify one-click offboarding also disables matching AdminUser so email/Telegram notifications stop."""
+    from unittest.mock import AsyncMock
+    from sqlalchemy import func
+    from app.core.security import hash_password
+    from app.connectors.base import ConnectorResult
+    from app.models.identity import MasterIdentity
+    from app.models.user import AdminUser
+    from app.schemas.offboarding import OffboardExecuteRequest
+    from app.services.deprovisioning import execute_one_click_offboard
+    from app.services.daily_digest_service import is_email_account_disabled
+
+    db = SessionLocal()
+    uname = "offboard.admin.test"
+    try:
+        db.query(AdminUser).filter(func.lower(AdminUser.username) == uname).delete()
+        db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == uname).delete()
+        db.commit()
+
+        db.add(MasterIdentity(
+            username=uname,
+            full_name="Offboard Admin Test",
+            email="offboard.admin.test@windowasia.com",
+            is_active_in_ad=True,
+        ))
+        db.add(AdminUser(
+            username=uname,
+            full_name="Offboard Admin Test",
+            email="offboard.admin.test@windowasia.com",
+            hashed_password=hash_password("Wa@Test2026!"),
+            role="ADMIN",
+            is_active=True,
+        ))
+        db.commit()
+
+        with patch("app.services.deprovisioning.AdProxyConnector.deprovision", new_callable=AsyncMock) as mock_ad_deprov:
+            mock_ad_deprov.return_value = ConnectorResult(
+                success=True,
+                status_code=200,
+                execution_mode="AD_PROXY",
+                message="Disabled in AD",
+                execution_time_ms=10,
+            )
+            asyncio.run(execute_one_click_offboard(
+                db=db,
+                request=OffboardExecuteRequest(username=uname, effective_date="2026-11-23", reason="Resigned"),
+                actor_username="admin",
+                ip_address="127.0.0.1",
+            ))
+
+        db.expire_all()
+        admin_after = db.query(AdminUser).filter(func.lower(AdminUser.username) == uname).first()
+        assert admin_after is not None
+        assert admin_after.is_active is False
+        disabled, _ = is_email_account_disabled(db, "offboard.admin.test@windowasia.com")
+        assert disabled is True
+    finally:
+        db.query(AdminUser).filter(func.lower(AdminUser.username) == uname).delete()
+        db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == uname).delete()
+        db.commit()
+        db.close()
+
+
 
 

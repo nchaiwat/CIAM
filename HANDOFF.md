@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 20 พฤศจิกายน 2026 (Local Time: 21:42 ICT)  
+> **Date Updated:** 23 พฤศจิกายน 2026 (Local Time: 09:54 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 105/105 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`npm --prefix frontend run build`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 69 (Spoke UI Cleanup: Framework Version Badges, Native Infra Connector Classification, and Card Idle Timeout Removal v2.15.0)
+> **Test Integrity:** Backend Pytest: 110/110 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 70 (Disabled Account Email/Telegram Exclusion, Non-Routable `@ciam.local` Domain Guard & SAP B1 Status in Periodic Telegram Health Report)
 
 ---
 
@@ -17,6 +17,20 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0h. **Disabled Account Email/Telegram Exclusion, Non-Routable `@ciam.local` Block & SAP B1 Periodic Telegram Health Report (Sprint 70):**
+   - **1. ตรวจสอบและป้องกันการส่งเมลจาก/ถึงบัญชีที่ถูก Disable (`daily_digest_service.py`, `deprovisioning.py`, `directory.py`, `scheduler.py`):**
+     - `notify_admins_enabled` จำกัดเฉพาะบทบาทผู้ดูแลระบบ (`ADMIN_NOTIFICATION_ROLES = {"SUPER_ADMIN", "ADMIN", "IT_HELPDESK", "AUDITOR"}`) ไม่ส่งอัตโนมัติไปยังบัญชี `PORTAL_USER`
+     - เพิ่ม `is_identity_effectively_active` และ `is_email_account_disabled` ตรวจสอบทั้ง **ผู้ส่ง (`from_email`, `smtp_user`)** และ **ผู้รับ (`recipients`, `custom_recipients`, `admins`)** โดยเช็กสถานะ `AdminUser.is_active`, `MasterIdentity.is_active_in_ad`, และ M365 `AppAccountMapping.is_active_in_app` (ยังคงอนุญาตอีเมลกลุ่มกลางที่ไม่ได้ผูกกับบัญชีรายบุคคล) พร้อมบันทึกรายการที่ถูกคัดออกใน `skipped_recipients` ใน Audit Log
+     - ซิงก์ `AdminUser.is_active = False` อัตโนมัติเมื่อกด Offboard (`deprovisioning.py`), Toggle สถานะบัญชี AD (`directory.py`), หรือ AD Sync พบว่าบัญชีถูกปิด/ถอดออกจาก AD (`scheduler.py`)
+     - ปรับ `telegram_service.py` (`_get_active_admin_telegram_ids`) ให้ส่งแจ้งเตือน Telegram เฉพาะ Admin ที่ยัง Active ทั้งใน CIAM และ Identity หลักเท่านั้น
+   - **2. วิเคราะห์และแก้ไขปัญหาส่งอีเมล `test.1@ciam.local` (`provisioning.py`, `directory.py`, `daily_digest_service.py`, `initial_data.py`):**
+     - **สาเหตุ:** เมื่อสร้าง Local Account (เช่น `Test.1`) โดยไม่ระบุอีเมล เดิม `provisioning.py` (บรรทัด 69) และ `directory.py` (บรรทัด 1289) สร้างอีเมลปลอม `f"{username.lower()}@ciam.local"` ลงใน `AdminUser.email` (`role="PORTAL_USER"`) และ `daily_digest_service.py` ดึง `AdminUser` ทุกคนที่ `is_active == True` โดยไม่กรอง Role หรือโดเมนท้องถิ่น ทำให้ `test.1@ciam.local` ถูกส่งออกไป
+     - **การแก้ไข:** หยุดสร้างอีเมล `@ciam.local` (ตั้งเป็น `None` หากไม่มีอีเมลจริงที่ส่งได้), เพิ่ม `is_deliverable_email_domain` ป้องกันทั้งใน `_clean_recipient_list`, `filter_deliverable_active_recipients`, `send_daily_digest_email` และระดับ `_send_smtp_sync` (บล็อก `.local`, `.localhost`, `.internal`, `.invalid`, `.test`, `.example`, `.localdomain`, `.lan`, `.home`, `.corp`, `ciam.local`, `wa.local`), และเพิ่ม Auto-heal ใน `initial_data.py` ล้างอีเมล `@ciam.local`/โดเมนท้องถิ่นออกจาก `AdminUser`, `MasterIdentity`, และ `daily_email_digest_schedule.recipients` ตอน Startup
+   - **3. เพิ่มสถานะ SAP Business One ในการแจ้งเตือน Telegram ตามรอบ 4 ชั่วโมง และ Live Health UI (`telegram_service.py`, `api.ts`, `settings/page.tsx`, `AdminProfileModal.tsx`):**
+     - `check_full_system_health` ตรวจสอบสถานะ `SapB1Connector.health_check()` (ผ่าน `_build_sap_b1_connector`) คืนค่า `sap_b1` และนำมารวมคำนวณ `all_healthy` (เมื่อ `sap_status_monitor.enabled` เปิดใช้งาน)
+     - `send_health_report` เพิ่มหัวข้อ **3. SAP Business One (ERP Service Layer)** แสดงสถานะ `ONLINE`/`OFFLINE`, URL, Latency (`ms`), และรายละเอียดแบบ HTML-escaped และอัปเดตหน้า `/settings` กับ `AdminProfileModal.tsx` ให้แสดงสถานะ SAP B1 แบบ Real-Time
+   - **4. การทดสอบ (Tests & Verification):**
+     - เพิ่มการ Mock `SapB1Connector.health_check` ใน `backend/tests/conftest.py` และเพิ่ม 5 Unit Tests ใหม่ใน `test_daily_email_digest.py` และ `test_sap_b1_monitor.py` — Backend Pytest ผ่านครบ **110/110 tests (100%)** และ Frontend TypeScript `npx tsc --noEmit` **0 errors**
 0g. **Spoke UI Cleanup & Native Infra Classification (Sprint 69):**
    - **1. ปรับปรุงการแสดงผล Framework Version บน Spoke Cards:**
      - แก้ไข Backend `agent.py`: ตัด Fallback `payload.app_version` ออก ให้รับเฉพาะ `framework_version` หรือ `spec_version` ป้องกัน MTPulse ส่ง app version 2.15 มาทับ Spoke Framework Version

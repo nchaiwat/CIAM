@@ -3,12 +3,14 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import List, Tuple
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
 from app.models.application import ConnectedApplication
 from app.models.audit import IamAuditLog
+from app.models.user import AdminUser
 from app.connectors.factory import get_connector_for_app
 from app.connectors.ad_proxy import AdProxyConnector
 from app.schemas.offboarding import (
@@ -53,9 +55,18 @@ async def execute_one_click_offboard(
     checklist: List[AppExecutionResult] = []
     overall_success = True
 
-    # Step 1: Disable in Active Directory via AD Proxy
+    # Step 1: Disable in Active Directory via AD Proxy & sync CIAM AdminUser
     ad_prev_status = "ACTIVE" if identity.is_active_in_ad else "DISABLED"
     identity.is_active_in_ad = False
+    clean_ident_username = (identity.username or "").strip().lower()
+    if clean_ident_username and clean_ident_username not in {"admin", "superadmin"}:
+        linked_admin = (
+            db.query(AdminUser)
+            .filter(func.lower(AdminUser.username) == clean_ident_username)
+            .first()
+        )
+        if linked_admin and linked_admin.is_active:
+            linked_admin.is_active = False
     db.commit()
 
     ad_connector = AdProxyConnector()
@@ -201,9 +212,18 @@ async def execute_user_activation(
     checklist: List[AppActivationResult] = []
     overall_success = True
 
-    # 1. Activate in Active Directory via AD Proxy
+    # 1. Activate in Active Directory via AD Proxy & sync CIAM AdminUser
     ad_prev_status = "ACTIVE" if identity.is_active_in_ad else "DISABLED"
     identity.is_active_in_ad = True
+    clean_ident_username = (identity.username or "").strip().lower()
+    if clean_ident_username and clean_ident_username not in {"admin", "superadmin"}:
+        linked_admin = (
+            db.query(AdminUser)
+            .filter(func.lower(AdminUser.username) == clean_ident_username)
+            .first()
+        )
+        if linked_admin and not linked_admin.is_active:
+            linked_admin.is_active = True
     db.commit()
 
     ad_connector = AdProxyConnector()

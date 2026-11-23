@@ -11,6 +11,7 @@ from app.models.application import ConnectedApplication
 from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
 from app.models.audit import IamAuditLog
+from app.models.user import AdminUser
 from app.connectors.factory import get_connector_for_app
 
 logger = logging.getLogger("ciam.scheduler")
@@ -81,6 +82,24 @@ def update_sync_schedule(db: Session, update_data: Dict[str, Any]) -> Dict[str, 
     db.commit()
     db.refresh(setting)
     return get_sync_schedule(db)
+
+def _sync_admin_user_disabled_from_ad(db: Session, identity: MasterIdentity) -> None:
+    """Deactivate matching non-built-in AdminUser when AD identity is disabled."""
+    uname_clean = (identity.username or "").strip().lower()
+    if not uname_clean or uname_clean in {"admin", "superadmin"}:
+        return
+    if getattr(identity, "exception_type", None) == "LOCAL_ACCOUNT":
+        return
+    if identity.is_active_in_ad is False:
+        linked_admin = (
+            db.query(AdminUser)
+            .filter(func.lower(AdminUser.username) == uname_clean)
+            .first()
+        )
+        if linked_admin and linked_admin.is_active:
+            linked_admin.is_active = False
+            logger.info("AD Sync: Deactivated AdminUser '%s' because AD identity is disabled", linked_admin.username)
+
 
 def persist_spoke_inventory(
     app: ConnectedApplication,
@@ -207,6 +226,8 @@ def persist_spoke_inventory(
         else:
             if is_ad_item:
                 identity.is_active_in_ad = is_active
+                if not is_active:
+                    _sync_admin_user_disabled_from_ad(db, identity)
                 if ad_guid_val:
                     identity.ad_guid = ad_guid_val
                 if item.get("employee_id"):
@@ -402,6 +423,7 @@ def persist_spoke_inventory(
                 if stale.identity:
                     logger.info("AD Sync: User '%s' removed from AD. Setting is_active_in_ad = False", stale.app_username)
                     stale.identity.is_active_in_ad = False
+                    _sync_admin_user_disabled_from_ad(db, stale.identity)
                 db.delete(stale)
             elif is_provisionable_sso:
                 # 🛡️ Protection against disappearing accounts (ONLY for Provisionable SSO Apps):
@@ -439,6 +461,7 @@ def persist_spoke_inventory(
             for m_id in missing_ad_identities:
                 logger.info("AD Sync: User '%s' is no longer in Active Directory. Setting is_active_in_ad = False", m_id.username)
                 m_id.is_active_in_ad = False
+                _sync_admin_user_disabled_from_ad(db, m_id)
             db.flush()
 
         all_app_mappings = (

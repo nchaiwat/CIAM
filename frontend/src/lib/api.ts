@@ -1042,6 +1042,14 @@ export interface LiveHealthSnapshot {
     message: string;
     base_url: string;
   };
+  sap_b1?: {
+    is_online: boolean;
+    latency_ms: number;
+    message: string;
+    base_url: string;
+    company_db?: string | null;
+    monitor_enabled?: boolean;
+  };
   connected_apps: {
     total: number;
     online: number;

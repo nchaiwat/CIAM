@@ -1,3 +1,4 @@
+import html
 import time
 import asyncio
 import logging
@@ -5,12 +6,14 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List, Tuple, Optional
 import httpx
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import text, func
 from app.core.config import settings
 from app.models.setting import SystemSetting
 from app.models.application import ConnectedApplication
+from app.models.identity import MasterIdentity
 from app.models.user import AdminUser
 from app.models.audit import IamAuditLog
+from app.connectors.base import ConnectorHealth
 from app.connectors.ad_proxy import AdProxyConnector, get_ad_gateway_candidates
 
 logger = logging.getLogger("ciam.telegram")
@@ -124,8 +127,68 @@ def save_health_monitor_config(db: Session, update_data: Dict[str, Any]) -> Dict
     db.refresh(setting)
     return get_health_monitor_config(db)
 
+def _get_active_admin_telegram_ids(db: Session) -> List[str]:
+    """Return unique Telegram IDs for active administrator roles whose accounts are not disabled."""
+    from app.services.daily_digest_service import ADMIN_NOTIFICATION_ROLES, is_identity_effectively_active
+
+    admins = (
+        db.query(AdminUser)
+        .filter(
+            AdminUser.is_active == True,
+            AdminUser.role.in_(list(ADMIN_NOTIFICATION_ROLES)),
+            AdminUser.telegram_id != None,
+        )
+        .all()
+    )
+    ids: List[str] = []
+    for a in admins:
+        tid = (a.telegram_id or "").strip()
+        if not tid:
+            continue
+        uname_clean = (a.username or "").strip().lower()
+        if uname_clean not in {"admin", "superadmin"}:
+            linked_ident = (
+                db.query(MasterIdentity)
+                .filter(func.lower(MasterIdentity.username) == uname_clean)
+                .first()
+            )
+            if linked_ident:
+                ident_active, _ = is_identity_effectively_active(db, linked_ident)
+                if not ident_active:
+                    continue
+        if tid not in ids:
+            ids.append(tid)
+    return ids
+
+
+def _build_sap_b1_connector(db: Session) -> Tuple[Any, Optional[ConnectedApplication]]:
+    """Instantiate SapB1Connector using ConnectedApplication('sap_b1') config or safe defaults."""
+    from app.connectors.sap_b1 import SapB1Connector
+
+    app_record = (
+        db.query(ConnectedApplication)
+        .filter(func.lower(ConnectedApplication.app_code) == "sap_b1")
+        .first()
+    )
+    if app_record:
+        connector = SapB1Connector(
+            base_url=app_record.base_url or "https://sapb1.waapps.net",
+            api_key=app_record.api_key or "",
+            company_db=app_record.sap_company_db or "",
+            sap_username=app_record.sap_username or "",
+            sap_password=app_record.sap_password or "",
+            app_code=app_record.app_code,
+        )
+    else:
+        connector = SapB1Connector(
+            base_url="https://sapb1.waapps.net",
+            app_code="sap_b1",
+        )
+    return connector, app_record
+
+
 async def check_full_system_health(db: Session) -> Dict[str, Any]:
-    """Inspect Central IAM Engine, PostgreSQL DB, AD Sync Agent, and Connected Apps."""
+    """Inspect Central IAM Engine, PostgreSQL DB, AD Sync Agent, SAP B1, and Connected Apps."""
     now_bkk = get_bangkok_now()
 
     # 1. PostgreSQL Database Check
@@ -147,11 +210,26 @@ async def check_full_system_health(db: Session) -> Dict[str, Any]:
     )
     ad_health = await ad_connector.health_check()
 
-    # 3. Connected Applications
+    # 3. SAP Business One (ERP Service Layer) Check
+    sap_monitor_cfg = get_sap_monitor_status(db)
+    sap_connector, _ = _build_sap_b1_connector(db)
+    try:
+        sap_health = await sap_connector.health_check()
+    except Exception as exc:
+        logger.error("SAP B1 health check error: %s", exc)
+        sap_health = ConnectorHealth(
+            is_online=False,
+            latency_ms=0,
+            message=f"SAP B1 Check Error: {str(exc)[:100]}",
+        )
+    sap_monitor_enabled = bool(sap_monitor_cfg.get("enabled", True))
+    sap_healthy_for_overall = bool(sap_health.is_online) if sap_monitor_enabled else True
+
+    # 4. Connected Applications
     apps = db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True).all()
     online_apps = [a for a in apps if a.health_status == "ONLINE"]
 
-    all_healthy = db_ok and ad_health.is_online
+    all_healthy = db_ok and ad_health.is_online and sap_healthy_for_overall
 
     return {
         "timestamp_bkk": now_bkk.strftime("%Y-%m-%d %H:%M:%S"),
@@ -166,6 +244,14 @@ async def check_full_system_health(db: Session) -> Dict[str, Any]:
             "latency_ms": ad_health.latency_ms,
             "message": ad_health.message,
             "base_url": ad_connector.base_url
+        },
+        "sap_b1": {
+            "is_online": bool(sap_health.is_online),
+            "latency_ms": sap_health.latency_ms,
+            "message": sap_health.message,
+            "base_url": sap_connector.base_url,
+            "company_db": sap_connector.company_db or None,
+            "monitor_enabled": sap_monitor_enabled,
         },
         "connected_apps": {
             "total": len(apps),
@@ -220,11 +306,8 @@ async def send_health_report(
 
     # Add AdminUsers with telegram_id if enabled and not already included
     if config.get("notify_admins_enabled", True):
-        admins = db.query(AdminUser).filter(AdminUser.is_active == True, AdminUser.telegram_id != None).all()
-        for a in admins:
-            tid = a.telegram_id.strip()
-            # Only add if it looks like a valid numeric Chat ID or @channel (Telegram Bot API requirement)
-            if tid and tid not in recipients:
+        for tid in _get_active_admin_telegram_ids(db):
+            if tid not in recipients:
                 recipients.append(tid)
 
     if not bot_token:
@@ -249,27 +332,41 @@ async def send_health_report(
 
     ad_status_emoji = "🟢" if health["ad_sync_agent"]["is_online"] else "🔴"
     ad_status_text = "ONLINE (ปกติ)" if health["ad_sync_agent"]["is_online"] else "OFFLINE (ตัดการเชื่อมต่อ)"
+    ad_msg = html.escape(str(health["ad_sync_agent"].get("message") or "-"))
+
+    sap_info = health.get("sap_b1", {})
+    sap_is_online = bool(sap_info.get("is_online", False))
+    sap_status_emoji = "🟢" if sap_is_online else "🔴"
+    sap_status_text = "ONLINE (ปกติ)" if sap_is_online else "OFFLINE (ขัดข้อง/ติดต่อไม่ได้)"
+    sap_msg = html.escape(str(sap_info.get("message") or "-"))
+    sap_base_url = html.escape(str(sap_info.get("base_url") or "https://sapb1.waapps.net"))
+    sap_latency = sap_info.get("latency_ms", 0)
 
     db_status_emoji = "🟢" if health["database"]["is_connected"] else "🔴"
     db_status_text = f"CONNECTED ({health['database']['latency_ms']} ms)" if health["database"]["is_connected"] else "DISCONNECTED"
 
     # Construct HTML message
     message = (
-        f"{overall_status_emoji} <b>[CIAM] System Health & AD Sync Agent Report</b>\n"
+        f"{overall_status_emoji} <b>[CIAM] System Health, AD &amp; SAP B1 Report</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"🏢 <b>องค์กร:</b> Window Asia Public Company Limited\n"
         f"⏰ <b>เวลาตรวจสอบ:</b> {now_str} (Asia/Bangkok)\n"
-        f"⚙️ <b>การทำงาน:</b> {triggered_by}\n"
+        f"⚙️ <b>การทำงาน:</b> {html.escape(str(triggered_by))}\n"
         f"📊 <b>สถานะรวม:</b> <b>{overall_status_text}</b>\n\n"
         f"<b>1. Central IAM Core Engine</b>\n"
         f"• สถานะระบบ: 🟢 OPERATIONAL\n"
         f"• ฐานข้อมูล: {db_status_emoji} {db_status_text}\n\n"
         f"<b>2. AD Sync Agent (Active Directory Gateway)</b>\n"
         f"• สถานะ: {ad_status_emoji} <b>{ad_status_text}</b>\n"
-        f"• Gateway Host: <code>{health['ad_sync_agent']['base_url']}</code>\n"
+        f"• Gateway Host: <code>{html.escape(str(health['ad_sync_agent']['base_url']))}</code>\n"
         f"• Latency: <b>{health['ad_sync_agent']['latency_ms']} ms</b>\n"
-        f"• รายละเอียด: <i>{health['ad_sync_agent']['message']}</i>\n\n"
-        f"<b>3. ระบบลูกที่เชื่อมต่อ (Connected Applications)</b>\n"
+        f"• รายละเอียด: <i>{ad_msg}</i>\n\n"
+        f"<b>3. SAP Business One (ERP Service Layer)</b>\n"
+        f"• สถานะ: {sap_status_emoji} <b>{sap_status_text}</b>\n"
+        f"• Service Layer: <code>{sap_base_url}</code>\n"
+        f"• Latency: <b>{sap_latency} ms</b>\n"
+        f"• รายละเอียด: <i>{sap_msg}</i>\n\n"
+        f"<b>4. ระบบลูกที่เชื่อมต่อ (Connected Applications)</b>\n"
         f"• ออนไลน์: <b>{health['connected_apps']['online']} / {health['connected_apps']['total']}</b> ระบบ\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"<i>รายงานอัตโนมัติโดย Central IAM Governance Engine</i>"
@@ -304,7 +401,7 @@ async def send_health_report(
         actor_username="System-HealthMonitor",
         action_type="TELEGRAM_HEALTH_ALERT",
         target_username="TELEGRAM_ADMINS",
-        affected_app_code="AD_AND_CIAM",
+        affected_app_code="AD_SAP_CIAM",
         execution_mode=triggered_by,
         ip_address="127.0.0.1 (SYSTEM)",
         reason=summary_msg,
@@ -411,10 +508,8 @@ async def send_ad_status_alert(
         recipients.append(primary_chat_id)
 
     if config.get("notify_admins_enabled", True):
-        admins = db.query(AdminUser).filter(AdminUser.is_active == True, AdminUser.telegram_id != None).all()
-        for a in admins:
-            tid = a.telegram_id.strip()
-            if tid and tid not in recipients:
+        for tid in _get_active_admin_telegram_ids(db):
+            if tid not in recipients:
                 recipients.append(tid)
 
     if not bot_token:
@@ -773,10 +868,8 @@ async def send_sap_status_alert(
         recipients.append(primary_chat_id)
 
     if config.get("notify_admins_enabled", True):
-        admins = db.query(AdminUser).filter(AdminUser.is_active == True, AdminUser.telegram_id != None).all()
-        for a in admins:
-            tid = a.telegram_id.strip()
-            if tid and tid not in recipients:
+        for tid in _get_active_admin_telegram_ids(db):
+            if tid not in recipients:
                 recipients.append(tid)
 
     if not bot_token:
@@ -871,8 +964,6 @@ async def check_and_notify_sap_status(db: Session, force_check: bool = False) ->
     - Persists state in SystemSetting: 'sap_status_monitor'
     """
     from sqlalchemy.orm.attributes import flag_modified
-    from app.connectors.sap_b1 import SapB1Connector
-    from app.models.application import ConnectedApplication
 
     now_bkk = get_bangkok_now()
     now_iso = now_bkk.isoformat()
@@ -923,21 +1014,7 @@ async def check_and_notify_sap_status(db: Session, force_check: bool = False) ->
             pass
 
     # Instantiate connector from ConnectedApplication or default
-    app_record = db.query(ConnectedApplication).filter_by(app_code="sap_b1").first()
-    if app_record:
-        sap_connector = SapB1Connector(
-            base_url=app_record.base_url or "https://sapb1.waapps.net",
-            api_key=app_record.api_key or "",
-            company_db=app_record.sap_company_db or "",
-            sap_username=app_record.sap_username or "",
-            sap_password=app_record.sap_password or "",
-            app_code=app_record.app_code
-        )
-    else:
-        sap_connector = SapB1Connector(
-            base_url="https://sapb1.waapps.net",
-            app_code="sap_b1"
-        )
+    sap_connector, _ = _build_sap_b1_connector(db)
 
     sap_health = await sap_connector.health_check()
     is_online = bool(sap_health.is_online)

@@ -1,6 +1,7 @@
 import pytest
 from app.connectors.base import ConnectorHealth, ConnectorResult
 from app.connectors.rest_api import RestApiConnector
+from app.connectors.sap_b1 import SapB1Connector
 from app.initial_data import init_db
 
 
@@ -17,6 +18,7 @@ def _block_external_spoke_network_calls(monkeypatch):
     orig_provision_account = RestApiConnector.provision_account
     orig_sync_inventory = RestApiConnector.sync_inventory
     orig_health_check = RestApiConnector.health_check
+    orig_sap_health_check = SapB1Connector.health_check
 
     def _is_external_http(connector: RestApiConnector) -> bool:
         base_url = (getattr(connector, "base_url", "") or "").strip().lower()
@@ -72,7 +74,18 @@ def _block_external_spoke_network_calls(monkeypatch):
             spoke_sso_active=True,
         )
 
+    async def _mock_sap_health_check(self: SapB1Connector) -> ConnectorHealth:
+        base_url = (getattr(self, "base_url", "") or "").strip().lower()
+        if not (base_url.startswith("http://") or base_url.startswith("https://")):
+            return await orig_sap_health_check(self)
+        return ConnectorHealth(
+            is_online=True,
+            latency_ms=1,
+            message=f"Simulated SAP B1 online ({self.app_code})",
+        )
+
     monkeypatch.setattr(RestApiConnector, "set_account_status", _mock_set_account_status)
     monkeypatch.setattr(RestApiConnector, "provision_account", _mock_provision_account)
     monkeypatch.setattr(RestApiConnector, "sync_inventory", _mock_sync_inventory)
     monkeypatch.setattr(RestApiConnector, "health_check", _mock_health_check)
+    monkeypatch.setattr(SapB1Connector, "health_check", _mock_sap_health_check)

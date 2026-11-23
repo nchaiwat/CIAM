@@ -149,3 +149,104 @@ def test_sap_monitor_api_endpoints():
         assert res_test.status_code == 200
         test_data = res_test.json()
         assert test_data["alert_type"] == "OFFLINE_IMMEDIATE"
+
+
+@pytest.mark.anyio
+async def test_periodic_telegram_health_report_includes_sap_b1_status():
+    """Verify the periodic 4-hour Telegram health report includes live SAP B1 status and excludes disabled/non-admin users."""
+    from sqlalchemy import func
+    from app.core.security import hash_password
+    from app.models.user import AdminUser
+    from app.services.telegram_service import check_full_system_health, send_health_report
+
+    db = SessionLocal()
+    test_admins = ["tg.active.admin", "tg.disabled.admin", "tg.portal.user"]
+    prev_health_setting = db.query(SystemSetting).filter_by(setting_key="health_monitor_schedule").first()
+    prev_health_val = dict(prev_health_setting.setting_value) if (prev_health_setting and prev_health_setting.setting_value) else None
+
+    try:
+        for u in test_admins:
+            db.query(AdminUser).filter(func.lower(AdminUser.username) == u).delete()
+        db.commit()
+
+        pwd_hash = hash_password("Wa@Test2026!")
+        db.add(AdminUser(username="tg.active.admin", full_name="TG Active", email="tg.active@windowasia.com", hashed_password=pwd_hash, role="ADMIN", is_active=True, telegram_id="@active_tg_admin"))
+        db.add(AdminUser(username="tg.disabled.admin", full_name="TG Disabled", email="tg.disabled@windowasia.com", hashed_password=pwd_hash, role="ADMIN", is_active=False, telegram_id="@disabled_tg_admin"))
+        db.add(AdminUser(username="tg.portal.user", full_name="TG Portal", email="tg.portal@windowasia.com", hashed_password=pwd_hash, role="PORTAL_USER", is_active=True, telegram_id="@portal_tg_user"))
+
+        health_cfg_val = {
+            "enabled": True,
+            "start_time": "08:00",
+            "interval_hours": 4,
+            "bot_token": "123456:TEST_BOT_TOKEN",
+            "chat_id": "-100999888",
+            "notify_admins_enabled": True,
+        }
+        if not prev_health_setting:
+            db.add(SystemSetting(setting_key="health_monitor_schedule", setting_value=health_cfg_val))
+        else:
+            prev_health_setting.setting_value = health_cfg_val
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(prev_health_setting, "setting_value")
+        db.commit()
+
+        # Case 1: AD online + SAP B1 online
+        with patch("app.connectors.ad_proxy.AdProxyConnector.health_check", new_callable=AsyncMock) as mock_ad, \
+             patch("app.connectors.sap_b1.SapB1Connector.health_check", new_callable=AsyncMock) as mock_sap, \
+             patch("app.services.telegram_service.send_telegram_message", new_callable=AsyncMock) as mock_send:
+            mock_ad.return_value = ConnectorHealth(is_online=True, latency_ms=12, message="AD Gateway Online")
+            mock_sap.return_value = ConnectorHealth(is_online=True, latency_ms=42, message="SAP B1 Service Layer v2 Online (DB: WA_PROD)")
+            mock_send.return_value = (True, "Success")
+
+            health_ok = await check_full_system_health(db)
+            assert health_ok["all_healthy"] is True
+            assert "sap_b1" in health_ok
+            assert health_ok["sap_b1"]["is_online"] is True
+            assert health_ok["sap_b1"]["latency_ms"] == 42
+
+            res_ok = await send_health_report(db, triggered_by="AUTO_SCHEDULED_08:00")
+            assert res_ok["success"] is True
+
+            sent_chat_ids = [call.args[1] for call in mock_send.call_args_list]
+            assert "-100999888" in sent_chat_ids
+            assert "@active_tg_admin" in sent_chat_ids
+            assert "@disabled_tg_admin" not in sent_chat_ids
+            assert "@portal_tg_user" not in sent_chat_ids
+
+            sent_msg = mock_send.call_args_list[0].args[2]
+            assert "SAP Business One" in sent_msg
+            assert "ONLINE" in sent_msg
+            assert "42 ms" in sent_msg
+            assert "https://sapb1.waapps.net" in sent_msg
+
+        # Case 2: AD online + SAP B1 offline (with HTML special chars in message)
+        with patch("app.connectors.ad_proxy.AdProxyConnector.health_check", new_callable=AsyncMock) as mock_ad, \
+             patch("app.connectors.sap_b1.SapB1Connector.health_check", new_callable=AsyncMock) as mock_sap, \
+             patch("app.services.telegram_service.send_telegram_message", new_callable=AsyncMock) as mock_send:
+            mock_ad.return_value = ConnectorHealth(is_online=True, latency_ms=15, message="AD Gateway Online")
+            mock_sap.return_value = ConnectorHealth(is_online=False, latency_ms=1500, message="HTTP 502 <Bad Gateway>")
+            mock_send.return_value = (True, "Success")
+
+            health_down = await check_full_system_health(db)
+            assert health_down["sap_b1"]["is_online"] is False
+            assert health_down["all_healthy"] is False
+
+            res_down = await send_health_report(db, triggered_by="AUTO_SCHEDULED_12:00")
+            assert res_down["success"] is True
+            sent_msg_down = mock_send.call_args_list[0].args[2]
+            assert "🔴" in sent_msg_down
+            assert "SAP Business One" in sent_msg_down
+            assert "OFFLINE" in sent_msg_down
+            assert "&lt;Bad Gateway&gt;" in sent_msg_down
+    finally:
+        for u in test_admins:
+            db.query(AdminUser).filter(func.lower(AdminUser.username) == u).delete()
+        cur_setting = db.query(SystemSetting).filter_by(setting_key="health_monitor_schedule").first()
+        if prev_health_val is not None and cur_setting:
+            cur_setting.setting_value = prev_health_val
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(cur_setting, "setting_value")
+        elif prev_health_val is None and cur_setting:
+            db.delete(cur_setting)
+        db.commit()
+        db.close()

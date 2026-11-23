@@ -1714,7 +1714,7 @@ export default function SettingsPage() {
                 ความพร้อมของระบบแบบ Real-Time (System Health)
               </h3>
               <p className="text-[11px] text-slate-500">
-                สถานะการเชื่อมต่อฐานข้อมูล, AD Proxy และระบบลูก
+                สถานะการเชื่อมต่อฐานข้อมูล, AD Proxy, SAP B1 และระบบลูก
               </p>
             </div>
           </div>
@@ -1770,6 +1770,33 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </div>
+
+              {/* SAP Business One */}
+              {liveHealth.sap_b1 && (
+                <div className="p-3 rounded-lg border border-slate-200 flex items-center justify-between bg-slate-50">
+                  <div className="flex items-center space-x-2.5">
+                    <Database className="w-4 h-4 text-amber-600" />
+                    <div>
+                      <div className="font-bold text-slate-900">SAP Business One (ERP Service Layer)</div>
+                      <div className="text-[10px] text-slate-500">{liveHealth.sap_b1.base_url}</div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-black border ${
+                        liveHealth.sap_b1.is_online
+                          ? "bg-emerald-100 text-emerald-900 border-emerald-300"
+                          : "bg-rose-100 text-rose-900 border-rose-300"
+                      }`}
+                    >
+                      {liveHealth.sap_b1.is_online ? "ONLINE" : "OFFLINE"}
+                    </span>
+                    <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                      {liveHealth.sap_b1.latency_ms} ms
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Connected Apps */}
               <div className="p-3 rounded-lg border border-slate-200 flex items-center justify-between bg-slate-50">

@@ -989,9 +989,18 @@ async def update_account_status(
     action_label = "เปิดใช้งาน" if payload.is_active else "ระงับสิทธิ์"
     mapping.status_reason = payload.reason or f"{action_label}โดย Admin ({current_admin.username}) จากหน้า CIAM Console"
 
-    # If this is the Active Directory account, keep MasterIdentity.is_active_in_ad in sync!
+    # If this is the Active Directory account, keep MasterIdentity.is_active_in_ad and AdminUser.is_active in sync!
     if app and app.app_code.lower() == "ad" and identity:
         identity.is_active_in_ad = payload.is_active
+        clean_ident_uname = (identity.username or "").strip().lower()
+        if clean_ident_uname and clean_ident_uname not in {"admin", "superadmin"}:
+            linked_admin = (
+                db.query(AdminUser)
+                .filter(func.lower(AdminUser.username) == clean_ident_uname)
+                .first()
+            )
+            if linked_admin and linked_admin.is_active != payload.is_active:
+                linked_admin.is_active = payload.is_active
 
     # Determine sync status
     if identity:
@@ -1286,7 +1295,9 @@ def create_or_update_local_portal_account(
         func.lower(AdminUser.username) == identity.username.lower().strip()
     ).first()
 
-    email_val = identity.email or f"{identity.username.lower()}@ciam.local"
+    from app.services.daily_digest_service import is_deliverable_email_domain
+    raw_email = (identity.email or "").strip()
+    email_val = raw_email if (raw_email and is_deliverable_email_domain(raw_email)) else None
     full_name_val = identity.full_name or identity.username
     must_change = bool(payload.must_change_password)
 
@@ -1310,6 +1321,10 @@ def create_or_update_local_portal_account(
         admin_user.locked_until = None
         admin_user.must_change_password = must_change
         admin_user.password_changed_at = now
+        if email_val:
+            admin_user.email = email_val
+        elif admin_user.email and not is_deliverable_email_domain(admin_user.email):
+            admin_user.email = None
         if admin_user.role not in ["SUPER_ADMIN", "ADMIN"]:
             admin_user.role = "PORTAL_USER"
 

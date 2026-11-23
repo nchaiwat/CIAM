@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-11-20  
+**Last Updated:** 2026-11-23  
 
-**Version:** 2.15.0 (Sprint 69: Spoke UI Cleanup, Framework Version Badge Refactor & Native Infra Backend Sync Classification)  
+**Version:** 2.15.0 (Sprint 70: Disabled Account Email/Telegram Exclusion, Non-Routable `@ciam.local` Block & SAP B1 Periodic Telegram Health Report)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
@@ -1908,6 +1908,22 @@ FRONTEND_URL=http://localhost:3000
   - เพิ่ม `password` + `must_change_password` ใน `POST /api/v1/directory/accounts` (C.2), 4-Case Login Matrix (C.4), โค้ด DB `INSERT`/`bcrypt` จริงใน Section 10.1 (Python) และ 10.2 (Node.js) แทน Mock/Stub, และรองรับ `PROVISION_USER` + `assigned_accounts` (`use_ad_auth`) ใน `ciam_agent.py` (D.2/D.5)
 * **Spoke Framework Version Handshake (`spoke_framework_version`):**
   - เพิ่มคอลัมน์ `spoke_framework_version` ใน `ConnectedApplication` (`models/application.py`, `initial_data.py`), ให้ `RestApiConnector` สกัด `framework_version`/`spec_version` (JSON & `X-CIAM-Framework-Version`) ระหว่าง Sync/Ping, ให้ `/api/v1/agent/heartbeat` รับ `framework_version` จาก Mode C และส่งกลับ `latest_framework_version`, พร้อมป้ายตรวจสอบความสอดคล้องเวอร์ชันบน `/applications`
+
+---
+
+## 35. Disabled Account Email/Telegram Exclusion, Non-Routable `@ciam.local` Guard & SAP B1 Periodic Telegram Report (Sprint 70)
+
+* **Disabled Account & Role Filtering for Notifications (`daily_digest_service.py`, `telegram_service.py`, `deprovisioning.py`, `directory.py`, `scheduler.py`):**
+  - การแจ้งเตือนอัตโนมัติถึงผู้ดูแล (`notify_admins_enabled`) ส่งเฉพาะบทบาทผู้ดูแลจริง (`SUPER_ADMIN`, `ADMIN`, `IT_HELPDESK`, `AUDITOR`) ไม่ส่งไปยังบัญชี `PORTAL_USER`
+  - ตรวจสอบทั้งผู้ส่ง (`from_email`, `smtp_user`) และผู้รับ (`recipients`, `custom_recipients`, `admins`) ผ่าน `is_email_account_disabled` และ `is_identity_effectively_active` โดยตรวจสถานะ `AdminUser.is_active`, `MasterIdentity.is_active_in_ad`, และ M365 `AppAccountMapping.is_active_in_app`
+  - ซิงก์ `AdminUser.is_active` เมื่อสั่ง Offboard, Toggle สถานะบัญชี AD, หรือ AD Sync พบว่าบัญชีถูกปิด/ถอดออกจาก AD (ยกเว้น built-in `admin` / `superadmin`)
+  - Telegram alerts (`send_health_report`, `send_ad_status_alert`, `send_sap_status_alert`) ใช้ `_get_active_admin_telegram_ids` คัดกรองเฉพาะ Admin ที่ยัง Active
+* **Non-Routable `@ciam.local` Domain Prevention (`provisioning.py`, `directory.py`, `daily_digest_service.py`, `initial_data.py`):**
+  - ยกเลิกการสร้างอีเมลจำลอง `{username}@ciam.local` สำหรับ Local Account ที่ไม่มีอีเมลจริง (เก็บเป็น `None` แทน)
+  - `is_deliverable_email_domain` และ `_send_smtp_sync` บล็อกโดเมนท้องถิ่น/ไม่มีอยู่จริง (`.local`, `ciam.local`, `wa.local`, `.internal`, `.localhost`, `.invalid`, `.test`, `.example`, `.localdomain`, `.lan`, `.home`, `.corp`) และ `initial_data.py` ล้างค่าเดิมใน DB อัตโนมัติตอน Startup
+* **SAP Business One in Periodic Telegram Health Report (`telegram_service.py`, `api.ts`, `settings/page.tsx`, `AdminProfileModal.tsx`):**
+  - `check_full_system_health` และ `send_health_report` (รายงานรอบ 4 ชั่วโมง) รวมผลการตรวจ `SapB1Connector.health_check()` เข้าไว้ในข้อความและสถานะรวม `all_healthy` พร้อมแสดงบน Live Health UI ของ `/settings` และ `AdminProfileModal.tsx`
+  - `backend/tests/conftest.py` mock `SapB1Connector.health_check` เพื่อป้องกัน Pytest ยิงจริงไป Production SAP B1 (ทดสอบ 110/110 passed, Frontend `npx tsc --noEmit` 0 errors)
 
 
 

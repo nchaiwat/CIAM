@@ -430,7 +430,7 @@ export default function AdminProfileModal({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className={`grid grid-cols-1 ${liveHealth?.sap_b1 ? "md:grid-cols-3" : "md:grid-cols-2"} gap-3 text-xs`}>
                   {/* AD Sync Agent */}
                   <div className="p-3 rounded-lg bg-white/10 border border-white/10">
                     <div className="flex items-center justify-between mb-1">
@@ -455,6 +455,33 @@ export default function AdminProfileModal({
                       {liveHealth?.ad_sync_agent.message || "กำลังตรวจวัด..."}
                     </div>
                   </div>
+
+                  {/* SAP Business One */}
+                  {liveHealth?.sap_b1 && (
+                    <div className="p-3 rounded-lg bg-white/10 border border-white/10">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-slate-300 font-bold">SAP Business One (ERP)</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            liveHealth.sap_b1.is_online
+                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
+                              : "bg-rose-500/20 text-rose-300 border border-rose-400/40"
+                          }`}
+                        >
+                          {liveHealth.sap_b1.is_online ? "🟢 ONLINE" : "🔴 OFFLINE"}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono text-blue-200 truncate">
+                        {liveHealth.sap_b1.base_url || "https://sapb1.waapps.net"}
+                      </div>
+                      <div className="text-[11px] text-slate-300 mt-1">
+                        Latency: <b className="text-white">{liveHealth.sap_b1.latency_ms ?? 0} ms</b>
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                        {liveHealth.sap_b1.message || "กำลังตรวจวัด..."}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Core & DB */}
                   <div className="p-3 rounded-lg bg-white/10 border border-white/10">
@@ -502,7 +529,7 @@ export default function AdminProfileModal({
                       เปิดการส่งแจ้งเตือนอัตโนมัติตามตาราง (Periodic Health Alerts)
                     </div>
                     <div className="text-[11px] text-blue-800">
-                      ระบบจะส่งรายงาน System Health และ AD Sync Agent เข้า Telegram อัตโนมัติตามรอบเวลาที่กำหนด
+                      ระบบจะส่งรายงาน System Health, AD Sync Agent และ SAP B1 เข้า Telegram อัตโนมัติตามรอบเวลาที่กำหนด
                     </div>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">

@@ -12,7 +12,7 @@ from email.utils import parseaddr, formataddr
 from typing import Dict, Any, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, text
+from sqlalchemy import desc, text, func
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import settings
@@ -31,6 +31,30 @@ BANGKOK_TZ = timezone(timedelta(hours=7))
 
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
 
+ADMIN_NOTIFICATION_ROLES = {"SUPER_ADMIN", "ADMIN", "IT_HELPDESK", "AUDITOR"}
+NON_ROUTABLE_EMAIL_SUFFIXES = (
+    ".local",
+    ".localhost",
+    ".internal",
+    ".invalid",
+    ".test",
+    ".example",
+    ".localdomain",
+    ".lan",
+    ".home",
+    ".corp",
+)
+NON_ROUTABLE_EMAIL_DOMAINS = {
+    "localhost",
+    "ciam.local",
+    "wa.local",
+    "localdomain",
+    "example.com",
+    "example.org",
+    "example.net",
+}
+
+
 def sanitize_email_address(raw: Optional[str]) -> Optional[str]:
     """
     Extract a valid, pure ASCII email address, discarding leading/trailing
@@ -48,8 +72,29 @@ def sanitize_email_address(raw: Optional[str]) -> Optional[str]:
             return None
     return None
 
+
+def is_deliverable_email_domain(raw: Optional[str]) -> bool:
+    """
+    Return True only if raw contains a valid ASCII email address whose domain
+    is publicly/corporately routable (blocks non-existent/local domains like .local / ciam.local).
+    """
+    clean = sanitize_email_address(raw)
+    if not clean or "@" not in clean:
+        return False
+    domain = clean.rsplit("@", 1)[-1].lower().strip(".")
+    if not domain or "." not in domain or ".." in domain:
+        return False
+    if len(domain.rsplit(".", 1)[-1]) < 2:
+        return False
+    if domain in NON_ROUTABLE_EMAIL_DOMAINS:
+        return False
+    if any(domain.endswith(sfx) for sfx in NON_ROUTABLE_EMAIL_SUFFIXES):
+        return False
+    return True
+
+
 def _clean_recipient_list(raw_list: Any) -> List[str]:
-    """Extract and sanitize list of unique email addresses."""
+    """Extract and sanitize list of unique deliverable email addresses."""
     if isinstance(raw_list, str):
         raw_items = raw_list.replace(";", ",").split(",")
     elif isinstance(raw_list, list):
@@ -59,9 +104,151 @@ def _clean_recipient_list(raw_list: Any) -> List[str]:
     clean_list: List[str] = []
     for item in raw_items:
         c = sanitize_email_address(item)
-        if c and c not in clean_list:
+        if c and is_deliverable_email_domain(c) and c not in clean_list:
             clean_list.append(c)
     return clean_list
+
+
+def is_identity_effectively_active(db: Session, identity: MasterIdentity) -> Tuple[bool, Optional[str]]:
+    """
+    Determine whether a MasterIdentity is currently active.
+    Returns (False, reason) if disabled in CIAM AdminUser, M365, AD (for AD users),
+    or all linked Spoke apps (for approved non-AD accounts).
+    """
+    uname_clean = (identity.username or "").strip().lower()
+    if uname_clean:
+        linked_admin = (
+            db.query(AdminUser)
+            .filter(func.lower(AdminUser.username) == uname_clean)
+            .first()
+        )
+        if linked_admin and not linked_admin.is_active:
+            return False, f"บัญชี '{identity.username}' ถูกปิดใช้งานใน CIAM"
+
+    mappings = (
+        db.query(AppAccountMapping, ConnectedApplication)
+        .join(ConnectedApplication, AppAccountMapping.application_id == ConnectedApplication.id)
+        .filter(AppAccountMapping.identity_id == identity.id)
+        .all()
+    )
+    for m, app in mappings:
+        if app and (app.app_code or "").strip().lower() == "m365" and not m.is_active_in_app:
+            return False, f"บัญชีอีเมล M365 ของ '{identity.username}' ถูกปิดใช้งาน"
+
+    is_approved_non_ad = bool(
+        identity.is_approved_exception
+        and (identity.exception_type or "").upper()
+        in {"LOCAL_ACCOUNT", "SERVICE_ACCOUNT", "SHARED_MAILBOX", "SYSTEM_ACCOUNT"}
+    )
+    if not is_approved_non_ad:
+        if not identity.is_active_in_ad:
+            return False, f"บัญชี '{identity.username}' ถูกปิดใช้งานใน Active Directory"
+    else:
+        if mappings and not any(m.is_active_in_app for m, _ in mappings):
+            return False, f"บัญชี '{identity.username}' ถูกปิดใช้งานทุกระบบลูก"
+
+    return True, None
+
+
+def is_email_account_disabled(db: Session, email: Optional[str]) -> Tuple[bool, Optional[str]]:
+    """
+    Check if an email address belongs to a disabled account or uses a non-routable domain.
+    Shared distribution lists with no matching AdminUser or MasterIdentity return (False, None).
+    """
+    clean_em = sanitize_email_address(email)
+    if not clean_em or not is_deliverable_email_domain(clean_em):
+        return True, "โดเมนอีเมลไม่สามารถส่งได้จริง (Non-routable domain)"
+
+    matched_admins = (
+        db.query(AdminUser)
+        .filter(func.lower(func.trim(AdminUser.email)) == clean_em)
+        .all()
+    )
+    matched_identities = (
+        db.query(MasterIdentity)
+        .filter(func.lower(func.trim(MasterIdentity.email)) == clean_em)
+        .all()
+    )
+
+    if not matched_admins and not matched_identities:
+        return False, None
+
+    if matched_admins and all(not a.is_active for a in matched_admins):
+        usernames = ", ".join(a.username for a in matched_admins)
+        return True, f"บัญชีผู้ดูแล/ผู้ใช้ ({usernames}) ถูกปิดการใช้งาน"
+
+    non_builtin_admins = [
+        a for a in matched_admins
+        if (a.username or "").strip().lower() not in {"admin", "superadmin"}
+    ]
+    if non_builtin_admins:
+        if all(not a.is_active for a in non_builtin_admins):
+            return True, "บัญชีผู้ใช้ที่ผูกกับอีเมลนี้ถูกปิดการใช้งาน"
+        non_builtin_statuses = []
+        for a in non_builtin_admins:
+            if not a.is_active:
+                non_builtin_statuses.append((False, f"บัญชี '{a.username}' ถูกปิดการใช้งาน"))
+                continue
+            linked_ident = (
+                db.query(MasterIdentity)
+                .filter(func.lower(MasterIdentity.username) == (a.username or "").strip().lower())
+                .first()
+            )
+            if linked_ident:
+                non_builtin_statuses.append(is_identity_effectively_active(db, linked_ident))
+            else:
+                non_builtin_statuses.append((True, None))
+        if non_builtin_statuses and not any(ok for ok, _ in non_builtin_statuses):
+            return True, non_builtin_statuses[0][1] or "บัญชีผู้ใช้ที่ผูกกับอีเมลนี้ถูกปิดการใช้งาน"
+
+    if matched_identities:
+        statuses = [is_identity_effectively_active(db, ident) for ident in matched_identities]
+        if not any(ok for ok, _ in statuses):
+            return True, statuses[0][1] or "บัญชีที่ผูกกับอีเมลนี้ถูกปิดการใช้งาน"
+
+    return False, None
+
+
+def filter_deliverable_active_recipients(
+    db: Session, raw_candidates: Any
+) -> Tuple[List[str], List[Dict[str, str]]]:
+    """Filter candidate recipient emails to only deliverable, non-disabled accounts."""
+    if isinstance(raw_candidates, str):
+        raw_items = raw_candidates.replace(";", ",").split(",")
+    elif isinstance(raw_candidates, list):
+        raw_items = raw_candidates
+    else:
+        raw_items = []
+
+    eligible: List[str] = []
+    skipped: List[Dict[str, str]] = []
+    seen_skipped: set = set()
+
+    for item in raw_items:
+        raw_str = str(item or "").strip()
+        if not raw_str:
+            continue
+        clean_em = sanitize_email_address(raw_str)
+        if not clean_em:
+            if raw_str.lower() not in seen_skipped:
+                seen_skipped.add(raw_str.lower())
+                skipped.append({"email": raw_str, "reason": "รูปแบบอีเมลไม่ถูกต้อง"})
+            continue
+        if not is_deliverable_email_domain(clean_em):
+            if clean_em not in seen_skipped:
+                seen_skipped.add(clean_em)
+                skipped.append({"email": clean_em, "reason": "โดเมนอีเมลไม่สามารถส่งได้จริง (Non-routable domain)"})
+            continue
+        disabled, reason = is_email_account_disabled(db, clean_em)
+        if disabled:
+            if clean_em not in seen_skipped:
+                seen_skipped.add(clean_em)
+                skipped.append({"email": clean_em, "reason": reason or "บัญชีถูกปิดการใช้งาน"})
+            continue
+        if clean_em not in eligible:
+            eligible.append(clean_em)
+
+    return eligible, skipped
 
 DEFAULT_DIGEST_CONFIG: Dict[str, Any] = {
     "enabled": False,
@@ -611,14 +798,18 @@ def _send_smtp_sync(
         # Sanitize and extract envelope return-path sender (RFC 5321)
         realname, parsed_addr = parseaddr(from_email)
         clean_from_addr = sanitize_email_address(parsed_addr)
+        if clean_from_addr and not is_deliverable_email_domain(clean_from_addr):
+            return False, f"Invalid or non-routable sender email domain: {clean_from_addr}"
         clean_user = sanitize_email_address(smtp_user)
+        if clean_user and not is_deliverable_email_domain(clean_user):
+            clean_user = None
         envelope_from = clean_from_addr or clean_user or "ciam-alert@windowasia.com"
 
-        # Sanitize recipient email addresses strictly to pure ASCII
+        # Sanitize recipient email addresses strictly to pure ASCII & deliverable domains
         clean_recipients: List[str] = []
         for r in recipients:
             c = sanitize_email_address(r)
-            if c and c not in clean_recipients:
+            if c and is_deliverable_email_domain(c) and c not in clean_recipients:
                 clean_recipients.append(c)
 
         if not clean_recipients:
@@ -763,22 +954,121 @@ async def send_daily_digest_email(
         use_tls = bool(config.get("use_tls", True))
         from_email = config.get("from_email", "Window Asia Central IAM <ciam-alert@windowasia.com>").strip()
 
-        # Build recipients list with strict ASCII email sanitization
-        raw_list = custom_recipients if custom_recipients is not None else config.get("recipients", [])
-        recipients: List[str] = _clean_recipient_list(raw_list)
+        # Validate sender emails against non-routable domains and disabled accounts
+        parsed_from_addr = sanitize_email_address(parseaddr(from_email)[1])
+        parsed_smtp_user = sanitize_email_address(smtp_user)
+        for sender_label, sender_addr in (("อีเมลผู้ส่ง (From)", parsed_from_addr), ("บัญชี SMTP User", parsed_smtp_user)):
+            if sender_addr:
+                if not is_deliverable_email_domain(sender_addr):
+                    err_msg = f"ไม่สามารถส่งอีเมลได้ เนื่องจาก{sender_label} ({sender_addr}) ใช้โดเมนที่ไม่มีอยู่จริง"
+                    try:
+                        _record_digest_audit_and_setting(
+                            db=db,
+                            actor=clean_actor,
+                            target="INVALID_SENDER",
+                            success=False,
+                            summary=err_msg,
+                            details={"error": err_msg, "sender": sender_addr, "triggered_by": clean_actor},
+                            now_iso=now_iso,
+                            now_bkk=now_bkk,
+                            error_msg=err_msg
+                        )
+                    except Exception:
+                        pass
+                    return {
+                        "success": False,
+                        "error": err_msg,
+                        "recipients_count": 0,
+                        "recipients": [],
+                        "skipped_recipients": [],
+                        "timestamp": now_iso
+                    }
+                sender_disabled, sender_reason = is_email_account_disabled(db, sender_addr)
+                if sender_disabled:
+                    err_msg = f"ไม่สามารถส่งอีเมลได้ เนื่องจาก{sender_label} ({sender_addr}) ถูกปิดการใช้งาน: {sender_reason}"
+                    try:
+                        _record_digest_audit_and_setting(
+                            db=db,
+                            actor=clean_actor,
+                            target="DISABLED_SENDER",
+                            success=False,
+                            summary=err_msg[:400],
+                            details={"error": err_msg, "sender": sender_addr, "reason": sender_reason, "triggered_by": clean_actor},
+                            now_iso=now_iso,
+                            now_bkk=now_bkk,
+                            error_msg=err_msg
+                        )
+                    except Exception:
+                        pass
+                    return {
+                        "success": False,
+                        "error": err_msg,
+                        "recipients_count": 0,
+                        "recipients": [],
+                        "skipped_recipients": [],
+                        "timestamp": now_iso
+                    }
 
-        # Add AdminUsers with email if enabled
+        # Build candidate recipients list
+        raw_list = custom_recipients if custom_recipients is not None else config.get("recipients", [])
+        if isinstance(raw_list, str):
+            candidate_items: List[str] = [x.strip() for x in raw_list.replace(";", ",").split(",") if x.strip()]
+        elif isinstance(raw_list, list):
+            candidate_items = [str(x).strip() for x in raw_list if str(x or "").strip()]
+        else:
+            candidate_items = []
+
+        skipped_admins: List[Dict[str, str]] = []
+        seen_skipped_admin_emails: set = set()
+
+        # Add AdminUsers with email if enabled (strictly real admin roles + active identity)
         # When custom_recipients is provided (e.g. manual test send), default to sending ONLY to custom_recipients
         should_include_admins = (
             include_admins if include_admins is not None
             else (config.get("notify_admins_enabled", True) if custom_recipients is None else False)
         )
         if should_include_admins:
-            admins = db.query(AdminUser).filter(AdminUser.is_active == True, AdminUser.email != None).all()
+            admins = (
+                db.query(AdminUser)
+                .filter(
+                    AdminUser.is_active == True,
+                    AdminUser.role.in_(list(ADMIN_NOTIFICATION_ROLES)),
+                    AdminUser.email != None,
+                )
+                .all()
+            )
             for a in admins:
                 clean_admin_em = sanitize_email_address(a.email)
-                if clean_admin_em and clean_admin_em not in recipients:
-                    recipients.append(clean_admin_em)
+                if not clean_admin_em:
+                    continue
+                if (a.username or "").strip().lower() not in {"admin", "superadmin"}:
+                    linked_ident = (
+                        db.query(MasterIdentity)
+                        .filter(func.lower(MasterIdentity.username) == (a.username or "").strip().lower())
+                        .first()
+                    )
+                    if linked_ident:
+                        ident_active, ident_reason = is_identity_effectively_active(db, linked_ident)
+                        if not ident_active:
+                            if clean_admin_em not in seen_skipped_admin_emails:
+                                seen_skipped_admin_emails.add(clean_admin_em)
+                                skipped_admins.append({
+                                    "email": clean_admin_em,
+                                    "reason": ident_reason or f"บัญชี '{a.username}' ถูกปิดใช้งาน",
+                                })
+                            continue
+                candidate_items.append(clean_admin_em)
+
+        recipients, filtered_skipped = filter_deliverable_active_recipients(db, candidate_items)
+        skipped_recipients: List[Dict[str, str]] = list(skipped_admins)
+        seen_all_skipped = {item["email"] for item in skipped_recipients}
+        for s_item in filtered_skipped:
+            if s_item["email"] not in seen_all_skipped:
+                seen_all_skipped.add(s_item["email"])
+                skipped_recipients.append(s_item)
+
+        if skipped_recipients:
+            logger.info("Daily Digest excluded %d disabled/non-routable recipient(s): %s", len(skipped_recipients), skipped_recipients)
 
         # Prepare target_username display string (STRICTLY <= 95 chars for PostgreSQL VARCHAR(100))
         if not recipients:
@@ -801,7 +1091,7 @@ async def send_daily_digest_email(
                     target=target_display,
                     success=False,
                     summary=err_msg,
-                    details={"error": err_msg, "recipients": recipients, "triggered_by": clean_actor},
+                    details={"error": err_msg, "recipients": recipients, "skipped_recipients": skipped_recipients, "triggered_by": clean_actor},
                     now_iso=now_iso,
                     now_bkk=now_bkk,
                     error_msg=err_msg
@@ -812,19 +1102,24 @@ async def send_daily_digest_email(
                 "success": False,
                 "error": err_msg,
                 "recipients_count": len(recipients),
+                "recipients": recipients,
+                "skipped_recipients": skipped_recipients,
                 "timestamp": now_iso
             }
 
         if not recipients:
-            err_msg = "ไม่พบอีเมลผู้รับ โปรดระบุอีเมลผู้รับอย่างน้อย 1 รายการ"
+            if skipped_recipients:
+                err_msg = f"ไม่พบอีเมลผู้รับที่ใช้งานได้ (คัดออก {len(skipped_recipients)} รายการเนื่องจากบัญชีถูกปิดใช้งานหรือโดเมนไม่ถูกต้อง)"
+            else:
+                err_msg = "ไม่พบอีเมลผู้รับ โปรดระบุอีเมลผู้รับอย่างน้อย 1 รายการ"
             try:
                 _record_digest_audit_and_setting(
                     db=db,
                     actor=clean_actor,
                     target=target_display,
                     success=False,
-                    summary=err_msg,
-                    details={"error": err_msg, "recipients": [], "triggered_by": clean_actor},
+                    summary=err_msg[:400],
+                    details={"error": err_msg, "recipients": [], "skipped_recipients": skipped_recipients, "triggered_by": clean_actor},
                     now_iso=now_iso,
                     now_bkk=now_bkk,
                     error_msg=err_msg
@@ -835,6 +1130,8 @@ async def send_daily_digest_email(
                 "success": False,
                 "error": err_msg,
                 "recipients_count": 0,
+                "recipients": [],
+                "skipped_recipients": skipped_recipients,
                 "timestamp": now_iso
             }
 
@@ -887,6 +1184,7 @@ async def send_daily_digest_email(
                 "success": success,
                 "recipients_count": len(recipients),
                 "recipients": recipients,
+                "skipped_recipients": skipped_recipients,
                 "smtp_host": smtp_host,
                 "risk_level": metrics["risk_level"],
                 "ghost_count": ghost_count,
@@ -903,6 +1201,7 @@ async def send_daily_digest_email(
             "message": summary_text,
             "recipients_count": len(recipients),
             "recipients": recipients,
+            "skipped_recipients": skipped_recipients,
             "risk_level": metrics["risk_level"],
             "ghost_accounts_count": ghost_count,
             "timestamp": now_iso,
