@@ -40,6 +40,11 @@ import {
 import { ciamApi, ConnectedApp, SyncSchedule, SyncAllResult } from "@/lib/api";
 import { formatDateTime } from "@/lib/date";
 
+const isDirectInfraApp = (app: ConnectedApp): boolean =>
+  ["ad", "m365", "pfsense_ho", "pfsense_fac", "sap_b1", "wa_rdt2"].includes(
+    app.app_code.toLowerCase()
+  ) ||
+  ["AD_PROXY", "SAP_B1", "M365", "PFSENSE", "RDP"].includes(app.connector_type);
 
 export default function ApplicationsPage() {
   const [apps, setApps] = useState<ConnectedApp[]>([]);
@@ -81,6 +86,7 @@ export default function ApplicationsPage() {
   const [showSpecModal, setShowSpecModal] = useState(false);
   const [specModalTab, setSpecModalTab] = useState<"spec" | "changelog">("spec");
   const [sortBy, setSortBy] = useState<"id" | "name" | "code">("id");
+  const [activeCategoryTab, setActiveCategoryTab] = useState<"all" | "sso" | "infra">("all");
 
 
   const handleDownloadSpec = async () => {
@@ -349,6 +355,15 @@ export default function ApplicationsPage() {
     }
     return a.id - b.id; // default: registration ID order (fixed forever)
   });
+
+  const ssoSpokeApps = sortedApps.filter((app) => !isDirectInfraApp(app));
+  const nativeInfraApps = sortedApps.filter((app) => isDirectInfraApp(app));
+  const displayedApps =
+    activeCategoryTab === "sso"
+      ? ssoSpokeApps
+      : activeCategoryTab === "infra"
+      ? nativeInfraApps
+      : sortedApps;
 
   const fetchSchedule = async () => {
     try {
@@ -657,28 +672,119 @@ export default function ApplicationsPage() {
       </div>
 
 
+      {/* Category Tab Menu Bar & Frame Color Legend */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-white p-2.5 rounded-lg border border-slate-200 shadow-2xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setActiveCategoryTab("all")}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-md text-xs font-bold border transition-all cursor-pointer ${
+              activeCategoryTab === "all"
+                ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+                : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+            }`}
+          >
+            <span>ทั้งหมด</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                activeCategoryTab === "all" ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
+              }`}
+            >
+              {sortedApps.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveCategoryTab("sso")}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-md text-xs font-bold border transition-all cursor-pointer ${
+              activeCategoryTab === "sso"
+                ? "bg-blue-600 text-white border-blue-600 shadow-xs"
+                : "bg-white text-blue-800 border-blue-200 hover:bg-blue-50"
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>ระบบ SSO (Spoke Apps)</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                activeCategoryTab === "sso" ? "bg-white/20 text-white" : "bg-blue-100 text-blue-800"
+              }`}
+            >
+              {ssoSpokeApps.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveCategoryTab("infra")}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-md text-xs font-bold border transition-all cursor-pointer ${
+              activeCategoryTab === "infra"
+                ? "bg-amber-600 text-white border-amber-600 shadow-xs"
+                : "bg-white text-amber-900 border-amber-200 hover:bg-amber-50"
+            }`}
+          >
+            <Server className="w-3.5 h-3.5" />
+            <span>Native Infra Connector</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                activeCategoryTab === "infra" ? "bg-white/20 text-white" : "bg-amber-100 text-amber-900"
+              }`}
+            >
+              {nativeInfraApps.length}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-4 text-[11px] font-bold text-slate-600 px-1 flex-wrap">
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-xs border-2 border-blue-500 bg-blue-50 inline-block"></span>
+            <span>กรอบสีน้ำเงิน: SSO Spoke</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-xs border-2 border-amber-500 bg-amber-50 inline-block"></span>
+            <span>กรอบสีส้มอำพัน: Native Infra</span>
+          </div>
+        </div>
+      </div>
+
       {/* Applications Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {loading ? (
           <div className="col-span-full py-16 text-center text-slate-500 text-sm font-semibold">
             กำลังโหลดข้อมูลระบบที่เชื่อมต่อ...
           </div>
+        ) : displayedApps.length === 0 ? (
+          <div className="col-span-full py-16 text-center text-slate-500 text-sm font-semibold bg-white rounded-lg border border-dashed border-slate-300">
+            ไม่พบระบบที่เชื่อมต่อในหมวดหมู่นี้
+          </div>
         ) : (
-          sortedApps.map((app) => (
+          displayedApps.map((app) => {
+            const isDirectInfra = isDirectInfraApp(app);
+            const cardFrameClass = isDirectInfra
+              ? app.is_active
+                ? "bg-amber-50/30 border-amber-400 hover:border-amber-600 ring-1 ring-amber-100/80"
+                : "bg-slate-50 border-amber-200 opacity-75 hover:opacity-100 hover:border-amber-400"
+              : app.is_active
+              ? "bg-white border-blue-400 hover:border-blue-600 ring-1 ring-blue-100/80"
+              : "bg-slate-50 border-blue-200 opacity-75 hover:opacity-100 hover:border-blue-400";
+
+            return (
             <div
               key={app.id}
-              className={`p-6 rounded-lg border-2 shadow-sm flex flex-col justify-between space-y-4 transition-all ${
-                app.is_active
-                  ? "bg-white border-slate-300 hover:border-blue-400"
-                  : "bg-slate-50 border-slate-200 opacity-75 hover:opacity-100 hover:border-slate-400"
-              }`}
+              className={`p-6 rounded-lg border-2 shadow-sm flex flex-col justify-between space-y-4 transition-all ${cardFrameClass}`}
             >
               {/* Card Top */}
               <div>
                 <div className="flex items-start justify-between">
                   <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 rounded-lg bg-blue-100 text-blue-800 border-2 border-blue-300 flex items-center justify-center font-bold text-sm shadow-2xs">
-                      <Zap className="w-5 h-5" />
+                    <div
+                      className={`w-10 h-10 rounded-lg border-2 flex items-center justify-center font-bold text-sm shadow-2xs ${
+                        isDirectInfra
+                          ? "bg-amber-100 text-amber-800 border-amber-300"
+                          : "bg-blue-100 text-blue-800 border-blue-300"
+                      }`}
+                    >
+                      {isDirectInfra ? <Server className="w-5 h-5" /> : <Zap className="w-5 h-5" />}
                     </div>
                     <div>
                       <h3 className="font-extrabold text-slate-900 text-base leading-tight">{app.app_name}</h3>
@@ -721,7 +827,9 @@ export default function ApplicationsPage() {
                     </button>
 
                     <span className={`px-2.5 py-0.5 rounded text-[11px] font-bold border ${
-                      app.connector_type === "SSO_ONLY"
+                      isDirectInfra
+                        ? "bg-amber-100/80 text-amber-900 border-amber-300"
+                        : app.connector_type === "SSO_ONLY"
                         ? "bg-indigo-50 text-indigo-800 border-indigo-200"
                         : "bg-blue-50 text-blue-800 border-blue-200"
                     }`}>
@@ -742,9 +850,6 @@ export default function ApplicationsPage() {
 
                 {/* Details */}
                 {(() => {
-                  const isDirectInfra =
-                    ["ad", "m365", "pfsense_ho", "pfsense_fac", "sap_b1", "wa_rdt2"].includes(app.app_code.toLowerCase()) ||
-                    ["AD_PROXY", "SAP_B1", "M365", "PFSENSE", "RDP"].includes(app.connector_type);
                   const latestVer = (app.latest_framework_version || "2.15.0").replace(/^v/i, "").trim();
                   const rawFw = app.spoke_framework_version ? app.spoke_framework_version.replace(/^v/i, "").trim() : "";
                   const normFw = rawFw.replace(/\.0$/, "");
@@ -967,7 +1072,8 @@ export default function ApplicationsPage() {
                 </div>
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 

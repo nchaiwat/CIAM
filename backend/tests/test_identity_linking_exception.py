@@ -253,3 +253,115 @@ def test_julaluk_m365_sync_preserves_merge_and_aliases():
 
     finally:
         db.close()
+
+
+def test_ghost_account_parity_between_reconciliation_and_directory():
+    """Verify Dashboard discrepancies and Directory has_ghost=true return consistent ghost accounts."""
+    headers = get_auth_header()
+    db = SessionLocal()
+    try:
+        ghost_user = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == "ghost.parity").first()
+        if not ghost_user:
+            ghost_user = MasterIdentity(
+                username="Ghost.Parity",
+                full_name="Ghost Parity Tester",
+                department="Sales",
+                email="ghost.parity@windowasia.com",
+                is_active_in_ad=False,
+                ad_guid="guid-ghost-parity-test",
+            )
+            db.add(ghost_user)
+            db.commit()
+            db.refresh(ghost_user)
+        else:
+            ghost_user.is_active_in_ad = False
+            ghost_user.is_approved_exception = False
+            ghost_user.exception_type = None
+            db.commit()
+
+        irm_app = db.query(ConnectedApplication).filter_by(app_code="irm").first()
+        if not irm_app:
+            irm_app = ConnectedApplication(
+                app_code="irm",
+                app_name="IRM",
+                connector_type="REST_API",
+                is_active=True,
+            )
+            db.add(irm_app)
+            db.commit()
+            db.refresh(irm_app)
+
+        qms_app = db.query(ConnectedApplication).filter_by(app_code="qms").first()
+        if not qms_app:
+            qms_app = ConnectedApplication(
+                app_code="qms",
+                app_name="QMS",
+                connector_type="REST_API",
+                is_active=True,
+            )
+            db.add(qms_app)
+            db.commit()
+            db.refresh(qms_app)
+
+        # Active unapproved mapping on IRM
+        irm_map = db.query(AppAccountMapping).filter_by(
+            application_id=irm_app.id,
+            app_username="Ghost.Parity",
+        ).first()
+        if not irm_map:
+            irm_map = AppAccountMapping(
+                identity_id=ghost_user.id,
+                application_id=irm_app.id,
+                app_username="Ghost.Parity",
+                app_group_name="User",
+                is_active_in_app=True,
+                is_approved_exception=False,
+                last_sync_status="DISCREPANCY",
+            )
+            db.add(irm_map)
+        else:
+            irm_map.identity_id = ghost_user.id
+            irm_map.is_active_in_app = True
+            irm_map.is_approved_exception = False
+
+        # Second mapping on QMS with an approved mapping-level exception
+        qms_map = db.query(AppAccountMapping).filter_by(
+            application_id=qms_app.id,
+            app_username="Ghost.Parity",
+        ).first()
+        if not qms_map:
+            qms_map = AppAccountMapping(
+                identity_id=ghost_user.id,
+                application_id=qms_app.id,
+                app_username="Ghost.Parity",
+                app_group_name="Viewer",
+                is_active_in_app=True,
+                is_approved_exception=True,
+                exception_type="CONTRACTOR",
+                exception_reason="Approved temporary QMS access",
+                last_sync_status="IN_SYNC",
+            )
+            db.add(qms_map)
+        else:
+            qms_map.identity_id = ghost_user.id
+            qms_map.is_active_in_app = True
+            qms_map.is_approved_exception = True
+        db.commit()
+
+        # 1. Dashboard reconciliation must flag Ghost.Parity
+        discrepancies = find_account_discrepancies(db)
+        assert "ghost.parity" in [d.username.lower() for d in discrepancies]
+
+        # 2. Directory API with has_ghost=true&status=all must include Ghost.Parity
+        res_all = client.get("/api/v1/directory/users?has_ghost=true&status=all", headers=headers)
+        assert res_all.status_code == 200
+        usernames_all = [u["username"].lower() for u in res_all.json()]
+        assert "ghost.parity" in usernames_all
+
+        # 3. Directory API with has_ghost=true even when status=ad_active (contradictory sticky filter)
+        res_ad_active = client.get("/api/v1/directory/users?has_ghost=true&status=ad_active", headers=headers)
+        assert res_ad_active.status_code == 200
+        usernames_ad_active = [u["username"].lower() for u in res_ad_active.json()]
+        assert "ghost.parity" in usernames_ad_active
+    finally:
+        db.close()

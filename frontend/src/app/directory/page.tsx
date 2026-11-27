@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Users,
   Search,
@@ -75,7 +76,13 @@ function ExcelIcon({ className = "w-4 h-4" }: { className?: string }) {
   );
 }
 
-export default function DirectoryPage() {
+function DirectoryPageContent() {
+  const searchParams = useSearchParams();
+  const ghostParam = searchParams.get("ghostOnly") || searchParams.get("has_ghost");
+  const appCodeParam = searchParams.get("app_code") || searchParams.get("app");
+  const statusParam = searchParams.get("status");
+  const searchParam = searchParams.get("search");
+
   const [users, setUsers] = useState<UserListItem[]>([]);
   const [apps, setApps] = useState<ConnectedApp[]>([]);
   const [adminRoles, setAdminRoles] = useState<Record<string, string>>({});
@@ -96,22 +103,42 @@ export default function DirectoryPage() {
     return () => clearTimeout(handler);
   }, [search]);
 
-  // Load persistent filter preferences from localStorage
+  // Initialize filters with URL query parameter priority over localStorage
   useEffect(() => {
+    const isGhostFromUrl = ghostParam === "true" || ghostParam === "1";
+
+    if (isGhostFromUrl) {
+      setGhostOnly(true);
+      setStatusFilter(statusParam || "all");
+      setAppFilter(appCodeParam || "");
+      setSearch(searchParam || "");
+      setDebouncedSearch(searchParam || "");
+    } else if (appCodeParam) {
+      setAppFilter(appCodeParam);
+      setStatusFilter(statusParam || "all");
+      setGhostOnly(false);
+      setSearch(searchParam || "");
+      setDebouncedSearch(searchParam || "");
+    } else {
+      try {
+        const savedStatus = localStorage.getItem("ciam_dir_status");
+        if (savedStatus) setStatusFilter(savedStatus);
+        const savedApp = localStorage.getItem("ciam_dir_app");
+        if (savedApp !== null) setAppFilter(savedApp);
+      } catch {}
+      setGhostOnly(false);
+    }
+
     try {
-      const savedStatus = localStorage.getItem("ciam_dir_status");
-      if (savedStatus) setStatusFilter(savedStatus);
-      const savedApp = localStorage.getItem("ciam_dir_app");
-      if (savedApp !== null) setAppFilter(savedApp);
       // Clean up any old sticky ghost-only filter so directory starts clean
       localStorage.removeItem("ciam_dir_ghost");
     } catch {}
     setFiltersReady(true);
-  }, []);
+  }, [ghostParam, appCodeParam, statusParam, searchParam]);
 
   const handleStatusFilterChange = (val: string) => {
     setStatusFilter(val);
-    if (val === "all") {
+    if (val === "all" || val === "ad_active" || val === "terminated") {
       setGhostOnly(false);
     }
     try {
@@ -127,7 +154,13 @@ export default function DirectoryPage() {
   };
 
   const handleGhostToggle = () => {
-    setGhostOnly((prev) => !prev);
+    setGhostOnly((prev) => {
+      const next = !prev;
+      if (next && (statusFilter === "ad_active" || statusFilter === "terminated")) {
+        setStatusFilter("all");
+      }
+      return next;
+    });
   };
 
   // Role Management State
@@ -3295,6 +3328,20 @@ export default function DirectoryPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function DirectoryPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-16 text-center text-slate-500 text-sm font-semibold">
+          กำลังโหลดทะเบียนผู้ใช้...
+        </div>
+      }
+    >
+      <DirectoryPageContent />
+    </Suspense>
   );
 }
 

@@ -177,9 +177,12 @@ export default function DashboardPage() {
         </div>
 
         {/* KPI 4: Ghost & Local Account Exposure */}
-        <div className={`px-3.5 py-2.5 rounded-lg border shadow-2xs flex items-center justify-between ${
-          ghostCount > 0 ? "bg-amber-50 border-amber-300" : "bg-white border-slate-200"
-        }`}>
+        <Link
+          href="/directory?ghostOnly=true"
+          className={`px-3.5 py-2.5 rounded-lg border shadow-2xs flex items-center justify-between hover:shadow-md hover:border-amber-400 transition-all cursor-pointer ${
+            ghostCount > 0 ? "bg-amber-50 border-amber-300" : "bg-white border-slate-200"
+          }`}
+        >
           <div>
             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
               บัญชีผี / Local Account เสี่ยง
@@ -187,19 +190,16 @@ export default function DashboardPage() {
             <div className={`text-xl font-black mt-0.5 ${ghostCount > 0 ? "text-amber-700" : "text-emerald-700"}`}>
               {loading ? "..." : `${ghostCount} ผี / ${totalLocalAccounts} Local`}
             </div>
-            <Link
-              href="/directory?ghostOnly=true"
-              className="text-[11px] text-slate-600 hover:text-blue-700 font-bold underline"
-            >
+            <span className="text-[11px] text-slate-600 hover:text-blue-700 font-bold underline">
               {ghostCount > 0 ? "คลิกเพื่อจัดการรายการตกค้าง" : `ความเสี่ยง Local ${globalLocalRatio}%`}
-            </Link>
+            </span>
           </div>
           <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${
             ghostCount > 0 ? "bg-amber-100 text-amber-800 border border-amber-300" : "bg-emerald-50 text-emerald-700 border border-emerald-200"
           }`}>
             {ghostCount > 0 ? <AlertTriangle className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* Main Charts Section */}

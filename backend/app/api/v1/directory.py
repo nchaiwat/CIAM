@@ -239,7 +239,7 @@ def list_users(
             ])
         query = query.filter(or_(*or_clauses))
 
-    if status:
+    if status and not has_ghost:
         stat = status.lower().strip()
         if stat == "ad_active":
             query = query.filter(MasterIdentity.is_active_in_ad == True)
@@ -295,7 +295,7 @@ def list_users(
         has_ad_mapping = (not is_local_acc) and any(app.app_code.lower() == "ad" for _, app in mappings)
         has_direct_ad = bool(has_ad_mapping or identity.ad_guid or identity.last_login_ad_at)
         dept_lower = (identity.department or "").strip().lower()
-        corporate_keywords = ("it", "pu", "purchasing", "accounting", "hr", "executive", "management", "general", "qa", "warehouse", "m365", "administration", "ธุรการ")
+        corporate_keywords = ("it", "pu", "purchasing", "accounting", "hr", "executive", "management", "general", "qa", "sale", "warehouse", "m365", "administration", "ธุรการ")
         is_corp_dept = any(kw in dept_lower for kw in corporate_keywords) if dept_lower else False
         has_corp_email = bool(identity.email and ("@windowasia.com" in identity.email.lower() or "@wa.net" in identity.email.lower()))
         is_ad_username_fmt = len(u_clean.split(".")) == 2 and len(u_clean.split(".")[1]) <= 2 and not u_clean.startswith("test.")
@@ -341,7 +341,7 @@ def list_users(
                 # Only genuine Active Directory accounts belong to this filter
                 if not is_ad:
                     continue
-                if status:
+                if status and not has_ghost:
                     stat = status.lower().strip()
                     if stat == "active" and not effective_ad_active:
                         continue
@@ -351,14 +351,14 @@ def list_users(
                 spoke_ms = [m for m, app in mappings if app.app_code.lower() == target_app]
                 if not spoke_ms:
                     continue
-                if status:
+                if status and not has_ghost:
                     stat = status.lower().strip()
                     spoke_active = any(m.is_active_in_app for m in spoke_ms)
                     if stat == "active" and not spoke_active:
                         continue
                     elif stat in ("terminated", "inactive", "all_inactive") and spoke_active:
                         continue
-        elif status:
+        elif status and not has_ghost:
             stat = status.lower().strip()
             if stat == "active" and not is_overall_active:
                 continue
@@ -370,8 +370,13 @@ def list_users(
         has_approved_mapping_exception = any(getattr(m, "is_approved_exception", False) for m, _ in mappings)
         is_exception = is_identity_exception or has_approved_mapping_exception
 
-        # Discrepancy ONLY applies to AD corporate accounts that are INACTIVE in AD but STILL ACTIVE in a spoke app
-        has_disc = is_ad and (not effective_ad_active) and has_active_spoke and not is_exception
+        # Discrepancy ONLY applies to AD corporate accounts that are INACTIVE in AD
+        # yet still have at least one ACTIVE spoke mapping that is NOT an approved exception.
+        has_unapproved_active_spoke = any(
+            m.is_active_in_app and not getattr(m, "is_approved_exception", False)
+            for m, _ in mappings
+        )
+        has_disc = is_ad and (not effective_ad_active) and has_unapproved_active_spoke and not is_identity_exception
 
         # Apply has_ghost filter if requested
         if has_ghost is not None:

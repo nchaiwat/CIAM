@@ -31,13 +31,20 @@ def find_account_discrepancies(db: Session) -> List[DiscrepancyItem]:
             continue
 
         u_clean = (identity.username or "").strip().lower()
-        if u_clean == "pinyada.s":
+        is_shop_acc = (
+            u_clean.startswith("wa-shop")
+            or u_clean.startswith("ws-")
+            or "wa_shop" in u_clean
+            or "shop_" in u_clean
+            or (len(u_clean) > 2 and u_clean[:2].isdigit() and "-ws" in u_clean)
+        )
+        if is_shop_acc or getattr(identity, "exception_type", None) == "LOCAL_ACCOUNT" or u_clean in ("pinyada.s", "winmonpan.p", "hermes.n", "test.1"):
             continue
 
         dept_low = (identity.department or "").strip().lower()
         corporate_keywords = ("it", "pu", "purchasing", "admin", "accounting", "hr", "executive", "management", "general", "qa", "sale", "warehouse", "m365")
         is_corp_dept = any(kw in dept_low for kw in corporate_keywords) if dept_low else False
-        is_ad_format = len(u_clean.split(".")) == 2 and len(u_clean.split(".")[1]) <= 2
+        is_ad_format = len(u_clean.split(".")) == 2 and len(u_clean.split(".")[1]) <= 2 and not u_clean.startswith("test.")
         has_corp_email = bool(identity.email and "@windowasia.com" in identity.email.lower())
         is_ad_account = bool(identity.ad_guid or identity.employee_id or identity.last_login_ad_at or is_corp_dept or is_ad_format or has_corp_email)
 

@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 พฤศจิกายน 2026 (Local Time: 09:54 ICT)  
+> **Date Updated:** 27 พฤศจิกายน 2026 (Local Time: 20:21 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 110/110 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 70 (Disabled Account Email/Telegram Exclusion, Non-Routable `@ciam.local` Domain Guard & SAP B1 Status in Periodic Telegram Health Report)
+> **Test Integrity:** Backend Pytest: 111/111 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 71 (Connected Applications Category Tabs & Distinct SSO/Native Infra Frames, Dashboard-to-Directory Ghost Account Drill-Down & Backend Parity)
 
 ---
 
@@ -17,6 +17,18 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0i. **Connected Applications Category Tabs, Distinct Card Frames & Dashboard-to-Directory Ghost Account Drill-Down (Sprint 71):**
+   - **1. เพิ่ม Tab Menu และแยกกรอบสีการ์ดบนหน้าระบบเชื่อมต่อ (`frontend/src/app/applications/page.tsx`):**
+     - เพิ่มฟังก์ชัน `isDirectInfraApp(app)` แยกระบบ **SSO Spoke Apps** (เช่น IRM, QMS, QOL, MTPulse, PettyCash) ออกจาก **Native Infra Connector** (`AD_PROXY`, `SAP_B1`, `M365`, `PFSENSE`, `RDP`)
+     - เพิ่มแถบ Tab Menu ด้านบน Grid: **`ทั้งหมด`** (`all`), **`ระบบ SSO (Spoke Apps)`** (`sso`), และ **`Native Infra Connector`** (`infra`) พร้อมตัวนับจำนวนระบบในแต่ละหมวด และ Legend แสดงความหมายสีกรอบ
+     - ปรับสีกรอบและไอคอนการ์ดให้แยกชัดเจน: **SSO Spoke** ใช้กรอบสีน้ำเงิน (`border-blue-400` / ไอคอน `<Zap>` สีฟ้า-น้ำเงิน) และ **Native Infra Connector** ใช้กรอบสีส้มอำพัน (`border-amber-400` พื้นหลัง `bg-amber-50/30` / ไอคอน `<Server>` และป้าย Connector สีส้มอำพัน)
+   - **2. แก้ไขการกดดู Account ผีจากหน้า Dashboard ไปหน้าทะเบียนผู้ใช้ (`frontend/src/app/page.tsx`, `frontend/src/app/directory/page.tsx`):**
+     - **หน้า Dashboard (`page.tsx`):** ทำให้การ์ด KPI 4 (`บัญชีผี / Local Account เสี่ยง`) คลิกได้ทั้งใบไปที่ `/directory?ghostOnly=true`
+     - **หน้าทะเบียนผู้ใช้ (`directory/page.tsx`):** เพิ่มการอ่าน `useSearchParams()` ภายใต้ `<Suspense>` (`ghostOnly` / `has_ghost`, `app_code`, `status`, `search`) โดยให้ Query Parameter จาก URL มีลำดับความสำคัญเหนือค่าฟิลเตอร์ที่ค้างอยู่ใน `localStorage` (เช่น `ciam_dir_app="pettycash"`, `ciam_dir_status="active"`) และตั้งค่า `statusFilter="all"`, `appFilter=""`, `ghostOnly=true` อัตโนมัติเมื่อเปิดจากลิงก์บัญชีผีของ Dashboard
+   - **3. ปรับเกณฑ์ Ghost Account ระหว่าง Dashboard และ Directory ให้ตรงกัน 100% (`backend/app/api/v1/directory.py`, `backend/app/services/reconciliation.py`):**
+     - `directory.py` (`list_users`): ยกเว้นตัวกรอง `status` เมื่อ `has_ghost=true` เพื่อไม่ให้สถานะค้างตัดบัญชีที่ AD Inactive ออก, เพิ่ม `"sale"` ใน `corporate_keywords`, และคำนวณ `has_discrepancy` โดยตรวจระดับ Mapping (`has_unapproved_active_spoke`) แทนการถูกข้อยกเว้นของระบบอื่นมากลบ
+     - `reconciliation.py` (`find_account_discrepancies`): ยกเว้นบัญชีร้านสาขา (`is_shop_acc`) และบัญชี `LOCAL_ACCOUNT` ให้สอดคล้องกับ `directory.py`
+     - เพิ่ม Unit Test `test_ghost_account_parity_between_reconciliation_and_directory` ใน `backend/tests/test_identity_linking_exception.py` — Backend Pytest ผ่านครบ **111/111 tests (100%)** และ Frontend TypeScript `npx tsc --noEmit` **0 errors**
 0h. **Disabled Account Email/Telegram Exclusion, Non-Routable `@ciam.local` Block & SAP B1 Periodic Telegram Health Report (Sprint 70):**
    - **1. ตรวจสอบและป้องกันการส่งเมลจาก/ถึงบัญชีที่ถูก Disable (`daily_digest_service.py`, `deprovisioning.py`, `directory.py`, `scheduler.py`):**
      - `notify_admins_enabled` จำกัดเฉพาะบทบาทผู้ดูแลระบบ (`ADMIN_NOTIFICATION_ROLES = {"SUPER_ADMIN", "ADMIN", "IT_HELPDESK", "AUDITOR"}`) ไม่ส่งอัตโนมัติไปยังบัญชี `PORTAL_USER`

@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-11-23  
+**Last Updated:** 2026-11-27  
 
-**Version:** 2.15.0 (Sprint 70: Disabled Account Email/Telegram Exclusion, Non-Routable `@ciam.local` Block & SAP B1 Periodic Telegram Health Report)  
+**Version:** 2.15.0 (Sprint 71: Connected Applications Category Tabs & Distinct SSO/Native Infra Frames, Dashboard-to-Directory Ghost Account Drill-Down & Backend Parity)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
