@@ -310,6 +310,7 @@ async def send_health_report(
             if tid not in recipients:
                 recipients.append(tid)
 
+    # Dispatch hybrid PWA Web Push to Admin devices regardless of Telegram bot config
     if not bot_token:
         return {
             "success": False,
@@ -408,6 +409,34 @@ async def send_health_report(
         status="SUCCESS" if success_deliveries > 0 else "FAILED"
     ))
     db.commit()
+
+    # Also dispatch hybrid PWA Web Push to Admin devices (best-effort)
+    try:
+        from app.services.web_push_service import dispatch_admin_web_push
+
+        wp_title = (
+            "🟢 Central IAM Health: ทุกระบบปกติ"
+            if health["all_healthy"]
+            else "🔴 Central IAM Health: พบความผิดปกติ"
+        )
+        wp_body = (
+            f"AD: {'ONLINE' if health['ad_sync_agent']['is_online'] else 'OFFLINE'} | "
+            f"SAP B1: {'ONLINE' if sap_is_online else 'OFFLINE'} | "
+            f"Spokes: {health['connected_apps']['online']}/{health['connected_apps']['total']}"
+        )
+        await dispatch_admin_web_push(
+            db=db,
+            title=wp_title,
+            body=wp_body,
+            url="/settings",
+            category="HEALTH_REPORT",
+            severity="success" if health["all_healthy"] else "critical",
+            urgency="normal" if health["all_healthy"] else "high",
+            persist_inbox=True,
+            event_flag="notify_on_health_report",
+        )
+    except Exception as wp_err:
+        logger.debug("Web Push health report dispatch skipped: %s", wp_err)
 
     return {
         "success": success_deliveries > 0,
@@ -511,6 +540,41 @@ async def send_ad_status_alert(
         for tid in _get_active_admin_telegram_ids(db):
             if tid not in recipients:
                 recipients.append(tid)
+
+    # Dispatch hybrid PWA Web Push to Admin devices regardless of Telegram bot config
+    try:
+        from app.services.web_push_service import dispatch_admin_web_push
+
+        if alert_type == "OFFLINE_IMMEDIATE":
+            wp_title = "🚨 AD Sync Agent หลุดการเชื่อมต่อ (OFFLINE)"
+            wp_body = f"AD Gateway {ad_base_url} ไม่ตอบสนอง: {ad_health_message or 'Unreachable'}"
+            wp_sev = "critical"
+        elif alert_type == "OFFLINE_REMINDER":
+            wp_title = f"⚠️ AD Sync Agent ยังคง OFFLINE (รอบที่ {total_alerts_sent})"
+            wp_body = f"ขัดข้องต่อเนื่องแล้ว {downtime_str} • {ad_base_url}"
+            wp_sev = "warning"
+        elif alert_type == "ONLINE_RECOVERED":
+            wp_title = "✅ AD Sync Agent กลับมา ONLINE แล้ว"
+            wp_body = f"กู้คืนสำเร็จ (รวมเวลาขัดข้อง {downtime_str}, Latency {latency_ms}ms)"
+            wp_sev = "success"
+        else:
+            wp_title = f"ℹ️ ทดสอบแจ้งเตือน AD Sync Agent ({alert_type})"
+            wp_body = f"ทดสอบการแจ้งเตือนสถานะ AD Sync Agent ({ad_base_url})"
+            wp_sev = "info"
+
+        await dispatch_admin_web_push(
+            db=db,
+            title=wp_title,
+            body=wp_body,
+            url="/settings",
+            category="AD_ALERT",
+            severity=wp_sev,
+            urgency="high",
+            persist_inbox=True,
+            event_flag="notify_on_ad_alert",
+        )
+    except Exception as wp_err:
+        logger.debug("Web Push AD alert dispatch skipped: %s", wp_err)
 
     if not bot_token:
         return False, "Bot token missing", 0
@@ -871,6 +935,41 @@ async def send_sap_status_alert(
         for tid in _get_active_admin_telegram_ids(db):
             if tid not in recipients:
                 recipients.append(tid)
+
+    # Dispatch hybrid PWA Web Push to Admin devices regardless of Telegram bot config
+    try:
+        from app.services.web_push_service import dispatch_admin_web_push
+
+        if alert_type == "OFFLINE_IMMEDIATE":
+            wp_title = "🚨 SAP Business One (ERP) ขัดข้อง (OFFLINE)"
+            wp_body = f"Service Layer {sap_base_url} ไม่ตอบสนอง: {sap_health_message or 'Unreachable'}"
+            wp_sev = "critical"
+        elif alert_type == "OFFLINE_REMINDER":
+            wp_title = f"⚠️ SAP Business One ยังคง OFFLINE (รอบที่ {total_alerts_sent})"
+            wp_body = f"ขัดข้องต่อเนื่องแล้ว {downtime_str} • {sap_base_url}"
+            wp_sev = "warning"
+        elif alert_type == "ONLINE_RECOVERED":
+            wp_title = "✅ SAP Business One กลับมา ONLINE แล้ว"
+            wp_body = f"กู้คืนสำเร็จ (รวมเวลาขัดข้อง {downtime_str}, Latency {latency_ms}ms)"
+            wp_sev = "success"
+        else:
+            wp_title = f"ℹ️ ทดสอบแจ้งเตือน SAP Business One ({alert_type})"
+            wp_body = f"ทดสอบการแจ้งเตือนสถานะ SAP B1 ({sap_base_url})"
+            wp_sev = "info"
+
+        await dispatch_admin_web_push(
+            db=db,
+            title=wp_title,
+            body=wp_body,
+            url="/settings",
+            category="SAP_ALERT",
+            severity=wp_sev,
+            urgency="high",
+            persist_inbox=True,
+            event_flag="notify_on_sap_alert",
+        )
+    except Exception as wp_err:
+        logger.debug("Web Push SAP B1 alert dispatch skipped: %s", wp_err)
 
     if not bot_token:
         return False, "Bot token missing", 0

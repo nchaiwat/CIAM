@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import NotificationBell from "@/components/notifications/NotificationBell";
 import {
   ExternalLink,
   ShieldCheck,
@@ -573,6 +574,9 @@ export default function PortalPage() {
 
         {/* User Profile & Actions */}
         <div className="flex items-center space-x-2 sm:space-x-3">
+          {/* PWA Web Push & Notification Inbox */}
+          <NotificationBell variant={isDark ? "dark" : "light"} />
+
           {/* Light / Dark Mode Toggle */}
           <button
             onClick={togglePortalTheme}

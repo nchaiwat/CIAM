@@ -4,6 +4,7 @@ from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
 from app.models.audit import IamAuditLog
 from app.models.setting import SystemSetting
+from app.models.web_push import WebPushSubscription, InAppNotification
 
 __all__ = [
     "AdminUser",
@@ -12,5 +13,7 @@ __all__ = [
     "AppAccountMapping",
     "IamAuditLog",
     "SystemSetting",
+    "WebPushSubscription",
+    "InAppNotification",
 ]
 

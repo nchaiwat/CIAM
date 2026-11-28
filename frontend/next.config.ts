@@ -5,6 +5,32 @@ const backendUrl = process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8001";
 const nextConfig: NextConfig = {
   output: "standalone",
   devIndicators: false,
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          {
+            key: "Service-Worker-Allowed",
+            value: "/",
+          },
+        ],
+      },
+      {
+        source: "/manifest.webmanifest",
+        headers: [
+          {
+            key: "Content-Type",
+            value: "application/manifest+json; charset=utf-8",
+          },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

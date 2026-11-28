@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-11-27  
+**Last Updated:** 2026-11-28  
 
-**Version:** 2.15.0 (Sprint 71: Connected Applications Category Tabs & Distinct SSO/Native Infra Frames, Dashboard-to-Directory Ghost Account Drill-Down & Backend Parity)  
+**Version:** 2.15.0 (Sprint 72: Enterprise PWA + Web Push VAPID Prototype, Notification Inbox & Hybrid Alert Integration)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

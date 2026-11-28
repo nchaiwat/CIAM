@@ -1143,6 +1143,35 @@ async def send_daily_digest_email(
         ghost_count = metrics["kpi"]["ghost_accounts_count"]
         subject = f"[{risk_label}] Central IAM Daily Security Digest • {metrics['report_date_thai']} (พบ {ghost_count} บัญชีผี)"
 
+        # Dispatch hybrid PWA Web Push summary for Admins (best-effort)
+        try:
+            from app.services.web_push_service import dispatch_admin_web_push
+
+            wp_url = "/directory?ghostOnly=true" if ghost_count > 0 else "/"
+            wp_title = (
+                f"⚠️ Daily Security Digest: พบ {ghost_count} บัญชีผีตกค้าง"
+                if ghost_count > 0
+                else "✅ Daily Security Digest: ไม่พบบัญชีผีตกค้าง"
+            )
+            wp_body = (
+                f"ตัวตนทั้งหมด {metrics['kpi']['total_identities']} | "
+                f"Active AD {metrics['kpi']['active_ad']} | "
+                f"ระบบลูกออนไลน์ {metrics['kpi']['connected_apps_online']}/{metrics['kpi']['connected_apps_total']}"
+            )
+            await dispatch_admin_web_push(
+                db=db,
+                title=wp_title,
+                body=wp_body,
+                url=wp_url,
+                category="GHOST_DIGEST",
+                severity="warning" if ghost_count > 0 else "info",
+                urgency="normal",
+                persist_inbox=True,
+                event_flag="notify_on_daily_digest",
+            )
+        except Exception as wp_err:
+            logger.debug("Web Push daily digest dispatch skipped: %s", wp_err)
+
         text_fallback = (
             f"Central IAM Daily Security Digest - {metrics['report_date_thai']}\n"
             f"สถานะ: {metrics['risk_label']}\n"

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import AppShell from "@/components/layout/AppShell";
 import "./globals.css";
@@ -16,6 +16,20 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Central IAM | Window Asia Public Company Limited",
   description: "Centralized Identity & Access Management Governance System",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Central IAM",
+  },
+  icons: {
+    icon: "/window-asia-emblem.png",
+    apple: "/window-asia-emblem.png",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b1329",
 };
 
 export default function RootLayout({

@@ -853,6 +853,59 @@ export const ciamApi = {
       method: "POST",
       body: JSON.stringify(servers ? { servers } : {}),
     }),
+
+  // PWA Web Push & In-App Notification Inbox
+  getVapidPublicKey: () =>
+    fetchApi<{ enabled: boolean; public_key: string }>("/notifications/vapid-public-key"),
+  registerPushSubscription: (payload: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    device_label?: string;
+    user_agent?: string;
+  }) =>
+    fetchApi<{ status: string; id: number; device_label: string; endpoint: string; is_active: boolean }>(
+      "/notifications/subscriptions",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  deletePushSubscription: (endpoint: string) =>
+    fetchApi<{ status: string; deactivated: boolean }>(
+      `/notifications/subscriptions?endpoint=${encodeURIComponent(endpoint)}`,
+      { method: "DELETE" }
+    ),
+  getMyPushSubscriptions: () =>
+    fetchApi<WebPushSubscriptionItem[]>("/notifications/subscriptions/me"),
+  sendTestSelfPush: () =>
+    fetchApi<{ success: boolean; sent_count: number; total_devices: number; message: string; errors?: string[] }>(
+      "/notifications/test-self",
+      { method: "POST" }
+    ),
+  getNotificationInbox: (limit = 30) =>
+    fetchApi<NotificationInboxResponse>(`/notifications/inbox?limit=${limit}`),
+  markNotificationRead: (id: number) =>
+    fetchApi<{ status: string; id: number; is_read: boolean }>(`/notifications/inbox/${id}/read`, {
+      method: "POST",
+    }),
+  markAllNotificationsRead: () =>
+    fetchApi<{ status: string; updated_count: number }>("/notifications/inbox/read-all", {
+      method: "POST",
+    }),
+  getWebPushConfig: () => fetchApi<WebPushConfig>("/notifications/config"),
+  updateWebPushConfig: (payload: Partial<WebPushConfig>) =>
+    fetchApi<{ status: string; message: string; config: WebPushConfig }>("/notifications/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  broadcastWebPush: (payload: WebPushBroadcastRequest) =>
+    fetchApi<{ status: string; sent_count: number; total_devices: number; target: string; message: string }>(
+      "/notifications/broadcast",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
 };
 
 export const api = ciamApi;
@@ -1171,6 +1224,54 @@ export interface DailyDigestTestResult {
   ghost_accounts_count?: number;
   timestamp: string;
   error?: string | null;
+}
+
+export interface WebPushConfig {
+  enabled: boolean;
+  vapid_public_key: string;
+  vapid_subject: string;
+  notify_on_ad_alert: boolean;
+  notify_on_sap_alert: boolean;
+  notify_on_health_report: boolean;
+  notify_on_daily_digest: boolean;
+  last_sent_at?: string | null;
+  total_sent: number;
+  active_subscriptions_count: number;
+  subscribed_users_count: number;
+}
+
+export interface WebPushSubscriptionItem {
+  id: number;
+  endpoint: string;
+  device_label?: string | null;
+  is_active: boolean;
+  last_used_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface InAppNotificationItem {
+  id: number;
+  category: string;
+  severity: "critical" | "warning" | "success" | "info" | string;
+  title: string;
+  body: string;
+  url: string;
+  is_read: boolean;
+  push_sent_count: number;
+  created_at?: string | null;
+}
+
+export interface NotificationInboxResponse {
+  items: InAppNotificationItem[];
+  unread_count: number;
+}
+
+export interface WebPushBroadcastRequest {
+  title: string;
+  body: string;
+  url?: string;
+  target: "admins" | "all";
+  severity?: "info" | "warning" | "critical" | "success";
 }
 
 

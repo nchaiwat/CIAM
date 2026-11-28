@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Menu, LogOut, User, Shield, PanelLeft, Rocket, Activity } from "lucide-react";
 import { AdminUserOut, ciamApi } from "@/lib/api";
 import AdminProfileModal from "@/components/profile/AdminProfileModal";
+import NotificationBell from "@/components/notifications/NotificationBell";
 import { performManualLogout } from "@/lib/session";
 
 interface HeaderProps {
@@ -126,8 +127,11 @@ export default function Header({
         </div>
       </div>
 
-      {/* Right section: App Portal + User Profile + Logout (Icon Only) */}
+      {/* Right section: Notification Bell + App Portal + User Profile + Logout (Icon Only) */}
       <div className="flex items-center space-x-2 sm:space-x-3">
+        {/* PWA Web Push & Notification Inbox */}
+        <NotificationBell variant="light" />
+
         {/* Quick App Portal Switcher */}
         <Link
           href="/portal"

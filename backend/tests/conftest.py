@@ -89,3 +89,11 @@ def _block_external_spoke_network_calls(monkeypatch):
     monkeypatch.setattr(RestApiConnector, "sync_inventory", _mock_sync_inventory)
     monkeypatch.setattr(RestApiConnector, "health_check", _mock_health_check)
     monkeypatch.setattr(SapB1Connector, "health_check", _mock_sap_health_check)
+
+    async def _mock_post_web_push_http(endpoint: str, body: bytes, headers: dict):
+        return 201, "Simulated Web Push Created"
+
+    monkeypatch.setattr(
+        "app.services.web_push_service._post_web_push_http",
+        _mock_post_web_push_http,
+    )

@@ -67,6 +67,12 @@ async def execute_one_click_offboard(
         )
         if linked_admin and linked_admin.is_active:
             linked_admin.is_active = False
+        try:
+            from app.services.web_push_service import revoke_user_push_subscriptions
+
+            revoke_user_push_subscriptions(db, identity.username)
+        except Exception as wp_err:
+            logger.debug("Revoke Web Push subscriptions skipped: %s", wp_err)
     db.commit()
 
     ad_connector = AdProxyConnector()

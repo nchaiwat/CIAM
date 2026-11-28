@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 27 พฤศจิกายน 2026 (Local Time: 20:21 ICT)  
+> **Date Updated:** 28 พฤศจิกายน 2026 (Local Time: 14:04 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 111/111 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 71 (Connected Applications Category Tabs & Distinct SSO/Native Infra Frames, Dashboard-to-Directory Ghost Account Drill-Down & Backend Parity)
+> **Test Integrity:** Backend Pytest: 115/115 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 72 (Enterprise PWA + Web Push VAPID Prototype, Notification Inbox & Hybrid Alert Integration)
 
 ---
 
@@ -17,6 +17,18 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0j. **Enterprise PWA + Web Push Notification Prototype (Sprint 72):**
+   - **1. สถาปัตยกรรม Web Push มาตรฐาน RFC 8291 (`aes128gcm`) & RFC 8292 (VAPID ES256) แบบ Zero Extra Dependencies:**
+     - `backend/app/models/web_push.py` & `initial_data.py`: เพิ่มตาราง `web_push_subscriptions` (รองรับหลายอุปกรณ์ต่อ 1 ผู้ใช้) และ `in_app_notifications` (กล่อง Notification Inbox) พร้อม Auto-generate กุญแจ VAPID ECDSA P-256 เก็บใน `system_settings` (`web_push_config`) โดยไม่ต้องแก้ `.env`
+     - `backend/app/services/web_push_service.py`: เข้ารหัส Payload ด้วย ECDH P-256 + HKDF-SHA256 + AES-128-GCM และเซ็น VAPID JWT ด้วย ES256 โดยใช้ `cryptography` และ `httpx` ที่มีอยู่แล้ว, Auto-prune subscription ที่ตอบ HTTP `404`/`410`, คัดกรองบัญชีที่ถูกปิดใช้งาน (`is_active == False`), และเพิกถอน Push Subscription อัตโนมัติเมื่อกด Offboard (`deprovisioning.py`)
+     - `backend/app/api/v1/web_push.py` & `main.py`: เปิด API `/api/v1/notifications/*` (`GET /vapid-public-key`, `POST/GET/DELETE /subscriptions`, `POST /test-self`, `GET /inbox`, `POST /inbox/{id}/read`, `POST /inbox/read-all`, `GET/PUT /config`, `POST /broadcast`)
+   - **2. เชื่อมต่อระบบแจ้งเตือนแบบ Hybrid ร่วมกับ Telegram และ Daily Digest (`telegram_service.py`, `daily_digest_service.py`):**
+     - ส่ง Web Push + บันทึก Notification Inbox อัตโนมัติสำหรับเหตุการณ์ AD Gateway ล่ม/กู้คืน, SAP B1 (ERP) ล่ม/กู้คืน, สรุปบัญชีผี Daily Digest (พร้อม Deep-Link ไป `/directory?ghostOnly=true`), และรายงาน Health 4 ชม. (เลือกเปิด/ปิดรายเหตุการณ์ได้จาก `/settings`)
+   - **3. Frontend PWA, Push-Only Service Worker & UI (`manifest.webmanifest`, `sw.js`, `layout.tsx`, `next.config.ts`, `webPush.ts`, `NotificationBell.tsx`):**
+     - เพิ่ม `manifest.webmanifest` และ `sw.js` แบบ **Push-Only (ไม่แคช `/api/*`, `/oauth/*`, `/login`)** พร้อม Header `Cache-Control: no-cache` และ `Service-Worker-Allowed: /` เพื่อความปลอดภัยกับ OIDC PKCE
+     - สร้างไลบรารี `frontend/src/lib/webPush.ts` และ Component `NotificationBell.tsx` (กระดิ่งแจ้งเตือน + กล่อง Inbox + ปุ่มเปิดรับ/ทดสอบบนอุปกรณ์นี้ + คำแนะนำ iOS Safari Add to Home Screen) ติดตั้งในทั้ง `Header.tsx` และ `portal/page.tsx` (รองรับ Light & Dark mode) และเพิ่มแผงควบคุม PWA Web Push & Broadcast ใน `settings/page.tsx`
+   - **4. การทดสอบ (Tests & Verification):**
+     - เพิ่ม `backend/tests/test_web_push.py` ทดสอบ Cryptographic Round-trip RFC 8291, VAPID ES256 Signature Verification RFC 8292, Subscription/Inbox/Broadcast API, Disabled & HTTP 410 Pruning, และ Audit Log IP — Backend Pytest ผ่านครบ **115/115 tests (100%)** และ Frontend TypeScript `npx tsc --noEmit` **0 errors**
 0i. **Connected Applications Category Tabs, Distinct Card Frames & Dashboard-to-Directory Ghost Account Drill-Down (Sprint 71):**
    - **1. เพิ่ม Tab Menu และแยกกรอบสีการ์ดบนหน้าระบบเชื่อมต่อ (`frontend/src/app/applications/page.tsx`):**
      - เพิ่มฟังก์ชัน `isDirectInfraApp(app)` แยกระบบ **SSO Spoke Apps** (เช่น IRM, QMS, QOL, MTPulse, PettyCash) ออกจาก **Native Infra Connector** (`AD_PROXY`, `SAP_B1`, `M365`, `PFSENSE`, `RDP`)

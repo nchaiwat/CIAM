@@ -35,6 +35,8 @@ import {
   Trash2,
   ArrowUp,
   ArrowDown,
+  BellRing,
+  Smartphone,
 } from "lucide-react";
 import {
   ciamApi,
@@ -50,7 +52,15 @@ import {
   AdGatewayClusterConfig,
   AdGatewayServer,
   AdGatewayPingResult,
+  WebPushConfig,
 } from "@/lib/api";
+import {
+  getExistingPushSubscription,
+  isIosSafariWithoutPwa,
+  isWebPushSupported,
+  subscribeCurrentDevice,
+  unsubscribeCurrentDevice,
+} from "@/lib/webPush";
 import { formatDateTime } from "@/lib/date";
 
 export default function SettingsPage() {
@@ -187,15 +197,41 @@ export default function SettingsPage() {
   const [adClusterPinging, setAdClusterPinging] = useState(false);
   const [adClusterPingResults, setAdClusterPingResults] = useState<Record<string, AdGatewayPingResult>>({});
 
+  // PWA Web Push State
+  const [webPushConfig, setWebPushConfig] = useState<WebPushConfig>({
+    enabled: true,
+    vapid_public_key: "",
+    vapid_subject: "mailto:it-security@windowasia.com",
+    notify_on_ad_alert: true,
+    notify_on_sap_alert: true,
+    notify_on_health_report: false,
+    notify_on_daily_digest: true,
+    total_sent: 0,
+    active_subscriptions_count: 0,
+    subscribed_users_count: 0,
+  });
+  const [webPushSaving, setWebPushSaving] = useState(false);
+  const [webPushMessage, setWebPushMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [devicePushSubscribed, setDevicePushSubscribed] = useState(false);
+  const [devicePushSupported, setDevicePushSupported] = useState(false);
+  const [deviceIosHint, setDeviceIosHint] = useState(false);
+  const [devicePushBusy, setDevicePushBusy] = useState(false);
+  const [broadcastTitle, setBroadcastTitle] = useState("");
+  const [broadcastBody, setBroadcastBody] = useState("");
+  const [broadcastUrl, setBroadcastUrl] = useState("/");
+  const [broadcastTarget, setBroadcastTarget] = useState<"admins" | "all">("admins");
+  const [broadcastSending, setBroadcastSending] = useState(false);
+
   const fetchSettings = async () => {
     try {
       setLoading(true);
-      const [healthData, scheduleData, aiData, digestData, adClusterData] = await Promise.all([
+      const [healthData, scheduleData, aiData, digestData, adClusterData, webPushData] = await Promise.all([
         ciamApi.getHealthMonitorStatus().catch(() => null),
         ciamApi.getSyncSchedule().catch(() => null),
         ciamApi.getAICopilotSettings().catch(() => null),
         ciamApi.getDailyDigestStatus().catch(() => null),
         ciamApi.getAdClusterConfig().catch(() => null),
+        ciamApi.getWebPushConfig().catch(() => null),
       ]);
 
       if (healthData) {
@@ -226,6 +262,16 @@ export default function SettingsPage() {
       }
       if (adClusterData) {
         setAdCluster(adClusterData);
+      }
+      if (webPushData) {
+        setWebPushConfig(webPushData);
+      }
+      const wpSupported = isWebPushSupported();
+      setDevicePushSupported(wpSupported);
+      setDeviceIosHint(isIosSafariWithoutPwa());
+      if (wpSupported) {
+        const sub = await getExistingPushSubscription().catch(() => null);
+        setDevicePushSubscribed(Boolean(sub));
       }
     } catch (err) {
       console.error("Error loading system settings:", err);
@@ -2233,6 +2279,274 @@ export default function SettingsPage() {
             </div>
           </div>
         )}
+
+        {/* PWA Web Push Notification Prototype Card */}
+        <div className="bg-white rounded-xl border border-slate-300 shadow-sm p-5 space-y-4 md:col-span-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
+            <div className="flex items-center space-x-2.5">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-600 to-blue-700 flex items-center justify-center text-white shadow-sm">
+                <BellRing className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-slate-900 flex items-center space-x-2">
+                  <span>PWA Web Push Notification (VAPID Prototype)</span>
+                  <span className="px-2 py-0.5 text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200 rounded-full">
+                    Hybrid Alert + Deep-Link
+                  </span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  ส่งการแจ้งเตือนแบบ Native Push ไปยังมือถือ (Android / iOS Home Screen) และ Desktop Browser ควบคู่กับ Telegram &amp; Email
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-3 flex-wrap gap-y-2">
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                อุปกรณ์ที่ผูกอยู่: <strong className="text-blue-700">{webPushConfig.active_subscriptions_count}</strong> ({webPushConfig.subscribed_users_count} ผู้ใช้)
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    setDevicePushBusy(true);
+                    setWebPushMessage(null);
+                    if (devicePushSubscribed) {
+                      await unsubscribeCurrentDevice();
+                      setDevicePushSubscribed(false);
+                      setWebPushMessage({ type: "success", text: "ปิดรับ Web Push บนอุปกรณ์นี้เรียบร้อย" });
+                    } else {
+                      await subscribeCurrentDevice();
+                      setDevicePushSubscribed(true);
+                      setWebPushMessage({ type: "success", text: "เปิดรับ Web Push บนอุปกรณ์นี้เรียบร้อยแล้ว!" });
+                    }
+                    const refreshed = await ciamApi.getWebPushConfig().catch(() => null);
+                    if (refreshed) setWebPushConfig(refreshed);
+                  } catch (err: any) {
+                    setWebPushMessage({ type: "error", text: err?.message || "ไม่สามารถตั้งค่า Web Push บนเครื่องนี้ได้" });
+                  } finally {
+                    setDevicePushBusy(false);
+                  }
+                }}
+                disabled={!devicePushSupported || devicePushBusy}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
+                  devicePushSubscribed
+                    ? "bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-rose-50 hover:text-rose-800 hover:border-rose-300"
+                    : "bg-blue-600 text-white hover:bg-blue-700"
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>{devicePushSubscribed ? "✓ อุปกรณ์นี้เปิดรับอยู่ (คลิกเพื่อปิด)" : "เปิดรับ Push บนอุปกรณ์นี้"}</span>
+              </button>
+            </div>
+          </div>
+
+          {deviceIosHint && (
+            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              📱 <strong>คำแนะนำสำหรับ iPhone / iPad:</strong> Safari บน iOS รองรับ Web Push เฉพาะเมื่อกดปุ่ม Share ➔ <strong>Add to Home Screen</strong> แล้วเปิดผ่านไอคอนแอปบนหน้าจอโฮม
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Left: Event Routing & Master Switch */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-slate-800">ตั้งค่าเหตุการณ์ที่ส่ง Web Push อัตโนมัติ</span>
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={webPushConfig.enabled}
+                    onChange={(e) => setWebPushConfig((prev) => ({ ...prev, enabled: e.target.checked }))}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300 cursor-pointer"
+                  />
+                  <span>เปิดใช้งานระบบ Web Push</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <label className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={webPushConfig.notify_on_ad_alert}
+                    onChange={(e) => setWebPushConfig((prev) => ({ ...prev, notify_on_ad_alert: e.target.checked }))}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300"
+                  />
+                  <span className="font-semibold text-slate-700">🚨 AD Gateway ล่ม / กู้คืน</span>
+                </label>
+                <label className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={webPushConfig.notify_on_sap_alert}
+                    onChange={(e) => setWebPushConfig((prev) => ({ ...prev, notify_on_sap_alert: e.target.checked }))}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300"
+                  />
+                  <span className="font-semibold text-slate-700">🚨 SAP B1 (ERP) ล่ม / กู้คืน</span>
+                </label>
+                <label className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={webPushConfig.notify_on_daily_digest}
+                    onChange={(e) => setWebPushConfig((prev) => ({ ...prev, notify_on_daily_digest: e.target.checked }))}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300"
+                  />
+                  <span className="font-semibold text-slate-700">👻 สรุปบัญชีผี Daily Digest</span>
+                </label>
+                <label className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={webPushConfig.notify_on_health_report}
+                    onChange={(e) => setWebPushConfig((prev) => ({ ...prev, notify_on_health_report: e.target.checked }))}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300"
+                  />
+                  <span className="font-semibold text-slate-700">🩺 รายงาน Health ทุก 4 ชม.</span>
+                </label>
+              </div>
+
+              <div className="text-[11px] font-mono bg-white p-2 rounded border border-slate-200 text-slate-600 truncate" title={webPushConfig.vapid_public_key}>
+                VAPID Public Key (P-256): {webPushConfig.vapid_public_key ? `${webPushConfig.vapid_public_key.slice(0, 36)}...` : "กำลังสร้าง..."}
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[11px] text-slate-500">
+                  ส่งสะสมแล้ว {webPushConfig.total_sent} ครั้ง
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setWebPushSaving(true);
+                      setWebPushMessage(null);
+                      const res = await ciamApi.updateWebPushConfig({
+                        enabled: webPushConfig.enabled,
+                        notify_on_ad_alert: webPushConfig.notify_on_ad_alert,
+                        notify_on_sap_alert: webPushConfig.notify_on_sap_alert,
+                        notify_on_daily_digest: webPushConfig.notify_on_daily_digest,
+                        notify_on_health_report: webPushConfig.notify_on_health_report,
+                      });
+                      setWebPushConfig(res.config);
+                      setWebPushMessage({ type: "success", text: res.message || "บันทึกการตั้งค่า Web Push สำเร็จ" });
+                    } catch (err: any) {
+                      setWebPushMessage({ type: "error", text: err?.message || "บันทึกไม่สำเร็จ" });
+                    } finally {
+                      setWebPushSaving(false);
+                    }
+                  }}
+                  disabled={webPushSaving}
+                  className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{webPushSaving ? "กำลังบันทึก..." : "บันทึกการตั้งค่า Web Push"}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Right: Broadcast / Test Push Console */}
+            <div className="p-4 rounded-xl bg-sky-50/60 border border-sky-200 space-y-2.5">
+              <div className="text-xs font-extrabold text-sky-950">ส่งประกาศ / ทดสอบ Push ไปยังอุปกรณ์ที่ลงทะเบียน</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <input
+                  type="text"
+                  value={broadcastTitle}
+                  onChange={(e) => setBroadcastTitle(e.target.value)}
+                  placeholder="หัวข้อ เช่น แจ้งปิดปรับปรุงระบบ"
+                  className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-blue-600"
+                />
+                <div className="flex gap-2">
+                  <select
+                    value={broadcastTarget}
+                    onChange={(e) => setBroadcastTarget(e.target.value as "admins" | "all")}
+                    className="px-2 py-1.5 bg-white border border-slate-300 rounded-md text-slate-900 font-semibold flex-1"
+                  >
+                    <option value="admins">เฉพาะ Admin IT</option>
+                    <option value="all">ผู้ใช้งานทุกคน (รวม Portal)</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={broadcastUrl}
+                    onChange={(e) => setBroadcastUrl(e.target.value)}
+                    placeholder="/portal"
+                    className="w-24 px-2 py-1.5 bg-white border border-slate-300 rounded-md font-mono text-slate-900"
+                    title="Deep-link ปลายทางเมื่อผู้ใช้กดแจ้งเตือน"
+                  />
+                </div>
+              </div>
+              <textarea
+                rows={2}
+                value={broadcastBody}
+                onChange={(e) => setBroadcastBody(e.target.value)}
+                placeholder="รายละเอียดข้อความแจ้งเตือน..."
+                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setBroadcastSending(true);
+                      setWebPushMessage(null);
+                      const res = await ciamApi.sendTestSelfPush();
+                      setWebPushMessage({ type: res.success ? "success" : "error", text: res.message });
+                    } catch (err: any) {
+                      setWebPushMessage({ type: "error", text: err?.message || "ทดสอบส่งไม่สำเร็จ" });
+                    } finally {
+                      setBroadcastSending(false);
+                    }
+                  }}
+                  disabled={broadcastSending}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-bold rounded-lg transition cursor-pointer"
+                >
+                  ทดสอบส่งเข้าเครื่องตัวเอง
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!broadcastTitle.trim() || !broadcastBody.trim()) {
+                      setWebPushMessage({ type: "error", text: "กรุณากรอกหัวข้อและข้อความประกาศก่อนส่ง" });
+                      return;
+                    }
+                    try {
+                      setBroadcastSending(true);
+                      setWebPushMessage(null);
+                      const res = await ciamApi.broadcastWebPush({
+                        title: broadcastTitle.trim(),
+                        body: broadcastBody.trim(),
+                        url: broadcastUrl.trim() || "/",
+                        target: broadcastTarget,
+                        severity: "info",
+                      });
+                      setWebPushMessage({ type: "success", text: res.message });
+                      setBroadcastTitle("");
+                      setBroadcastBody("");
+                      const refreshed = await ciamApi.getWebPushConfig().catch(() => null);
+                      if (refreshed) setWebPushConfig(refreshed);
+                    } catch (err: any) {
+                      setWebPushMessage({ type: "error", text: err?.message || "ส่งประกาศไม่สำเร็จ" });
+                    } finally {
+                      setBroadcastSending(false);
+                    }
+                  }}
+                  disabled={broadcastSending}
+                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{broadcastSending ? "กำลังส่ง..." : "ส่ง Broadcast Push"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {webPushMessage && (
+            <div
+              className={`p-2.5 rounded-lg text-xs font-bold flex items-center gap-2 ${
+                webPushMessage.type === "success"
+                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                  : "bg-rose-50 text-rose-800 border border-rose-200"
+              }`}
+            >
+              {webPushMessage.type === "success" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+              <span>{webPushMessage.text}</span>
+            </div>
+          )}
+        </div>
 
         {/* AI Copilot & Intelligence Engine Card */}
         <div className="bg-white rounded-xl border border-slate-300 shadow-sm p-5 space-y-4 md:col-span-2">

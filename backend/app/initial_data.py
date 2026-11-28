@@ -972,6 +972,13 @@ def init_db():
         from app.services.scheduler import cleanup_orphan_identities
         cleanup_orphan_identities(db)
 
+        # Initialize Web Push VAPID keys & configuration in system_settings (Zero .env dependency)
+        try:
+            from app.services.web_push_service import get_or_init_web_push_config
+            get_or_init_web_push_config(db)
+        except Exception as wp_err:
+            logger.warning("Web Push VAPID initialization notice: %s", wp_err)
+
         db.commit()
         logger.info("Database initialization and seeding complete with real data!")
     except Exception as e:
