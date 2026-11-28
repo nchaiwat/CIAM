@@ -21,8 +21,8 @@ self.addEventListener("push", (event) => {
     title: "Central IAM",
     body: "มีการแจ้งเตือนใหม่จากระบบ Central IAM",
     url: "/",
-    icon: "/window-asia-emblem.png",
-    badge: "/window-asia-emblem.png",
+    icon: "/icons/icon-192x192.png",
+    badge: "/icons/icon-192x192.png",
     tag: "ciam-notification",
   };
 
@@ -39,8 +39,8 @@ self.addEventListener("push", (event) => {
 
   const options = {
     body: payload.body,
-    icon: payload.icon || "/window-asia-emblem.png",
-    badge: payload.badge || "/window-asia-emblem.png",
+    icon: payload.icon || "/icons/icon-192x192.png",
+    badge: payload.badge || "/icons/icon-192x192.png",
     tag: payload.tag || "ciam-notification",
     renotify: true,
     data: {

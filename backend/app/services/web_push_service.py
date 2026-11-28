@@ -372,8 +372,8 @@ def _build_push_payload(
         "url": url or "/",
         "category": category,
         "severity": severity,
-        "icon": "/window-asia-emblem.png",
-        "badge": "/window-asia-emblem.png",
+        "icon": "/icons/icon-192x192.png",
+        "badge": "/icons/icon-192x192.png",
         "tag": f"ciam-{category.lower()}",
         "timestamp": int(time.time() * 1000),
     }
