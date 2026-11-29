@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 28 พฤศจิกายน 2026 (Local Time: 14:04 ICT)  
+> **Date Updated:** 29 พฤศจิกายน 2026 (Local Time: 22:17 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -1958,49 +1958,46 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 18 พฤศจิกายน 2026 (Local Time: 13:50 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 64 + Spoke Spec v2.13.0 + Framework Version Handshake) และ APEX `Sec1` (`8477d45`) พร้อม Deploy ขึ้น VPS และทดสอบ Live End-to-End
+> **ปรับปรุงล่าสุด:** 29 พฤศจิกายน 2026 (Local Time: 22:17 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 72: Enterprise PWA + VAPID Web Push Prototype, Custom CIAM Mobile Home Screen Icons & Sprint 71 Connected Apps Tabs + Ghost Account Parity) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`) และทดสอบ Live End-to-End
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
-  - `9eabf35` — `feat(applications): track Spoke framework_version during Sync, Ping, and Heartbeat` (Spoke Framework Version Handshake `v2.13.0` ครบทั้ง DB, Mode A Sync/Ping, Mode B Config Probe, Mode C Heartbeat และ UI Badge บน `/applications`)
-  - `97e2bc0` — `docs(spec): upgrade Spoke Integration Spec and developer boilerplate to v2.13.0` (One-Way AD, Local Initial Password, 4-Case Login Matrix, `PROVISION_USER` ใน Agent)
-  - `26882e2` — `feat(directory): enforce one-way AD, local initial password, and two-way spoke provisioning sync` (Sprint 64)
-  - `a10638c` — `fix(sso): add /oauth2/* compatibility rewrites and document APEX SSO fixes` (Sprint 63)
-  - `051a7ac` — `fix(security): enforce CIAM origin IP 157.173.219.153 across M2M, OIDC, and isolate pytest from live spokes` (Sprint 62)
-  - `aa554a8` — `docs(handoff): record Sprint 61 commit b2bb697 and next steps`
-  - `b2bb697` — `feat(ciam): redundant AD gateway cluster, portal drag-drop & dark mode, orphan cleanup, and spoke sso probe fallback` (Sprint 61)
+  - `3216003` — `feat(pwa): add custom CIAM mobile Home Screen app icons (Option 2)` (Export ไอคอน PNG ครบทุกขนาด `180x180`, `192x192`, `512x512`, `maskable`, `favicon-32x32` เชื่อมเข้า `manifest.webmanifest`, `layout.tsx`, `sw.js`, และ `web_push_service.py`)
+  - `7925275` — `feat(pwa,notifications): implement Enterprise PWA + VAPID Web Push prototype and Notification Inbox` (Sprint 72: RFC 8291/8292 Web Push, Notification Inbox, Push-Only `sw.js`, Hybrid Alert Hooks กับ Telegram/Daily Digest, และแผงจัดการ/Broadcast ใน `/settings`)
+  - `ae5ba62` — `feat(ui,directory): add SSO vs Native Infra tabs/frames and fix Dashboard-to-Directory ghost account drill-down` (Sprint 71: Tab Menu + สีกรอบแยก SSO vs Native Infra บน `/applications`, ลิงก์ดูบัญชีผีจาก Dashboard และ Ghost Account Parity)
+  - `5e2b16f` — `fix(notifications): exclude disabled accounts, block ciam.local emails, and add SAP B1 to Telegram health report` (Sprint 70)
+  - `d4ac4f2` — `docs(handoff): record Sprint 69 Single Source of Truth rule and pending Edit Modal idle timeout cleanup`
+  - `d2bb774` — `fix(spoke-ui): clean up framework version badges, remove idle timeout from cards, and fix native infra network policy` (Sprint 69)
 * **Git Commits ล่าสุดบน `origin/Sec1` (APEX — `D:\Python\APEX`):**
   - `8477d45` — `fix(sso): clear stale U01 session, resolve Chaiwat.N via CIAM OIDC/JIT, and redirect logout to CIAM Portal` (Sprint 63)
   - `393efef` — `fix(security): log verified CIAM origin IP 157.173.219.153 on SSO/M2M events and honor X-CIAM-Origin-IP` (Sprint 62)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 64 + Framework Version Handshake Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **103/103 tests (100% Passed in 328.13s)** (รวม `test_one_way_ad_and_local_account_creation_with_spoke_sync` และ `test_spoke_framework_version_handshake_across_sync_ping_and_heartbeat`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 72 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe -q`):** ผ่านครบถ้วน **115/115 tests (100% Passed)** (รวม `test_web_push.py` และ `test_ghost_account_parity_between_reconciliation_and_directory`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **APEX Pre-Push Suite (`node scripts/verify-local.js`):** ผ่านครบถ้วน **13 Syntax + 10 Security/Finance checks (0 Errors)**
-  - **APEX Isolated HTTP SSO Verification:** ผ่าน (`ALL_INLINE_SSO_CHECKS_PASSED`) ยืนยันการล้างคุกกี้ `U01`, Callback `ciam_launch_*`, JIT Auto-Provision **`Chaiwat.N`**, `/api/auth/session` แสดง `Chaiwat.N`, และ `POST/GET /api/auth/sso/logout` เด้งกลับ `https://ciam.windowasia.com/portal`
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Sprint 64 (`9eabf35`, `97e2bc0`, `26882e2`) ขึ้น Production VPS และอัปเกรด Spoke Apps ตาม Spec `v2.13.0`:**
-   - **Central-IAM (`/var/www/Ciam`):** Deploy **`api`** และ **`web`** จาก Branch `main` แล้วตรวจสอบ:
-     - หน้า `/applications`: ทดสอบกด **Ping** / **Sync** เพื่อดูแถว **`เวอร์ชัน Framework:`** (`✓ v2.13.0 (ตรงสเปกล่าสุด)`, `⚠️`, `❔ ยังไม่ระบุเวอร์ชัน`) และทดสอบดาวน์โหลด **`CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.13.0.md`**
-     - หน้า `/directory`: ตรวจสอบบัญชี `Test.1` (`PETTYCASH`) ว่าไม่ติดป้าย `บัญชีผี` และทดสอบ Modal สร้างผู้ใช้แบบ 2 แท็บ (`เพิ่มผู้ใช้ AD เข้า Spoke App` vs `สร้าง Local Account ใหม่`)
-   - **ส่งมอบสเปก `v2.13.0` ให้ทีม Dev ระบบลูก (PettyCash, IRM, APEX, MTPulse, QOL):**
-     - ให้ `POST /api/v1/directory/accounts` (Mode A) หรือ `PROVISION_USER` (Mode C) ทำ `INSERT`/`UPSERT` ลง DB จริงพร้อมรับ `password`/`must_change_password` และคืน `"framework_version": "2.13.0"` ตาม Spec (`GET /api/v1/directory/accounts`, `GET /api/auth/sso/config`, หรือ `POST /api/v1/agent/heartbeat`)
-   - **APEX (`/var/www/Apex`):** เปิด/Merge Pull Request จาก `Sec1` (`8477d45`) เข้า `main` ที่ `https://github.com/ITWA-PCL/apex/pull/new/Sec1` (หรือดึง `origin Sec1` ชั่วคราว) แล้ว Build & Restart Service **`apex-app`** (`docker compose -p apex build apex-app` และ `docker compose -p apex up -d apex-app`)
-   - **ล้าง Service Worker เก่าฝั่งเบราว์เซอร์:** กด `Ctrl + Shift + R` หรือ Unregister `apex-pwa-v1` เพื่อให้เบราว์เซอร์โหลด `ciam-admin-panel.js` และ `apex-pwa-v2` ใหม่
-   - **ทดสอบจริงบน Production:**
-     - เข้า `https://ciam.windowasia.com/portal` -> กดเปิด **APEX** (`https://apex.windowasia.com`): ต้องแสดงชื่อผู้ใช้งานเป็น **`Chaiwat.N`** (ไม่ใช่ `U01` / `u01@windowasia.co.th`)
-     - กด Logout จาก APEX -> ต้อง Redirect กลับ **`https://ciam.windowasia.com/portal`**
-     - ตรวจสอบ Transaction/Security Logs บน **IRM**, **APEX**, และ **QOL** ว่าธุรกรรมจาก CIAM แสดง IP เป็น **`157.173.219.153`** ไม่ติด `ip_forbidden` หรือ Header ซ้อน
-2. **ตั้งค่า Redundant AD Gateway / VPN Channel สำรองบน `/settings`:**
-   - เมื่อเตรียม On-Prem Server สำหรับเปิด VPN Channel ที่ 2 พร้อมแล้ว ให้เพิ่ม URL ของ Channel สำรองในแผง **Redundant AD Gateway & Multi-VPN Cluster** หน้า `/settings` แล้วกด **"ทดสอบทุกเครื่อง"** และ **"บันทึกการตั้งค่า AD Cluster"**
-3. **ตรวจสอบหน้า `/directory` และ `/portal` หลัง Deploy:**
-   - ยืนยันหน้า `/directory` ไม่มีบัญชี 0 ระบบตกค้าง (`Thanasit.C` ฯลฯ) และทดสอบ Drag-and-Drop / Dark Mode บน `/portal`
-4. **รายการระยะยาวเดิมจาก Sprint ก่อน:**
-   - เพิ่ม IRM Real-time Outbound Webhook, สำรวจ SAP B1 Web Client / Apache Guacamole, ทดสอบ Offboarding Flow & Certificate, และ Starter Template ภาษา Native PHP + MySQL สำหรับระบบ On-Premise เดิมของบริษัท
+1. **Deploy Sprint 71–72 (`ae5ba62`, `7925275`, `3216003`) ขึ้น Production VPS (`/var/www/Ciam`):**
+   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วตรวจสอบ:
+     - **PWA & Web Push บน Desktop / Mobile:**
+       - บน **iOS (Safari 16.4+):** กด **Share → Add to Home Screen** เพื่อติดตั้งไอคอน **`CIAM`** ตัวใหม่ (Option 2) แล้วเปิดผ่านไอคอนบนหน้าจอโฮม → กดกระดิ่ง 🔔 → **เปิดรับ** → **ทดสอบ**
+       - บน **Android / Desktop (Chrome/Edge):** กดกระดิ่ง 🔔 → **เปิดรับ** → **ทดสอบ** และทดสอบส่ง **Broadcast Push** จาก `/settings`
+     - **หน้าระบบเชื่อมต่อ (`/applications`):** ทดสอบ Tab Menu (`ทั้งหมด`, `ระบบ SSO (Spoke Apps)`, `Native Infra Connector`) และสีกรอบแยกประเภทการ์ด
+     - **หน้า Dashboard → ทะเบียนผู้ใช้ (`/directory?ghostOnly=true`):** ทดสอบคลิกการ์ด `บัญชีผี / Local Account เสี่ยง` บน Dashboard ว่าแสดงรายการบัญชีผีครบตรงกัน
+2. **ยกระดับ Security Framework (`SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` → `v2.16.0`) และต่อยอด Web Push Prototype:**
+   - บรรจุ **หมวด I: Optional Standard สำหรับระบบที่ต้องการใช้ PWA & Web Push** (Push-Only SW, Zero `.env` VAPID keys, No Sensitive Data/PDPA in Push Payload, Same-Origin Deep-Link Guard, Offboard Revocation) ลงใน [SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md](file:///d:/Python/Central-IAM/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md) และ [backend/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md](file:///d:/Python/Central-IAM/backend/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md)
+   - พิจารณาต่อยอด (ตามความต้องการ):
+     - เพิ่มปุ่ม **Action Buttons (`actions`)** ใน `sw.js` สำหรับ Chrome/Edge บน Desktop & Android
+     - เปิด **Push Webhook Hub** ใน CIAM สำหรับระบบภายนอกที่ไม่รองรับ Web Push เอง (เช่น **AppSheet Automation Webhook → CIAM → Web Push** เพื่อแจ้งเตือนขึ้น Desktop & Mobile)
+3. **Pending Cleanup จาก Sprint 69 (Single Source of Truth):**
+   - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจากหน้าต่าง **ตั้งค่าเชื่อมต่อ (Edit Modal)** ใน `frontend/src/app/applications/page.tsx` (หรือพัฒนากลไก Push/Pull Policy ลง Spoke จริง)
+4. **ตั้งค่า Redundant AD Gateway / VPN Channel สำรอง & งานระยะยาวอื่นๆ:**
+   - เพิ่ม URL ช่องทาง VPN สำรองในแผง **Redundant AD Gateway & Multi-VPN Cluster** หน้า `/settings` เมื่อพร้อม
+   - ติดตาม Spoke Apps อัปเกรดตาม Spec (`IRM`, `QMS`, `QOL`, `PettyCash`, `MTPulse`, `APEX`), เพิ่ม IRM Real-time Outbound Webhook, และสำรวจ SAP B1 Web Client / Apache Guacamole
 
 ---
 
