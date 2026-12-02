@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Settings,
   Send,
@@ -65,6 +66,7 @@ import { formatDateTime } from "@/lib/date";
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
+  const [canViewBlueprint, setCanViewBlueprint] = useState(false);
 
   // Telegram Alert State
   const [telegramConfig, setTelegramConfig] = useState<HealthMonitorConfig>({
@@ -487,6 +489,14 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
+    try {
+      const rawUser = localStorage.getItem("ciam_user");
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        const role = String(parsed?.role || "").toUpperCase();
+        setCanViewBlueprint(["SUPER_ADMIN", "ADMIN", "AUDITOR"].includes(role));
+      }
+    } catch {}
     fetchSettings();
   }, []);
 
@@ -726,7 +736,16 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canViewBlueprint && (
+            <Link
+              href="/settings/blueprint"
+              className="flex items-center space-x-1.5 px-3 py-2 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-800 rounded-lg text-xs font-bold shadow-2xs transition"
+            >
+              <Layers className="w-3.5 h-3.5 text-indigo-600" />
+              <span>System Blueprint (Admin)</span>
+            </Link>
+          )}
           <button
             type="button"
             onClick={fetchSettings}

@@ -1,0 +1,53 @@
+# 03. สารบัญโมดูลและฟังก์ชันสำคัญ (Functions & Modules Catalog)
+
+เอกสารนี้สรุปหน้าที่ Input/Output และไฟล์อ้างอิงของ Router, Service และ Connector หลักใน Backend (`backend/app/`) และ Frontend (`frontend/src/`)
+
+---
+
+## 1. Backend API Routers (`backend/app/api/v1/`)
+
+| Router Module | Prefix | ฟังก์ชัน / Endpoint หลัก | สิทธิ์ขั้นต่ำ | หน้าที่หลัก |
+| :--- | :--- | :--- | :--- | :--- |
+| `auth.py` | `/auth` | `GET /login-challenge`, `POST /login`, `GET /me`, `PUT /profile`, `PUT /portal-preferences`, `GET /admins`, `PATCH /admins/{u}/role` | Public (Login) / Authenticated / Admin | ยืนยันตัวตน (DB + AD Failover), ออก HMAC Challenge, จัดการโปรไฟล์และ Role |
+| `oauth.py` | `/oauth` | `GET/POST /authorize`, `POST /authorize/seamless`, `POST /token`, `GET /userinfo`, `GET /portal/apps`, `POST /portal/launch`, `POST /portal/exchange`, `GET/POST /logout`, `GET /portal/rdp/{file}` | Authenticated / OIDC Client | ดำเนินการ OIDC PKCE Flow, Portal App Launcher, Dynamic `.rdp` |
+| `well_known.py` | `/.well-known` | `GET /.well-known/jwks.json`, `GET /.well-known/openid-configuration` | Public | เผยแพร่ RS256 Public JWKS และ OIDC Metadata |
+| `directory.py` | `/directory` | `GET /users`, `POST /users`, `GET /users/{id}`, `POST /users/{id}/assign-app`, `POST /users/{id}/local-account`, `PATCH /accounts/{id}/status`, `PATCH /accounts/{id}/lock`, `POST /users/{id}/link-to-ad`, `POST /sync-ad` | Admin (`get_current_admin`) | ทะเบียนตัวตนรวมศูนย์, สร้าง AD/Local Mapping, ล็อคสิทธิ์, รวมตัวตน, จัดการข้อยกเว้น |
+| `applications.py` | `/applications` | `GET/POST /`, `PATCH/DELETE /{id}`, `GET /{id}/credentials`, `POST /{id}/ping`, `GET /{id}/inventory`, `POST /{id}/sync`, `POST /sync-all`, `GET/PUT /sync-schedule`, `GET/PUT/POST /ad-cluster/*`, `GET /spec/download` | Admin (`get_current_admin`) / Public (`spec/download`) | ทะเบียน Spoke Apps, หมุนเวียน Keys, ทดสอบ Ping/Sync, ดาวน์โหลดสเปกกลาง |
+| `offboarding.py` | `/offboarding` | `POST /preview`, `POST /execute` | Admin (`get_current_admin`) | ตรวจสอบผลกระทบก่อนปิดสิทธิ์ และสั่งระงับสิทธิ์ 1-Click ข้ามระบบ |
+| `dashboard.py` | `/dashboard` | `GET /summary`, `GET/PUT /health-monitor*`, `GET/PUT/POST /ad-monitor*`, `GET/PUT/POST /sap-monitor*`, `GET/PUT/POST /daily-digest*`, `GET/PUT /network-policy` | Admin (`get_current_admin`) | KPI Dashboard, ตั้งค่า Monitor AD/SAP, Daily Email Digest, VPN CIDRs |
+| `audit_logs.py` | `/audit-logs` | `GET /`, `GET /export-csv` | Admin (`get_current_admin`) | ค้นหา กรอง และ Export รายงาน Audit Trail (ISO 27001) |
+| `agent.py` | `/agent` | `POST /heartbeat` | Spoke API Key (`X-Spoke-API-Key`) | รับ Inventory & Status จาก Mode C Agent และจ่ายคำสั่ง Pending Queue + `assigned_accounts` |
+| `ai.py` | `/ai` | `GET/PUT /settings`, `POST /test`, `POST /chat` | Admin (`get_current_admin`) | AI Security Copilot พร้อม Privacy Sanitizer และ MCP Tool Execution |
+| `web_push.py` | `/notifications` | `GET /vapid-public-key`, `POST/GET/DELETE /subscriptions*`, `POST /test-self`, `GET /inbox`, `POST /inbox/*/read*`, `GET/PUT /config`, `POST /broadcast` | Authenticated / Admin | จัดการ PWA Push Subscription, Notification Inbox และการ Broadcast |
+| `blueprint.py` | `/system/blueprint` | `GET /`, `GET /export` | Admin / Auditor (`SUPER_ADMIN`, `ADMIN`, `AUDITOR`) | อ่านและส่งออกเอกสารพิมพ์เขียวระบบจาก `docs/blueprint/*.md` พร้อมบันทึก Audit Log |
+
+---
+
+## 2. Core Services & Security Engines (`backend/app/services/`, `backend/app/core/`)
+
+| Module | ฟังก์ชันหลัก | อินพุต / เอฟเฟกต์สำคัญ | หมายเหตุทางธุรกิจ |
+| :--- | :--- | :--- | :--- |
+| `core/bot_defense.py` | `SlidingWindowRateLimiter`, `create_login_challenge`, `verify_login_challenge`, `verify_submission_timing`, `extract_client_ip` | ตรวจสอบ IP Rate Limit, HMAC Challenge delta (>= 350ms, <= 24h) และ Client IP จริง | ป้องกันการพ่นรหัสผ่านและบอทโดยไม่ติดปัญหา Clock Skew ระหว่าง Client-Server |
+| `core/security.py` | `verify_password`, `hash_password`, `create_access_token`, `decode_access_token`, `validate_password_complexity`, `check_password_expiry` | บังคับรหัสผ่าน 8-16 ตัวอักษรครบ 4 ประเภท และอายุรหัส Local Account 90 วัน | ตามมาตรฐาน ISO 27001 / NIST SP 800-63B |
+| `core/oidc_keys.py` | RSA Keypair Loader / JWKS Builder | อ่าน/สร้างคีย์ RS256 ใน `KEYS_DIR` | ใช้เซ็นและตรวจ Verify Token ข้ามระบบ |
+| `services/oidc_service.py` | `validate_client_and_redirect_uri`, `verify_employee_credentials`, `create_authorization_code`, `exchange_code_for_tokens` | รองรับ PKCE S256, `ciam_origin_ip` claim, Single-use Auth Code (60s TTL) | ตรวจสอบความถูกต้องของ OAuth2 Client และ Redirect URI |
+| `services/provisioning.py` | `provision_user_across_spokes`, `retry_pending_provisions` | สร้าง `MasterIdentity` (One-Way AD ไม่สร้างขึ้น AD ตรง) และส่งคำสั่งสร้างบัญชีไป Spoke | แยกบัญชี Local Account พร้อมรหัสเริ่มต้นและ `must_change_password` |
+| `services/deprovisioning.py` | `execute_one_click_offboard`, `execute_user_activation` | ปิด/เปิดสิทธิ์ใน AD + Spoke, ปิด `AdminUser.is_active`, เพิกถอน Push Subscription, ออกรหัส `CERT-*` | คืนผลการดำเนินการรายแอปและบันทึก Audit Trail |
+| `services/reconciliation.py` | `reconcile_application_inventory`, `find_account_discrepancies`, `cleanup_orphan_identities` | จับคู่ AD/Spoke ด้วย Persistent Mapping + Phonetic Aliases, เคารพ `is_status_locked`, ตัดบัญชีผี | แยก Direct Infra ออกจากการค้าง `PENDING_PROVISION` |
+| `services/scheduler.py` | `push_pending_provisions_to_spoke`, `execute_sync_all`, `run_scheduler_worker` | Loop ทุก 1 นาที: AD Monitor, SAP Monitor, Daily Digest, Health Report, Sync 04:00, Provision Push 2 นาที | ทำงานเบื้องหลังบน Async Lifespan |
+| `services/telegram_service.py` | `check_full_system_health`, `send_health_report`, `check_and_notify_ad_status`, `check_and_notify_sap_status` | ส่งรายงานสุขภาพระบบ 4 ชม. และ Alert ล่ม/กู้คืน พร้อม Anti-Flapping Retry | ส่งเฉพาะ Admin ที่ยัง Active และมี `telegram_id` |
+| `services/daily_digest_service.py` | `is_email_account_disabled`, `is_deliverable_email_domain`, `collect_daily_digest_metrics`, `send_daily_digest_email` | คัดกรองบัญชีที่ปิดใช้งานและโดเมนท้องถิ่น (`.local` ฯลฯ) ก่อนส่ง SMTP | ป้องกันเมลตีกลับและบัญชีไม่ได้รับอนุญาต |
+| `services/web_push_service.py` | `generate_vapid_keypair`, `build_vapid_headers`, `encrypt_web_push_payload`, `dispatch_admin_web_push`, `revoke_user_push_subscriptions` | เข้ารหัส RFC 8291 (`aes128gcm`) + เซ็น VAPID ES256 + Auto-prune HTTP 404/410 | Zero extra dependencies (ใช้ `cryptography` + `httpx`) |
+| `services/network_service.py` | `get_client_ip`, `is_ip_in_network`, `is_client_authorized_for_app_network` | ตรวจ Client IP กับ Corporate VPN CIDRs | ใช้ควบคุมการเข้าถึงแอป `VPN_ONLY` |
+
+---
+
+## 3. Modular Spoke Connectors (`backend/app/connectors/`)
+
+- `factory.py`: `get_connector(app)` เลือกตัวเชื่อมต่อตาม `connector_type` (`REST_API`, `SAP_B1`, `AD_PROXY`, `M365`, `PFSENSE`, `SSO_ONLY`, `RPA_WORKER`)
+- `rest_api.py`: `RestApiConnector` — ยิง M2M Group C พร้อม Header `X-CIAM-Origin-IP`, ตรวจจับ `spoke_sso_status` และ `spoke_framework_version`
+- `ad_proxy.py`: `AdProxyConnector` — เชื่อมต่อ AD Sync Agent Cluster (Port 3100) พร้อม Failover
+- `sap_b1.py`: `SapB1Connector` — เชื่อมต่อ SAP B1 Service Layer (`/b1s/v2/Users` และ Fallback `/EmployeesInfo`)
+- `m365_graph.py`: `M365GraphConnector` — Microsoft Graph API (`SAFE_READ_ONLY` inventory sync)
+- `pfsense.py`: `PfSenseConnector` — ดึงรายการบัญชีผ่าน AD Proxy ไปยัง pfSense HO/FAC
+- `sso_only.py`: `SsoOnlyConnector` — สำหรับระบบ Mode B ที่ไม่มี Inbound API

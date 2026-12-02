@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 29 พฤศจิกายน 2026 (Local Time: 22:17 ICT)  
+> **Date Updated:** 02 ธันวาคม 2026 (Local Time: 14:28 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 115/115 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 72 (Enterprise PWA + Web Push VAPID Prototype, Notification Inbox & Hybrid Alert Integration)
+> **Test Integrity:** Backend Pytest: 120/120 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 73 (Clock-Skew-Proof HMAC Login Challenge, Password Manager Compatibility & Admin-Only System Blueprint Page)
 
 ---
 
@@ -17,6 +17,18 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0k. **Clock-Skew-Proof Bot Timing Guard & Admin-Only System Blueprint Standard (Sprint 73):**
+   - **1. แก้บั๊ก Login Layer 3 Timing Guard (Clock Skew & Google Password Manager):**
+     - `backend/app/core/bot_defense.py`, `backend/app/schemas/auth.py`, `backend/app/api/v1/auth.py`: เพิ่ม `create_login_challenge`, `verify_login_challenge`, และ Endpoint `GET /api/v1/auth/login-challenge` (`Cache-Control: no-store`) ออก Token HMAC-SHA256 ประทับเวลาฝั่ง Server เพื่อให้ `POST /api/v1/auth/login` คำนวณเฉพาะส่วนต่างเวลาฝั่ง Server (`>= 350ms`, `<= 24h`) พร้อม Fallback `client_elapsed_ms` (Monotonic timer) และ Header `X-Challenge-Expired: 1` (แก้ปัญหา `UnboundLocalError` ของ `settings` ใน `login()` เรียบร้อย)
+     - `frontend/src/lib/api.ts` & `frontend/src/app/login/page.tsx`: ดึง `login_challenge` เมื่อเปิดหน้า `/login`, ใช้ `performance.now()` Fallback, รีเฟรช Challenge อัตโนมัติเมื่อหมดอายุ, และเพิ่ม `id`/`name`/`autoComplete="username"` / `"current-password"` ในช่องจริงเพื่อรองรับ Google Password Manager
+   - **2. Admin-Only Application Blueprint Docs-as-Code & System Settings Page:**
+     - `docs/blueprint/*.md` (และ mirror ใน `backend/docs/blueprint/*.md` + Mount `./docs:/app/docs:ro` ใน `docker-compose.yml`): จัดทำเอกสารพิมพ์เขียวมาตรฐาน 5 หมวด (`01-architecture.md` ถึง `05-decisions-and-gotchas.md`) พร้อม Mermaid Diagrams และกฎ Zero Secrets
+     - `backend/app/api/v1/blueprint.py` & `main.py`: เปิด API `GET /api/v1/system/blueprint` และ `/export` บังคับสิทธิ์เฉพาะ `SUPER_ADMIN`, `ADMIN`, `AUDITOR` (Role อื่นตอบ `403`) พร้อมบันทึก Audit Log + Client IP (`VIEW_SYSTEM_BLUEPRINT`, `EXPORT_SYSTEM_BLUEPRINT`)
+     - `frontend/src/components/blueprint/BlueprintMarkdownViewer.tsx`, `frontend/src/app/settings/blueprint/page.tsx`, `frontend/src/app/settings/page.tsx`: สร้างหน้า System Blueprint ใน System Settings แสดง Markdown + Mermaid v11, ค้นหา, Export `.md`, พิมพ์/PDF, ปุ่มทางเข้าเฉพาะ Admin/Auditor และ Modal แจกกฎ `AGENTS.md` + Prompt ให้ AI ของทีม Dev ระบบลูก
+   - **3. อัปเกรดสเปกกลาง Spoke Specification เป็น `v2.16.0` และกฎ `AGENTS.md`:**
+     - ปรับหมวด F (F.4/F.5) ให้ใช้ Server-Signed HMAC Challenge, เพิ่ม **หมวด I (ข้อ 15)** มาตรฐาน In-App System Blueprint, อัปเดต `CURRENT_SPOKE_FRAMEWORK_VERSION = "2.16.0"`, ปรับ UI `/applications`, และเพิ่มกฎ "No Doc, No Done" ใน `AGENTS.md`
+   - **4. การทดสอบ (Tests & Verification):**
+     - อัปเดต `backend/tests/test_bot_defense.py`, `backend/tests/test_local_portal_account.py` และเพิ่ม `backend/tests/test_blueprint.py` — Backend Pytest ผ่านครบ **120/120 tests (100%)** และ Frontend TypeScript `npx tsc --noEmit` **0 errors**
 0j. **Enterprise PWA + Web Push Notification Prototype (Sprint 72):**
    - **1. สถาปัตยกรรม Web Push มาตรฐาน RFC 8291 (`aes128gcm`) & RFC 8292 (VAPID ES256) แบบ Zero Extra Dependencies:**
      - `backend/app/models/web_push.py` & `initial_data.py`: เพิ่มตาราง `web_push_subscriptions` (รองรับหลายอุปกรณ์ต่อ 1 ผู้ใช้) และ `in_app_notifications` (กล่อง Notification Inbox) พร้อม Auto-generate กุญแจ VAPID ECDSA P-256 เก็บใน `system_settings` (`web_push_config`) โดยไม่ต้องแก้ `.env`

@@ -672,6 +672,8 @@ export const ciamApi = {
       body: JSON.stringify(payload),
     }),
 
+  getLoginChallenge: () => fetchApi<LoginChallengeResponse>("/auth/login-challenge"),
+
   loginAdmin: (payload: LoginPayload) =>
     fetchApi<AdminTokenResponse>("/auth/login", {
       method: "POST",
@@ -906,6 +908,25 @@ export const ciamApi = {
         body: JSON.stringify(payload),
       }
     ),
+  getSystemBlueprint: () => fetchApi<SystemBlueprintResponse>("/system/blueprint"),
+  downloadSystemBlueprint: async (): Promise<{ blob: Blob; filename: string }> => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("ciam_token") : null;
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+    const res = await fetch(`${API_BASE_URL}/system/blueprint/export`, {
+      method: "GET",
+      headers,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(errText || `Export failed (${res.status})`);
+    }
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = disp.match(/filename="?([^"]+)"?/i);
+    const filename = match?.[1] || "CIAM_SYSTEM_BLUEPRINT.md";
+    const blob = await res.blob();
+    return { blob, filename };
+  },
 };
 
 export const api = ciamApi;
@@ -1000,12 +1021,21 @@ export interface PortalLoginResponse {
   };
 }
 
+export interface LoginChallengeResponse {
+  challenge_token: string;
+  server_ts_ms: number;
+  min_elapsed_ms: number;
+  ttl_seconds: number;
+}
+
 export interface LoginPayload {
   username: string;
   password: string;
   corporate_fax?: string;
   security_honey?: string;
   form_render_ts?: number;
+  login_challenge?: string;
+  client_elapsed_ms?: number;
 }
 
 export interface AdminUserOut {
@@ -1272,6 +1302,31 @@ export interface WebPushBroadcastRequest {
   url?: string;
   target: "admins" | "all";
   severity?: "info" | "warning" | "critical" | "success";
+}
+
+export interface BlueprintSection {
+  id: string;
+  order: number;
+  filename: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  content: string;
+  updated_at: string;
+  size_bytes: number;
+  line_count: number;
+  has_mermaid: boolean;
+}
+
+export interface SystemBlueprintResponse {
+  app_name: string;
+  app_code: string;
+  framework_version: string;
+  total_sections: number;
+  last_updated_at: string;
+  viewer_username: string;
+  viewer_role: string;
+  sections: BlueprintSection[];
 }
 
 

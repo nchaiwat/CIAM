@@ -2,16 +2,31 @@ import json
 import logging
 from typing import Optional
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
+from app.core.config import settings
 from app.core.security import verify_password, create_access_token, hash_password
 from app.models.user import AdminUser
 from app.models.audit import IamAuditLog
-from app.schemas.auth import LoginRequest, TokenResponse, AdminUserOut, AdminRoleUpdateRequest, AdminProfileUpdateRequest, PortalPreferencesUpdateRequest
+from app.schemas.auth import (
+    LoginRequest,
+    LoginChallengeResponse,
+    TokenResponse,
+    AdminUserOut,
+    AdminRoleUpdateRequest,
+    AdminProfileUpdateRequest,
+    PortalPreferencesUpdateRequest,
+)
 from app.api.deps import get_current_admin, get_current_user
 from app.models.identity import MasterIdentity
-from app.core.bot_defense import auth_rate_limiter, extract_client_ip, verify_submission_timing
+from app.core.bot_defense import (
+    auth_rate_limiter,
+    create_login_challenge,
+    extract_client_ip,
+    verify_login_challenge,
+    verify_submission_timing,
+)
 from sqlalchemy import func
 
 logger = logging.getLogger("ciam.auth")
@@ -73,6 +88,16 @@ def _enrich_user_out(out: AdminUserOut, user: AdminUser, db: Session, ident: Opt
     return out
 
 
+@router.get("/login-challenge", response_model=LoginChallengeResponse)
+def get_login_challenge(response: Response):
+    """
+    Issue a server-signed HMAC timing challenge for Layer 3 Bot Velocity Defense.
+    Eliminates client-server clock skew false positives and supports Password Manager autofill.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    return create_login_challenge(settings.SECRET_KEY)
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     """
@@ -125,24 +150,77 @@ def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_d
             detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
         )
 
-    # 3. Submission Velocity & Timing Guard (Human vs Script Velocity)
-    is_timing_valid, elapsed_ms = verify_submission_timing(login_req.form_render_ts, min_elapsed_ms=400)
-    if not is_timing_valid:
-        db.add(IamAuditLog(
-            actor_username=f"bot:{client_ip}",
-            action_type="BOT_TIMING_VIOLATION",
-            target_username=login_req.username[:100] if login_req.username else "UNKNOWN",
-            execution_mode="BOT_DEFENSE",
-            ip_address=client_ip,
-            status="FAILED",
-            reason=f"Suspicious submission velocity detected (Elapsed: {elapsed_ms}ms, Threshold: 400ms)",
-            details=f"Form render ts: {login_req.form_render_ts}, User-Agent: {user_agent}"
-        ))
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์ กรุณาลองใหม่อีกครั้ง"
+    # 3. Submission Velocity & Timing Guard (Server-Signed Challenge -> Monotonic Elapsed -> Legacy Fallback)
+    if login_req.login_challenge:
+        is_timing_valid, elapsed_ms, reason_code = verify_login_challenge(
+            login_req.login_challenge,
+            settings.SECRET_KEY,
+            min_elapsed_ms=350,
+            max_elapsed_hours=24,
         )
+        if not is_timing_valid:
+            db.add(IamAuditLog(
+                actor_username=f"bot:{client_ip}",
+                action_type="BOT_TIMING_VIOLATION",
+                target_username=login_req.username[:100] if login_req.username else "UNKNOWN",
+                execution_mode="BOT_DEFENSE",
+                ip_address=client_ip,
+                status="FAILED",
+                reason=f"Challenge timing rejected ({reason_code}, Elapsed: {elapsed_ms}ms, Threshold: 350ms)",
+                details=f"Reason: {reason_code}, User-Agent: {user_agent}"
+            ))
+            db.commit()
+            if reason_code == "EXPIRED_CHALLENGE":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="หน้าเข้าสู่ระบบเปิดค้างไว้นานเกินกำหนด ระบบได้รีเฟรชความปลอดภัยให้แล้ว กรุณากดเข้าสู่ระบบอีกครั้ง",
+                    headers={"X-Challenge-Expired": "1"},
+                )
+            if reason_code == "INVALID_SIGNATURE":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="ข้อมูลตรวจสอบความปลอดภัยไม่ถูกต้อง กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง",
+                    headers={"X-Challenge-Expired": "1"},
+                )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์ กรุณารอสักครู่แล้วลองใหม่อีกครั้ง"
+            )
+    elif login_req.client_elapsed_ms is not None:
+        if login_req.client_elapsed_ms < 0 or login_req.client_elapsed_ms < 350:
+            db.add(IamAuditLog(
+                actor_username=f"bot:{client_ip}",
+                action_type="BOT_TIMING_VIOLATION",
+                target_username=login_req.username[:100] if login_req.username else "UNKNOWN",
+                execution_mode="BOT_DEFENSE",
+                ip_address=client_ip,
+                status="FAILED",
+                reason=f"Suspicious monotonic client_elapsed_ms (Elapsed: {login_req.client_elapsed_ms}ms, Threshold: 350ms)",
+                details=f"client_elapsed_ms: {login_req.client_elapsed_ms}, User-Agent: {user_agent}"
+            ))
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์ กรุณารอสักครู่แล้วลองใหม่อีกครั้ง"
+            )
+    elif login_req.form_render_ts is not None:
+        is_timing_valid, elapsed_ms = verify_submission_timing(login_req.form_render_ts, min_elapsed_ms=400)
+        if not is_timing_valid:
+            db.add(IamAuditLog(
+                actor_username=f"bot:{client_ip}",
+                action_type="BOT_TIMING_VIOLATION",
+                target_username=login_req.username[:100] if login_req.username else "UNKNOWN",
+                execution_mode="BOT_DEFENSE",
+                ip_address=client_ip,
+                status="FAILED",
+                reason=f"Suspicious submission velocity detected (Elapsed: {elapsed_ms}ms, Threshold: 400ms)",
+                details=f"Form render ts: {login_req.form_render_ts}, User-Agent: {user_agent}"
+            ))
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์ กรุณารอสักครู่แล้วลองใหม่อีกครั้ง"
+            )
 
     now = datetime.now(timezone.utc)
     raw_username = login_req.username.strip()
@@ -192,7 +270,6 @@ def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_d
         ad_err_detail = ""
         try:
             from app.models.application import ConnectedApplication
-            from app.core.config import settings
             from app.connectors.ad_proxy import get_ad_gateway_candidates, get_ad_gateway_cluster_config
             import httpx
 

@@ -6,7 +6,10 @@ Complies with ISO 27001 A.9.4.2 (Secure log-on) & A.12.4.1 (Event logging).
 """
 import time
 import threading
-from typing import Dict, List, Tuple, Optional, Set
+import hashlib
+import hmac
+import secrets
+from typing import Any, Dict, List, Tuple, Optional, Set
 from fastapi import Request
 
 class SlidingWindowRateLimiter:
@@ -152,3 +155,74 @@ def verify_submission_timing(
         return False, delta_ms
 
     return True, delta_ms
+
+
+def create_login_challenge(secret_key: str, now_ms: Optional[int] = None) -> Dict[str, Any]:
+    """
+    Issue a server-signed HMAC timing challenge so velocity checks use the
+    server's own clock (immune to client-server clock skew and Password Manager autofill).
+    """
+    ts_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    nonce = secrets.token_hex(8)
+    payload = f"{ts_ms}.{nonce}"
+    sig = hmac.new(
+        secret_key.encode("utf-8"),
+        payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return {
+        "challenge_token": f"{payload}.{sig}",
+        "server_ts_ms": ts_ms,
+        "min_elapsed_ms": 350,
+        "ttl_seconds": 86400,
+    }
+
+
+def verify_login_challenge(
+    challenge_token: str,
+    secret_key: str,
+    min_elapsed_ms: int = 350,
+    max_elapsed_hours: int = 24,
+    now_ms: Optional[int] = None,
+) -> Tuple[bool, Optional[int], str]:
+    """
+    Verify an HMAC-signed login challenge token against server time.
+    Returns:
+        (is_valid, elapsed_ms, reason_code) where reason_code is one of:
+        'OK', 'INVALID_SIGNATURE', 'TOO_FAST', 'EXPIRED_CHALLENGE'.
+    """
+    if not challenge_token or not isinstance(challenge_token, str):
+        return False, None, "INVALID_SIGNATURE"
+
+    parts = challenge_token.strip().split(".")
+    if len(parts) != 3:
+        return False, None, "INVALID_SIGNATURE"
+
+    ts_str, nonce, sig = parts
+    if not ts_str or not nonce or not sig:
+        return False, None, "INVALID_SIGNATURE"
+
+    try:
+        server_ts_ms = int(ts_str)
+    except ValueError:
+        return False, None, "INVALID_SIGNATURE"
+
+    expected_sig = hmac.new(
+        secret_key.encode("utf-8"),
+        f"{ts_str}.{nonce}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    if not hmac.compare_digest(sig, expected_sig):
+        return False, None, "INVALID_SIGNATURE"
+
+    current_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    delta_ms = current_ms - server_ts_ms
+
+    if delta_ms < min_elapsed_ms:
+        return False, delta_ms, "TOO_FAST"
+
+    if delta_ms > (max_elapsed_hours * 3600 * 1000):
+        return False, delta_ms, "EXPIRED_CHALLENGE"
+
+    return True, delta_ms, "OK"

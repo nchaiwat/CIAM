@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Lock,
@@ -39,13 +39,26 @@ export default function EmployeeLoginPage() {
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
 
-  // Anti-Bot Decoy Honeypot Trap & Velocity Timing Guard
+  // Anti-Bot Decoy Honeypot Trap & Server-Signed Challenge Timing Guard
   const [corporateFax, setCorporateFax] = useState("");
   const [securityHoney, setSecurityHoney] = useState("");
-  const [formRenderTs, setFormRenderTs] = useState<number>(0);
+  const [loginChallenge, setLoginChallenge] = useState<string | null>(null);
+  const mountPerfRef = useRef<number>(0);
+
+  const refreshLoginChallenge = async () => {
+    try {
+      const challenge = await ciamApi.getLoginChallenge();
+      if (challenge?.challenge_token) {
+        setLoginChallenge(challenge.challenge_token);
+      }
+    } catch {
+      // Fallback gracefully to monotonic client_elapsed_ms if challenge endpoint is unreachable
+    }
+  };
 
   useEffect(() => {
-    setFormRenderTs(Date.now());
+    mountPerfRef.current = typeof performance !== "undefined" ? performance.now() : 0;
+    refreshLoginChallenge();
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const redir = params.get("redirect");
@@ -123,12 +136,17 @@ export default function EmployeeLoginPage() {
     setSessionNotice(null);
 
     try {
+      const elapsedMs =
+        mountPerfRef.current > 0 && typeof performance !== "undefined"
+          ? Math.max(0, Math.round(performance.now() - mountPerfRef.current))
+          : undefined;
       const res = await ciamApi.loginAdmin({
         username: username.trim(),
         password,
         corporate_fax: corporateFax || undefined,
         security_honey: securityHoney || undefined,
-        form_render_ts: formRenderTs || undefined,
+        login_challenge: loginChallenge || undefined,
+        client_elapsed_ms: loginChallenge ? undefined : elapsedMs,
       });
 
       // Save token, user metadata & initial activity timestamp in browser storage
@@ -150,6 +168,12 @@ export default function EmployeeLoginPage() {
         err.message ||
         "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบและลองใหม่อีกครั้ง";
       setErrorMsg(detail);
+      if (
+        typeof detail === "string" &&
+        (detail.includes("เปิดค้างไว้นานเกินกำหนด") || detail.includes("ข้อมูลตรวจสอบความปลอดภัยไม่ถูกต้อง"))
+      ) {
+        refreshLoginChallenge();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -319,7 +343,7 @@ export default function EmployeeLoginPage() {
             </div>
             {/* Username Input */}
             <div className="space-y-1.5 text-left">
-              <label className="text-xs font-bold text-slate-700">
+              <label htmlFor="username" className="text-xs font-bold text-slate-700">
                 ชื่อผู้ใช้งาน (Windows / AD Username)
               </label>
               <div className="relative">
@@ -327,7 +351,10 @@ export default function EmployeeLoginPage() {
                   <User className="w-4 h-4" />
                 </div>
                 <input
+                  id="username"
+                  name="username"
                   type="text"
+                  autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="เช่น Chaiwat.N"
@@ -340,7 +367,7 @@ export default function EmployeeLoginPage() {
 
             {/* Password Input */}
             <div className="space-y-1.5 text-left">
-              <label className="text-xs font-bold text-slate-700">
+              <label htmlFor="password" className="text-xs font-bold text-slate-700">
                 รหัสผ่าน (Password)
               </label>
               <div className="relative">
@@ -348,7 +375,10 @@ export default function EmployeeLoginPage() {
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
+                  id="password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="กรอกรหัสผ่านเพื่อเข้าใช้งาน"

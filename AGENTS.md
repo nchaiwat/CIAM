@@ -19,7 +19,8 @@
 - **Backend:** รัน `.venv\Scripts\pytest.exe` (ต้องผ่าน 100%)
 - **Frontend:** รัน `npx tsc --noEmit` (ต้องได้ 0 errors)
 
-### ขั้นที่ 2: บันทึกประวัติและอัปเดตเอกสารระบบ
+### ขั้นที่ 2: บันทึกประวัติและอัปเดตเอกสารระบบ (No Doc, No Done)
+- หากมีการเพิ่ม/แก้ไข API Route, Database Model, Service, Connector หรือ Business Flow หลัก **ต้องอัปเดตเอกสารพิมพ์เขียวที่เกี่ยวข้องใน `docs/blueprint/*.md` (และ mirror ไป `backend/docs/blueprint/`) ให้ตรงกับโค้ดจริง 100% โดยห้ามใส่ Secret Key, Password หรือ Token จริงลงในเอกสารเด็ดขาด**
 - อัปเดตบันทึกการเปลี่ยนแปลงใน [HANDOFF.md](file:///d:/Python/Central-IAM/HANDOFF.md) และ [MEMORY.md](file:///d:/Python/Central-IAM/MEMORY.md)
 - ทำ `git add` และ `git commit` ด้วยข้อความ Conventional Commits
 - ดำเนินการ `git push origin main` หรือเตรียมคำสั่ง push ให้ผู้ใช้

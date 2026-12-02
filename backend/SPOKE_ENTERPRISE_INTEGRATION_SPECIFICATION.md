@@ -1,7 +1,7 @@
 # ข้อกำหนดมาตรฐานกลาง: การเชื่อมต่อระบบลูกกับ Central IAM ผ่าน System Settings & Transaction Logs
 **Standard Specification:** Enterprise Central IAM Integration for Spoke Applications  
-**Current Version:** 2.15.0 (Configurable Per-App Idle Timeout & Mandatory Audit Transaction IP Logging Standard)  
-**Effective Date:** 19 พฤศจิกายน 2026 (19/11/2026)  
+**Current Version:** 2.16.0 (Clock-Skew-Proof HMAC Login Challenge & Mandatory In-App System Blueprint Standard)  
+**Effective Date:** 02 ธันวาคม 2026 (02/12/2026)  
 **Organization:** บริษัท วินโดว์ เอเชีย จำกัด (มหาชน) (Window Asia Public Company Limited)  
 **Target Systems:** IRM, QMS, QOL (QT-Online), PettyCash, APEX, SAP B1 Service, MTPulse, ระบบงาน On-Premise ในโรงงาน และระบบงานทั้งหมดที่จะพัฒนาขึ้นใหม่  
 **Compliance:** ISO 27001 (A.9.4.2) / NIST SP 800-63B / OWASP Session Management / OpenID Connect (OIDC) / OAuth 2.0 with PKCE (RFC 7636) / OAuth 2.0 Security BCP (RFC 9700) / Model Context Protocol (MCP)
@@ -14,7 +14,8 @@
 
 | เวอร์ชัน (Version) | วันที่มีผล (Date) | สถานะ (Status) | สรุปรายการปรับปรุงจากเวอร์ชันก่อนหน้า (Change Summary & Key Differences) |
 | :---: | :---: | :---: | :--- |
-| **v2.15.0** | 19/11/2026 | **Current Active** | • **Configurable Per-Application Idle Timeout (หมวด H, 14.1, 14.2):** ปรับปรุงมาตรฐานการตัดเซสชันเมื่อไม่มีการใช้งาน (Inactivity / Idle Timeout) ให้แต่ละระบบลูกสามารถกำหนดระยะเวลาได้อย่างอิสระตามความเหมาะสมของลักษณะงานและความเสี่ยง (Risk Profile) เช่น 30, 60, 120 นาที (ระบุหน่วยเป็น "นาที" เสมอ) โดยสามารถกำหนดค่าผ่านหน้า Setting ของ Spoke App (ตาราง `system_settings` คีย์ `ciam_idle_timeout_minutes`) หรือกำหนดจากศูนย์กลางผ่านหน้า Application Management บน Central IAM (ฟิลด์ `idle_timeout_minutes`) พร้อมระบบแจ้งเตือน Warning Countdown Modal ล่วงหน้า 60 วินาทีก่อนตัดเซสชัน<br/>• **Mandatory Audit Trail Transaction IP Logging (Section 2.2, Section 4):** บังคับให้ตาราง `transaction_logs` ของระบบลูกทุกระบบต้องมีคอลัมน์ `ip_address VARCHAR(50) NOT NULL` พร้อม Index `idx_trans_logs_ip` และใน Log Matrix ทุก Event ต้องบันทึก IP Address จริงของ Client (สกัดจาก Header `X-Forwarded-For` ตัวแรกสุด หรือ `X-Real-IP`) เสมอ สำหรับการทำงานอัตโนมัติของระบบ (System Background Job) ให้บันทึกเป็น `127.0.0.1 (SYSTEM)` ห้ามปล่อยเป็น NULL หรือเว้นว่าง เพื่อให้สอดคล้องตามข้อกำหนด ISO 27001 และ พ.ร.บ. คอมพิวเตอร์ฯ |
+| **v2.16.0** | 02/12/2026 | **Current Active** | • **Clock-Skew-Proof Bot Timing Guard & Password Manager Compatibility (หมวด F.4, F.5):** อัปเกรด Layer 3 Submission Velocity Guard จากการนำเวลา `Date.now()` ฝั่ง Client มาลบเวลากับ Server โดยตรง มาใช้ **Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`)** ที่เปรียบเทียบเฉพาะเวลาฝั่ง Server (`server_now - signed_server_ts >= 350ms`) ตัดปัญหา Clock Skew และเปิดแท็บค้างเกิน 24 ชม. พร้อมกำหนด `autoComplete="username"` / `autoComplete="current-password"` ให้รองรับ Google Password Manager สมบูรณ์<br/>• **Mandatory In-App System Blueprint & AI Docs-as-Code Standard (หมวด I ข้อ 15):** กำหนดให้ทุกระบบงานมีชุดเอกสาร `docs/blueprint/*.md` (5 หมวด + Mermaid Diagrams + Zero Secrets) พร้อม Admin-Only API `GET /api/v1/system/blueprint`, หน้า **System Blueprint** ในหน้า System Settings และไฟล์กฎ `AGENTS.md` บังคับให้ AI ของทีม Dev สร้าง/อัปเดตเอกสารอัตโนมัติทุกครั้งที่แก้โค้ด |
+| **v2.15.0** | 19/11/2026 | Superseded | • **Configurable Per-Application Idle Timeout (หมวด H, 14.1, 14.2):** ปรับปรุงมาตรฐานการตัดเซสชันเมื่อไม่มีการใช้งาน (Inactivity / Idle Timeout) ให้แต่ละระบบลูกสามารถกำหนดระยะเวลาได้อย่างอิสระตามความเหมาะสมของลักษณะงานและความเสี่ยง (Risk Profile) เช่น 30, 60, 120 นาที (ระบุหน่วยเป็น "นาที" เสมอ) โดยสามารถกำหนดค่าผ่านหน้า Setting ของ Spoke App (ตาราง `system_settings` คีย์ `ciam_idle_timeout_minutes`) หรือกำหนดจากศูนย์กลางผ่านหน้า Application Management บน Central IAM (ฟิลด์ `idle_timeout_minutes`) พร้อมระบบแจ้งเตือน Warning Countdown Modal ล่วงหน้า 60 วินาทีก่อนตัดเซสชัน<br/>• **Mandatory Audit Trail Transaction IP Logging (Section 2.2, Section 4):** บังคับให้ตาราง `transaction_logs` ของระบบลูกทุกระบบต้องมีคอลัมน์ `ip_address VARCHAR(50) NOT NULL` พร้อม Index `idx_trans_logs_ip` และใน Log Matrix ทุก Event ต้องบันทึก IP Address จริงของ Client (สกัดจาก Header `X-Forwarded-For` ตัวแรกสุด หรือ `X-Real-IP`) เสมอ สำหรับการทำงานอัตโนมัติของระบบ (System Background Job) ให้บันทึกเป็น `127.0.0.1 (SYSTEM)` ห้ามปล่อยเป็น NULL หรือเว้นว่าง เพื่อให้สอดคล้องตามข้อกำหนด ISO 27001 และ พ.ร.บ. คอมพิวเตอร์ฯ |
 | **v2.14.0** | 19/11/2026 | Superseded | • **หมวด H (ข้อกำหนดที่ 14): Enterprise 30-Minute Idle Session Timeout & Invalidation Framework Standard (มาตรฐานความปลอดภัยการจัดการเซสชันและการตัดเซสชันเมื่อไม่มีการใช้งาน 30 นาที สำหรับระบบลูก):**<br/>1) **Mandatory 30-Minute Inactivity Limit:** ตามมาตรฐาน ISO 27001 Control A.9.4.2 และ NIST SP 800-63B กำหนดให้ทุกระบบลูกต้องมีกลไกตรวจจับการไม่มีการใช้งาน (Idle / Inactivity Timeout) ไม่เกิน 30 นาที (1,800 วินาที) หากผู้ใช้งานเปิดหน้าจอทิ้งไว้เกิน 30 นาที ระบบต้องตัดเซสชัน (Invalidate Session / Clear Token & Cookie) และบังคับออกจากระบบไปยังหน้า Login ทันที<br/>2) **Dual-Timer Session Architecture:** แยกการจัดการเวลาเซสชันเป็น 2 รูปแบบควบคู่กัน: Hard Limit สูงสุด 8 ชั่วโมง (`ciam_session_ttl_minutes = 480`) และ Sliding Inactivity Limit 30 นาที (`ciam_idle_timeout_minutes = 30`)<br/>3) **Dynamic Settings Configuration:** บันทึกค่า `ciam_idle_timeout_minutes: 30` และ `ciam_idle_warning_seconds: 60` ลงตาราง `system_settings` (Zero `.env` Dependency)<br/>4) **Full-Stack Execution & Warning Modal:** ฝั่ง Frontend มี Event Listener ดักจับ User Activity พร้อมแสดง Warning Modal นับถอยหลัง 60 วินาทีที่นาทีที่ 29 และฝั่ง Backend มี Session Middleware ตรวจสอบ `last_activity_at` ทุกคำขอ ป้องกันการปิดฝาเครื่องหรือทิ้งแท็บเบราว์เซอร์ไว้<br/>5) **Ready-to-Use Framework Implementation:** โค้ดตัวอย่างสำเร็จรูป React Hook (`useIdleTimeout`), Python FastAPI Middleware (`IdleTimeoutMiddleware`), Node.js Express Guard (`idleTimeoutGuard`) และการบันทึก `transaction_logs` หมวด `session_idle_timeout` |
 | **v2.13.0** | 18/11/2026 | Superseded | • **One-Way Active Directory, Local Account Initial Password, Real DB Persistence & Framework Version Handshake (หมวด B.1, C.1, C.2, C.4, D.2, D.5, 10.1, 10.2):**<br/>1) **One-Way AD Enforcement:** Central IAM ไม่สร้างบัญชีขึ้นบน Active Directory (AD เป็นแหล่งข้อมูลหลักแบบทางเดียว) พนักงาน AD ต้องสร้างบน AD ก่อน แล้ว CIAM จึงนำบัญชีมาจ่ายสิทธิ์เข้า Spoke App หรือหากสร้างที่หน้า Spoke App และติ๊ก `use_ad_auth: true` ระบบจะจับคู่เข้ากับตัวตน AD ให้อัตโนมัติตอน Sync<br/>2) **Local Account Password Provisioning (`password`, `must_change_password`):** เมื่อ CIAM สร้างบัญชี Local Account (`use_ad_auth: false`) พร้อมมอบสิทธิ์ให้ Spoke App CIAM จะแนบฟิลด์ `password` และ `must_change_password` ไปใน Payload `POST /api/v1/directory/accounts` เพื่อให้ Spoke App นำไป Hash ด้วย `bcrypt` ลงฐานข้อมูล (รองรับการ Login ตรงที่ Spoke App คู่กับ SSO)<br/>3) **Strict Real DB Persistence (ห้ามใช้ Mock/Stub Response):** ระบบลูก Mode A ต้องทำการ `INSERT`/`UPSERT` ลงตาราง `users` และ `COMMIT` จริงก่อนตอบ `201 Created` (รองรับ Endpoint `/api/v1/directory/accounts` และ Fallback `/api/directory/accounts`) รวมถึงปรับ `ciam_agent.py` (Mode C) ให้ประมวลผล `PROVISION_USER` และ `assigned_accounts` (พร้อม `use_ad_auth`) สำหรับทั้งบัญชี AD และ Local Account ครบถ้วน<br/>4) **Framework Version Compliance Handshake (`framework_version`):** ทุกระบบลูกต้องส่งฟิลด์ `"framework_version": "2.13.0"` กลับมายัง CIAM ใน `GET /api/v1/directory/accounts` (หรือ Header `X-CIAM-Framework-Version`), `GET /api/auth/sso/config`, และ `POST /api/v1/agent/heartbeat` เพื่อให้ CIAM ตรวจสอบและแสดงเวอร์ชันปัจจุบันของแต่ละแอปบนหน้า `/applications` ได้แบบเรียลไทม์<br/>5) **Complete 4-Case Login Matrix (หมวด C.4):** ระบุแนวทาง Login ผ่าน SSO และ Login ตรงบน Spoke App สำหรับทั้งบัญชีที่สร้างจาก CIAM และบัญชีที่สร้างจาก Spoke App โดยตรง |
 | **v2.12.0** | 12/11/2026 | Superseded | • **หมวด G (ข้อกำหนดที่ 13): Enterprise Local Password Policy & 90-Day Rotation Framework Standard (มาตรฐานความปลอดภัยรหัสผ่านบัญชีท้องถิ่น และการบังคับเปลี่ยนรหัสผ่านทุก 90 วัน สำหรับระบบลูก):**<br/>1) **90-Day Forced Password Rotation:** บัญชีท้องถิ่น (Local Accounts), บัญชีฉุกเฉิน (Break-Glass Local Admin), และบัญชีเฉพาะระบบที่ไม่ได้ยืนยันตัวตนผ่าน Active Directory ในระบบลูกทุกระบบ ต้องมีคอลัมน์ `password_changed_at` และมีกลไกบังคับเปลี่ยนรหัสผ่านทุกๆ 90 วันโดยเด็ดขาด<br/>2) **Strict Password Complexity Requirements:** ความยาว 8 - 16 ตัวอักษร, มีตัวพิมพ์ใหญ่ (A-Z) &ge; 1, ตัวพิมพ์เล็ก (a-z) &ge; 1, ตัวเลข (0-9) &ge; 1, อักขระพิเศษ (!@#$%^&*...) &ge; 1 และห้ามมี Username ปะปนอยู่ในรหัสผ่าน<br/>3) **Forced Password Change Interception:** เมื่อรหัสผ่านครบ 90 วัน หรือ `must_change_password = true` ระบบลูกต้องบล็อกการเข้าสู่หน้าระบบงาน และบังคับเปิด Modal เปลี่ยนรหัสผ่านทันที (ห้ามข้าม)<br/>4) **Ready-to-Use Framework Implementation:** โค้ดตัวอย่างสำเร็จรูปสำหรับ Python (FastAPI/SQLAlchemy), Node.js (Express/TypeScript), PHP (PDO/Native) และ React Form |
@@ -2397,18 +2398,22 @@ export default function SpokeCopilotWidget() {
 
 ---
 
-### F.4 ข้อกำหนดมาตรฐาน Layer 3: Submission Velocity & Timing Guard
+### F.4 ข้อกำหนดมาตรฐาน Layer 3: Submission Velocity & Timing Guard (Server-Signed HMAC Challenge — v2.16.0)
 
-1. **หลักการตรวจจับความเร็ว (Velocity Verification):**
-   - มนุษย์ทั่วไปต้องใช้เวลาอ่านหน้าจอ กรอกข้อมูล และกดปุ่มส่ง อย่างน้อย **0.8 - 2.0 วินาที** (หรือ 0.4 วินาทีในกรณีเบราว์เซอร์ช่วยกรอก)
-   - สคริปต์บอทและโปรแกรมโจมตี (cURL, Python Requests, Puppeteer) มักยิงข้อมูลทันทีภายใน **0 - 200 มิลลิวินาที**
-2. **การทำงาน:**
-   - เมื่อหน้าจอ Login Render สำเร็จบนเบราว์เซอร์ ให้เก็บค่าเวลา `form_render_ts = Date.now()` (Epoch Milliseconds)
-   - เมื่อผู้ใช้กด Submit ให้ส่งค่า `form_render_ts` แนบไปกับ Payload
-   - Backend ทำการคำนวณ: `delta_ms = now_ms - form_render_ts`
-   - หาก `delta_ms < 400` (น้อยกว่า 400 มิลลิวินาที) หรือ `delta_ms < -10000` (ค่ามาจากอนาคตเกิดจากการแฮ็ก):
-     - ปฏิเสธด้วย `HTTP 400 Bad Request`
-     - บันทึก Action Type `BOT_TIMING_VIOLATION` ลงใน Audit Log
+> [!IMPORTANT]
+> **ห้ามนำ `Date.now()` จากเครื่อง Client มาลบกับเวลาบน Server โดยตรง:** หากนาฬิกาเครื่องผู้ใช้เดินเร็วกว่า Server เพียงไม่กี่วินาที จะทำให้ `server_now - client_ts < 400ms` และเกิด False Positive บล็อกผู้ใช้จริงแม้พิมพ์มือหรือใช้ Google Password Manager ทุกระบบต้องเปลี่ยนมาใช้ **Server-Signed HMAC Challenge**
+
+1. **หลักการตรวจจับความเร็วแบบ Clock-Skew-Proof (Server-Clock Delta):**
+   - เมื่อหน้า Login โหลดสำเร็จ ให้เรียก `GET /api/v1/auth/login-challenge` (หรือ Endpoint ประจำระบบลูก) เพื่อรับ `challenge_token = "{server_ts_ms}.{nonce}.{hmac_sha256}"` (ตั้ง `Cache-Control: no-store`)
+   - เมื่อผู้ใช้กด Submit (ไม่ว่าจะพิมพ์มือหรือใช้ Password Manager Autofill) ให้ส่ง `login_challenge` กลับมาพร้อม Payload
+   - Backend ตรวจสอบลายเซ็น HMAC-SHA256 ด้วย Secret Key ของ Server แล้วคำนวณเฉพาะส่วนต่างของนาฬิกาฝั่ง Server: `delta_ms = server_now_ms - signed_server_ts_ms`
+   - หาก `delta_ms < 350` (น้อยกว่า 350 มิลลิวินาที): ปฏิเสธด้วย `HTTP 400` และบันทึก Audit Log `BOT_TIMING_VIOLATION`
+   - หาก `delta_ms > 24 ชั่วโมง`: ตอบ `HTTP 400` พร้อม Header `X-Challenge-Expired: 1` และให้ Frontend รีเฟรช Challenge ใหม่อัตโนมัติ
+   - กรณี Fallback (เมื่อเรียก Challenge ไม่ได้): ให้ Frontend วัดด้วย Monotonic Timer (`performance.now() - mountPerf`) ส่งเป็น `client_elapsed_ms` แทน Epoch Timestamp
+2. **ความเข้ากันได้กับ Google / Browser Password Manager:**
+   - ช่องกรอก Username จริงต้องระบุ `id="username"`, `name="username"`, `autoComplete="username"`
+   - ช่องกรอก Password จริงต้องระบุ `id="password"`, `name="password"`, `autoComplete="current-password"`
+   - เพื่อป้องกันไม่ให้ Password Manager ไปกรอกลงในฟิลด์หลอก Honeypot
 
 ---
 
@@ -2416,10 +2421,13 @@ export default function SpokeCopilotWidget() {
 
 #### 1. ตัวอย่างโค้ดสำหรับ Python / FastAPI (เช่น IRM, QMS Backend):
 ```python
+import hashlib
+import hmac
+import secrets
 import time
 import threading
 from typing import Dict, List, Tuple, Optional
-from fastapi import Request, HTTPException, status
+from fastapi import Request, Response, HTTPException, status
 
 class SpokeRateLimiter:
     def __init__(self, limit: int = 10, window: int = 60):
@@ -2445,11 +2453,37 @@ class SpokeRateLimiter:
 
 spoke_rate_limiter = SpokeRateLimiter(limit=10, window=60)
 
+def create_login_challenge(secret_key: str) -> dict:
+    ts_ms = int(time.time() * 1000)
+    nonce = secrets.token_hex(8)
+    sig = hmac.new(secret_key.encode("utf-8"), f"{ts_ms}.{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return {"challenge_token": f"{ts_ms}.{nonce}.{sig}", "server_ts_ms": ts_ms, "min_elapsed_ms": 350}
+
+def verify_login_challenge(token: str, secret_key: str, min_elapsed_ms: int = 350) -> Tuple[bool, Optional[int], str]:
+    parts = (token or "").split(".")
+    if len(parts) != 3:
+        return False, None, "INVALID_SIGNATURE"
+    ts_str, nonce, sig = parts
+    expected = hmac.new(secret_key.encode("utf-8"), f"{ts_str}.{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return False, None, "INVALID_SIGNATURE"
+    delta_ms = int(time.time() * 1000) - int(ts_str)
+    if delta_ms < min_elapsed_ms:
+        return False, delta_ms, "TOO_FAST"
+    if delta_ms > 24 * 3600 * 1000:
+        return False, delta_ms, "EXPIRED_CHALLENGE"
+    return True, delta_ms, "OK"
+
 def extract_ip(request: Request) -> str:
     xff = request.headers.get("x-forwarded-for")
     if xff:
         return xff.split(",")[0].strip()
     return request.client.host if request.client else "127.0.0.1"
+
+@app.get("/api/v1/auth/login-challenge")
+def get_login_challenge(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return create_login_challenge(SECRET_KEY)
 
 # การใช้งานใน Login Route
 @app.post("/auth/login")
@@ -2470,23 +2504,34 @@ def login(req: LoginRequest, request: Request):
         # บันทึก Audit Log: BOT_HONEYPOT_DETECTED
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
 
-    # 3. Timing Velocity Guard
-    if getattr(req, "form_render_ts", None):
-        delta_ms = int(time.time() * 1000) - req.form_render_ts
-        if delta_ms < 400:
+    # 3. Timing Velocity Guard (Server-Signed Challenge -> Monotonic Fallback)
+    if getattr(req, "login_challenge", None):
+        ok, delta_ms, reason = verify_login_challenge(req.login_challenge, SECRET_KEY)
+        if not ok:
             # บันทึก Audit Log: BOT_TIMING_VIOLATION
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ตรวจพบความเร็วการส่งข้อมูลผิดปกติ")
+            headers = {"X-Challenge-Expired": "1"} if reason in ("EXPIRED_CHALLENGE", "INVALID_SIGNATURE") else None
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ตรวจพบความผิดปกติของการส่งฟอร์ม กรุณาลองใหม่", headers=headers)
+    elif getattr(req, "client_elapsed_ms", None) is not None and req.client_elapsed_ms < 350:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ตรวจพบความเร็วการส่งข้อมูลผิดปกติ")
 
     # ดำเนินการตรวจสอบรหัสผ่าน...
 ```
 
 #### 2. ตัวอย่างโค้ดสำหรับ Node.js / Express / Next.js API Routes:
 ```javascript
-// rateLimiter.js
+import crypto from "crypto";
+
 const records = new Map();
 const WHITELIST = new Set(["127.0.0.1", "localhost", "172.18.0.1", "157.173.219.153", "49.231.185.245"]);
 
-export function checkBotDefense(req) {
+export function issueLoginChallenge(secretKey) {
+  const ts = Date.now();
+  const nonce = crypto.randomBytes(8).toString("hex");
+  const sig = crypto.createHmac("sha256", secretKey).update(`${ts}.${nonce}`).digest("hex");
+  return { challenge_token: `${ts}.${nonce}.${sig}`, server_ts_ms: ts, min_elapsed_ms: 350 };
+}
+
+export function checkBotDefense(req, secretKey) {
   const ip = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
   const now = Date.now();
 
@@ -2508,12 +2553,18 @@ export function checkBotDefense(req) {
     return { status: 401, error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" };
   }
 
-  // 3. Timing Guard
-  if (body.form_render_ts) {
-    const elapsed = now - Number(body.form_render_ts);
-    if (elapsed < 400) {
-      return { status: 400, error: "ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์" };
-    }
+  // 3. Server-Signed Timing Challenge Guard (Clock-Skew-Proof)
+  if (body.login_challenge) {
+    const parts = String(body.login_challenge).split(".");
+    if (parts.length !== 3) return { status: 400, error: "Challenge ไม่ถูกต้อง", expired: true };
+    const [tsStr, nonce, sig] = parts;
+    const expected = crypto.createHmac("sha256", secretKey).update(`${tsStr}.${nonce}`).digest("hex");
+    if (sig !== expected) return { status: 400, error: "Challenge ไม่ถูกต้อง", expired: true };
+    const elapsed = now - Number(tsStr);
+    if (elapsed < 350) return { status: 400, error: "ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์" };
+    if (elapsed > 24 * 3600 * 1000) return { status: 400, error: "หน้าเข้าสู่ระบบหมดอายุ กรุณาลองใหม่", expired: true };
+  } else if (body.client_elapsed_ms !== undefined && Number(body.client_elapsed_ms) < 350) {
+    return { status: 400, error: "ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์" };
   }
 
   return { status: 200 };
@@ -2522,22 +2573,35 @@ export function checkBotDefense(req) {
 
 #### 3. ตัวอย่างโค้ดฝั่ง Frontend Form (React / Next.js / HTML):
 ```tsx
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 
 export function LoginForm() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [corporateFax, setCorporateFax] = useState("");
   const [securityHoney, setSecurityHoney] = useState("");
-  const [renderTs, setRenderTs] = useState(0);
+  const [loginChallenge, setLoginChallenge] = useState<string | null>(null);
+  const mountPerfRef = useRef<number>(0);
+
+  const loadChallenge = async () => {
+    try {
+      const res = await fetch("/api/v1/auth/login-challenge", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setLoginChallenge(data.challenge_token || null);
+      }
+    } catch {}
+  };
 
   useEffect(() => {
-    setRenderTs(Date.now());
+    mountPerfRef.current = typeof performance !== "undefined" ? performance.now() : 0;
+    loadChallenge();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/auth/login", {
+    const elapsedMs = mountPerfRef.current ? Math.max(0, Math.round(performance.now() - mountPerfRef.current)) : undefined;
+    const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2545,9 +2609,13 @@ export function LoginForm() {
         password,
         corporate_fax: corporateFax || undefined,
         security_honey: securityHoney || undefined,
-        form_render_ts: renderTs || undefined,
+        login_challenge: loginChallenge || undefined,
+        client_elapsed_ms: loginChallenge ? undefined : elapsedMs,
       }),
     });
+    if (!res.ok && res.headers.get("X-Challenge-Expired") === "1") {
+      await loadChallenge();
+    }
   };
 
   return (
@@ -2581,13 +2649,29 @@ export function LoginForm() {
       </div>
 
       <div>
-        <label>ชื่อผู้ใช้งาน</label>
-        <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} required />
+        <label htmlFor="username">ชื่อผู้ใช้งาน</label>
+        <input
+          id="username"
+          name="username"
+          type="text"
+          autoComplete="username"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          required
+        />
       </div>
 
       <div>
-        <label>รหัสผ่าน</label>
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <label htmlFor="password">รหัสผ่าน</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
       </div>
 
       <button type="submit">เข้าสู่ระบบ</button>
@@ -3229,4 +3313,55 @@ function idleTimeoutGuard(req, res, next) {
   next();
 }
 ```
+
+---
+
+## 15. หมวด I: ข้อกำหนดมาตรฐานเอกสารพิมพ์เขียวระบบภายในหน้าตั้งค่า (Mandatory In-App System Blueprint & AI Docs-as-Code Standard)
+
+> [!IMPORTANT]
+> **วัตถุประสงค์และขอบเขตการบังคับใช้ (Multi-Team & AI-Assisted Governance):**
+> เพื่อป้องกันปัญหาโค้ดกลายเป็น Black Box เมื่อพัฒนาร่วมกันหลายทีมและใช้ AI Coding Assistant ทุกระบบในเครือ บริษัท วินโดว์ เอเชีย จำกัด (มหาชน) ต้องจัดทำเอกสารพิมพ์เขียวระบบแบบ **Docs-as-Code (`docs/blueprint/*.md`)** และเปิดหน้า **System Blueprint** ให้ **ผู้ดูแลระบบ (Admin / Auditor)** ตรวจสอบได้โดยตรงจากหน้า **System Settings** ของแต่ละแอปพลิเคชัน
+
+### 15.1 โครงสร้างมาตรฐาน `docs/blueprint/` (5 ไฟล์หลัก)
+
+ทุก Repository ต้องมีโฟลเดอร์ `docs/blueprint/` (และ Mount เข้า Container/Production Build) ประกอบด้วย 5 ไฟล์มาตรฐาน:
+
+| ไฟล์ | เนื้อหาบังคับ | รูปแบบแนะนำ |
+| :--- | :--- | :--- |
+| `01-architecture.md` | Tech Stack, Ports, Network Topology, External Dependencies (CIAM, AD, ERP, DB) | Mermaid `flowchart TD` + ตาราง |
+| `02-business-flows.md` | Sequence / Flowchart ของ Flow หลักทั้งหมด (Login/SSO, Approval, Sync, Webhook, Error Handling) | Mermaid `sequenceDiagram` |
+| `03-functions-catalog.md` | สารบัญ API Routers, Controllers, Services, Functions (หน้าที่, Input/Output, Business Rule, ไฟล์อ้างอิง) | ตาราง Markdown |
+| `04-data-and-api.md` | โครงสร้างฐานข้อมูลหลัก (ER Diagram), ตารางสำคัญ, API Matrix และ RBAC Permission Matrix | Mermaid `erDiagram` + ตาราง |
+| `05-decisions-and-gotchas.md` | Architecture Decision Records (ADRs), ข้อควรระวัง/ข้อจำกัดระบบ และ Pre-Commit Checklist | Markdown |
+
+> **ข้อห้ามเด็ดขาด (ISO 27001 Zero-Secrets Rule):** ห้ามใส่รหัสผ่าน, Secret Key, API Key, Token หรือ Connection String จริงลงในไฟล์ `docs/blueprint/*.md` โดยเด็ดขาด ให้ระบุเฉพาะชื่อตัวแปร Environment หรือชื่อคีย์ใน `system_settings`
+
+### 15.2 API มาตรฐานสำหรับ System Blueprint (Admin-Only RBAC)
+
+1. **`GET /api/v1/system/blueprint` (หรือ `/api/system/blueprint`):**
+   - **RBAC Guard:** อนุญาตเฉพาะผู้ดูแลระบบ/ผู้ตรวจสอบ (`SUPER_ADMIN`, `ADMIN`, `AUDITOR`) เท่านั้น ผู้ใช้ทั่วไปต้องถูกปฏิเสธด้วย `HTTP 403 Forbidden`
+   - **Response:** คืนรายการหมวดเอกสาร (`sections`) ที่อ่านตรงจาก `docs/blueprint/*.md` พร้อม `updated_at`, `has_mermaid`, `line_count` และ `last_updated_at` รวม
+   - **Audit Log:** บันทึก `VIEW_SYSTEM_BLUEPRINT` พร้อม Client IP จริงลง `transaction_logs` / Audit Trail
+2. **`GET /api/v1/system/blueprint/export`:**
+   - รวมทุกหมวดเป็นไฟล์ Markdown เดียว (`{APP_CODE}_SYSTEM_BLUEPRINT_YYYYMMDD.md`) พร้อมบันทึก `EXPORT_SYSTEM_BLUEPRINT` และ Client IP
+
+### 15.3 หน้าจอ System Blueprint ใน System Settings
+
+- ในหน้า **System Settings** ของระบบลูก ต้องมีปุ่มหรือแท็บ **`System Blueprint (Admin)`** (ซ่อนจาก User ทั่วไป และเช็ก Role ทั้งฝั่ง UI และ API)
+- หน้าแสดงผลต้องรองรับ: สารบัญหมวดเอกสาร, ช่องค้นหาข้อความ, การแสดงผล Markdown + **Mermaid Diagram**, ปุ่ม **Export `.md`** และ **พิมพ์ / Save PDF** เพื่อใช้ส่งตรวจ ISO 27001
+
+### 15.4 กฎบังคับ AI ของทีม Dev ทุกระบบ (`AGENTS.md` / `.cursorrules` + Generator Prompt)
+
+ทุกทีมต้องวางไฟล์ `AGENTS.md` (หรือ `.cursorrules` / `CLAUDE.md`) ไว้ที่ Root ของ Repo โดยระบุกฎ **"No Doc, No Done"**:
+
+```markdown
+## 1. Session Startup Protocol (บังคับทุกครั้ง)
+ก่อนตอบคำถามหรือแก้ไขโค้ด AI Agent ต้องอ่านไฟล์ใน `docs/blueprint/*.md` ก่อนเสมอ
+
+## 2. Post-Modification Rule (No Doc, No Done)
+ทุกครั้งที่มีการเพิ่ม/แก้ไข API Route, Database Model, Service, Function หรือ Business Flow:
+- ต้องอัปเดตไฟล์ที่เกี่ยวข้องใน `docs/blueprint/*.md` ให้ตรงกับโค้ดจริง 100% ก่อน `git commit`
+- ห้ามใส่ Secret Key, Password หรือ Token จริงลงใน `docs/blueprint/` เด็ดขาด
+```
+
 

@@ -2,7 +2,14 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
-from app.core.bot_defense import SlidingWindowRateLimiter, auth_rate_limiter, verify_submission_timing
+from app.core.bot_defense import (
+    SlidingWindowRateLimiter,
+    auth_rate_limiter,
+    create_login_challenge,
+    verify_login_challenge,
+    verify_submission_timing,
+)
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.audit import IamAuditLog
 
@@ -180,3 +187,109 @@ def test_api_login_timing_velocity_guard():
     assert timing_log is not None
     assert timing_log.execution_mode == "BOT_DEFENSE"
     db.close()
+
+
+def test_server_signed_login_challenge_unit():
+    """Verify HMAC challenge issuance, clock-skew immunity, too-fast rejection, expiration, and tamper detection."""
+    secret = "unit_test_hmac_secret_2026"
+    issued_at = 1_700_000_000_000
+    chal = create_login_challenge(secret, now_ms=issued_at)
+    token = chal["challenge_token"]
+    assert chal["server_ts_ms"] == issued_at
+    assert chal["min_elapsed_ms"] == 350
+
+    # Valid submission 1,200ms after challenge issued (pure server delta, immune to client clock skew)
+    ok, delta, code = verify_login_challenge(token, secret, now_ms=issued_at + 1200)
+    assert ok is True
+    assert delta == 1200
+    assert code == "OK"
+
+    # Too fast (< 350ms)
+    ok_fast, delta_fast, code_fast = verify_login_challenge(token, secret, now_ms=issued_at + 100)
+    assert ok_fast is False
+    assert delta_fast == 100
+    assert code_fast == "TOO_FAST"
+
+    # Expired (> 24 hours)
+    ok_exp, _, code_exp = verify_login_challenge(token, secret, now_ms=issued_at + (25 * 3600 * 1000))
+    assert ok_exp is False
+    assert code_exp == "EXPIRED_CHALLENGE"
+
+    # Tampered signature
+    ok_tamper, _, code_tamper = verify_login_challenge(token + "x", secret, now_ms=issued_at + 2000)
+    assert ok_tamper is False
+    assert code_tamper == "INVALID_SIGNATURE"
+
+
+def test_api_login_challenge_endpoint_and_enforcement():
+    """Integration test: GET /login-challenge + POST /login challenge & client_elapsed_ms enforcement."""
+    # 1. Challenge endpoint returns signed token with no-store Cache-Control
+    ch_res = client.get("/api/v1/auth/login-challenge")
+    assert ch_res.status_code == 200
+    assert ch_res.headers.get("Cache-Control") == "no-store"
+    ch_data = ch_res.json()
+    assert "challenge_token" in ch_data
+    assert ch_data["min_elapsed_ms"] == 350
+
+    test_ip = "198.51.100.66"
+    headers = {"X-Forwarded-For": test_ip}
+    auth_rate_limiter.reset(test_ip)
+
+    try:
+        # 2. Fresh challenge (< 350ms) is rejected with BOT_TIMING_VIOLATION
+        fast_res = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "admin",
+                "password": "wrong_password",
+                "login_challenge": ch_data["challenge_token"],
+            },
+            headers=headers,
+        )
+        assert fast_res.status_code == 400
+        assert "ตรวจพบความเร็วการส่งข้อมูลผิดปกติ" in fast_res.json()["detail"]
+
+        # 3. Aged valid challenge passes Timing Guard (and proceeds to password auth -> 200 for valid admin)
+        aged_chal = create_login_challenge(settings.SECRET_KEY, now_ms=int(time.time() * 1000) - 2000)
+        ok_res = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "admin",
+                "password": "admin123",
+                "login_challenge": aged_chal["challenge_token"],
+            },
+            headers=headers,
+        )
+        assert ok_res.status_code == 200
+        assert "access_token" in ok_res.json()
+
+        # 4. Expired challenge (> 24h) returns X-Challenge-Expired: 1
+        old_chal = create_login_challenge(settings.SECRET_KEY, now_ms=int(time.time() * 1000) - (25 * 3600 * 1000))
+        exp_res = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "admin",
+                "password": "admin123",
+                "login_challenge": old_chal["challenge_token"],
+            },
+            headers=headers,
+        )
+        assert exp_res.status_code == 400
+        assert exp_res.headers.get("X-Challenge-Expired") == "1"
+
+        # 5. Monotonic client_elapsed_ms fallback works when >= 350ms and blocks < 350ms
+        fallback_fast = client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "admin123", "client_elapsed_ms": 120},
+            headers=headers,
+        )
+        assert fallback_fast.status_code == 400
+
+        fallback_ok = client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "admin123", "client_elapsed_ms": 950},
+            headers=headers,
+        )
+        assert fallback_ok.status_code == 200
+    finally:
+        auth_rate_limiter.reset(test_ip)

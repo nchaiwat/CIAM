@@ -1,0 +1,39 @@
+# 05. การตัดสินใจทางสถาปัตยกรรมและข้อควรระวัง (ADRs & Gotchas)
+
+---
+
+## 1. Architecture Decision Records (ADRs)
+
+| ADR | หัวข้อการตัดสินใจ | เหตุผลและผลลัพธ์ |
+| :--- | :--- | :--- |
+| **ADR-01** | **One-Way Active Directory Authority** | CIAM ไม่สร้างบัญชีขึ้น AD โดยตรง (AD เป็นต้นทางแบบทางเดียว) ป้องกัน Schema/Policy ชนกับ Domain Controller และแยก Local Account ออกชัดเจนด้วย `exception_type = "LOCAL_ACCOUNT"` |
+| **ADR-02** | **Single Source of Truth บน UI ระบบลูก** | ค่าสถานะ เวอร์ชัน Framework และ Config ของ Spoke บน `/applications` ต้องมาจากค่าจริงที่ Spoke รายงานผ่าน Ping/Sync/Heartbeat เท่านั้น ห้ามแสดงค่า Default หลอก |
+| **ADR-03** | **Zero `.env` Dependency สำหรับ Spoke** | ระบบลูกต้องเก็บคอนฟิกในตาราง `system_settings` เพื่อสลับ Break-Glass, หมุนเวียน Secret หรือปรับ Timeout ได้ทันทีโดยไม่ต้อง Rebuild Container |
+| **ADR-04** | **Server-Signed HMAC Login Challenge (v2.16.0)** | ย้ายการคำนวณระยะเวลากรอกฟอร์มจาก `now - client_Date.now()` มาใช้ `server_now - signed_server_ts` เพื่อตัดปัญหา Clock Skew ระหว่างเครื่องผู้ใช้กับ VPS และรองรับ Password Manager Autofill |
+| **ADR-05** | **Push-Only Service Worker (`sw.js`)** | ใช้ Service Worker เฉพาะ Web Push เท่านั้น ห้ามแคช `/api/*`, `/oauth/*`, `/login` เพื่อไม่ให้ OIDC Authorization Code หรือ Session Cookie ค้างใน Cache |
+| **ADR-06** | **Direct Infrastructure Isolation** | แยก Connector กลุ่มโครงสร้างพื้นฐาน (`ad`, `sap_b1`, `m365`, `pfsense_*`, `wa_rdt2`) ออกจาก Provisionable SSO Apps และห้ามค้างสถานะ `PENDING_PROVISION` (`WAIT`) |
+| **ADR-07** | **Docs-as-Code + Admin-Only Blueprint Viewer** | เก็บพิมพ์เขียวระบบเป็น Markdown + Mermaid ใน `docs/blueprint/` ภายใต้ Git แล้วเสิร์ฟตรงใน `/settings/blueprint` (Admin/Auditor Only) เพื่อให้เอกสารตรงกับโค้ดจริงเสมอ |
+
+---
+
+## 2. ข้อควรระวังสำคัญสำหรับนักพัฒนา (Developer Gotchas)
+
+1. **Port Conflicts บนเครื่อง Dev:**
+   - Port `8000` และ `5432` อาจถูกใช้งานโดยโปรเจกต์อื่น (`mtpulse-api-1` / `mtpulse-db-1`) — Backend CIAM ใช้ **Port `8001`** และ PostgreSQL Host ใช้ **Port `5435`** (หรือตาม `.env`)
+2. **Pytest CWD & Network Isolation:**
+   - ต้องรัน `pytest` จากโฟลเดอร์ `backend/` เพื่อให้ `pyproject.toml` (`pythonpath = ["."]`) ทำงาน และ `tests/conftest.py` มี `autouse` fixture บล็อกการยิง HTTP ออกไปยัง Production Spokes อัตโนมัติ
+3. **Next.js Build Lock:**
+   - หลีกเลี่ยงการรัน `npm run build` ซ้อนกับ `npm run dev` บนเครื่องเดียวกัน ให้ใช้ `npx tsc --noEmit` ตรวจ TypeScript ระหว่างพัฒนา
+4. **Docker Compose Service Names (Production VPS):**
+   - Frontend Service ใน `docker-compose.yml` ชื่อ **`web`** (ไม่ใช่ `frontend`) และ Backend ชื่อ **`api`**
+   - ต้องอัปเดตและ Mount ทั้ง `docs/` และสำเนา `backend/docs/blueprint/` ให้ตรงกันเสมอ
+
+---
+
+## 3. เช็กลิสต์ก่อนปิดงานทุก Sprint (Pre-Commit Verification)
+
+- [ ] Backend Tests: รัน `.venv\Scripts\pytest.exe` ใน `backend/` ผ่าน 100%
+- [ ] Frontend Types: รัน `npx tsc --noEmit` ใน `frontend/` ได้ 0 errors
+- [ ] Blueprint Sync: หากมีการเพิ่ม/แก้ API, Model, Service หรือ Flow หลัก อัปเดต `docs/blueprint/*.md` (และ mirror ไป `backend/docs/blueprint/`) เรียบร้อยแล้ว
+- [ ] No Secrets: ตรวจสอบแล้วว่าไม่มี Secret Key, Password หรือ Token จริงหลุดอยู่ในไฟล์ `docs/blueprint/*.md`
+- [ ] Handoff & Memory: อัปเดต `HANDOFF.md` และ `MEMORY.md` ก่อน `git commit` & `git push origin main`

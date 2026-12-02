@@ -625,12 +625,12 @@ export default function ApplicationsPage() {
             {isDownloadingSpec ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin text-emerald-600" />
-                <span>กำลังเตรียมไฟล์ (v2.15.0)...</span>
+                <span>กำลังเตรียมไฟล์ (v2.16.0)...</span>
               </>
             ) : (
               <>
                 <Download className="w-4 h-4 text-emerald-600" />
-                <span>📥 สเปกเชื่อมต่อ (.md v2.15.0)</span>
+                <span>📥 สเปกเชื่อมต่อ (.md v2.16.0)</span>
               </>
             )}
           </button>
@@ -3219,7 +3219,7 @@ export default function ApplicationsPage() {
                 <Clock className="w-3.5 h-3.5" />
                 <span>📜 ประวัติการปรับปรุงสเปก (Revision Changelog)</span>
                 <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold ml-1">
-                  v2.15.0
+                  v2.16.0
                 </span>
               </button>
             </div>
@@ -3231,14 +3231,14 @@ export default function ApplicationsPage() {
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center space-x-2.5">
                       <span className="px-2.5 py-1 rounded-md text-xs font-extrabold bg-emerald-500 text-slate-950">
-                        v2.15.0 ล่าสุด
+                        v2.16.0 ล่าสุด
                       </span>
                       <h4 className="font-extrabold text-sm text-white">
                         Enterprise Spoke Integration Standard
                       </h4>
                     </div>
                     <div className="text-[11px] text-slate-300 font-medium">
-                      วันที่มีผล: <span className="font-bold text-white">19 พฤศจิกายน 2026</span> • มาตรฐานความปลอดภัย ISO 27001
+                      วันที่มีผล: <span className="font-bold text-white">02 ธันวาคม 2026</span> • มาตรฐานความปลอดภัย ISO 27001
                     </div>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
@@ -3248,15 +3248,31 @@ export default function ApplicationsPage() {
 
                 {/* Changelog Timeline */}
                 <div className="space-y-3">
-                  {/* v2.15.0 */}
+                  {/* v2.16.0 */}
                   <div className="p-3.5 rounded-lg border-2 border-emerald-300 bg-emerald-50/40 space-y-2">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center space-x-2">
-                        <span className="px-2 py-0.5 rounded font-extrabold text-xs bg-emerald-600 text-white">v2.15.0</span>
-                        <span className="font-bold text-emerald-950">หมวด H &amp; Section 2.2/4: Configurable Per-App Idle Timeout &amp; Mandatory Audit Transaction IP Logging</span>
+                        <span className="px-2 py-0.5 rounded font-extrabold text-xs bg-emerald-600 text-white">v2.16.0</span>
+                        <span className="font-bold text-emerald-950">หมวด F.4 &amp; หมวด I: Server-Signed HMAC Login Challenge &amp; Mandatory In-App System Blueprint</span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
                           Active Current
                         </span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 font-medium">02/12/2026</span>
+                    </div>
+                    <ul className="list-disc list-inside space-y-1 text-slate-700 text-[11.5px] leading-relaxed">
+                      <li><strong>Clock-Skew-Proof Bot Timing Guard:</strong> เปลี่ยนจากการเทียบเวลา <code>Date.now()</code> ฝั่ง Client มาใช้ <code>GET /api/v1/auth/login-challenge</code> (HMAC-SHA256 Server Timestamp) ตัดปัญหา Clock Skew และรองรับ Google Password Manager Autofill (<code>autoComplete</code>)</li>
+                      <li><strong>Mandatory In-App System Blueprint (หมวด I):</strong> กำหนดให้ทุกระบบมี <code>docs/blueprint/*.md</code> (5 หมวด + Mermaid) พร้อม API <code>GET /api/v1/system/blueprint</code> (Admin/Auditor Only) และหน้า <strong>System Blueprint</strong> ใน System Settings</li>
+                      <li><strong>AI Governance Rule (No Doc, No Done):</strong> กำหนดกฎ <code>AGENTS.md</code> บังคับให้ AI ของทีม Dev อัปเดต Blueprint เสมอก่อน Commit (ห้ามใส่ Secret/Password จริง)</li>
+                    </ul>
+                  </div>
+
+                  {/* v2.15.0 */}
+                  <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center space-x-2">
+                        <span className="px-2 py-0.5 rounded font-bold text-xs bg-slate-600 text-white">v2.15.0</span>
+                        <span className="font-bold text-slate-800">หมวด H &amp; Section 2.2/4: Configurable Per-App Idle Timeout &amp; Mandatory Audit Transaction IP Logging</span>
                       </div>
                       <span className="text-[11px] text-slate-500 font-medium">19/11/2026</span>
                     </div>

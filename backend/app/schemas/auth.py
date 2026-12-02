@@ -9,8 +9,17 @@ class LoginRequest(BaseModel):
     # Honeypot decoy fields (invisible in real browser, traps automated bot scripts)
     corporate_fax: Optional[str] = None
     security_honey: Optional[str] = None
-    # Velocity & Timing analysis (epoch ms when form rendered on client)
+    # Velocity & Timing analysis
     form_render_ts: Optional[int] = None
+    login_challenge: Optional[str] = None
+    client_elapsed_ms: Optional[int] = None
+
+
+class LoginChallengeResponse(BaseModel):
+    challenge_token: str
+    server_ts_ms: int
+    min_elapsed_ms: int
+    ttl_seconds: int
 
 class TokenResponse(BaseModel):
     access_token: str

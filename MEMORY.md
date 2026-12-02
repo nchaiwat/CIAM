@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-11-29  
+**Last Updated:** 2026-12-02  
 
-**Version:** 2.15.0 (Sprint 72: Enterprise PWA + Web Push VAPID Prototype, Custom CIAM Mobile Home Screen Icons, Notification Inbox & Hybrid Alert Integration)  
+**Version:** 2.16.0 (Sprint 73: Clock-Skew-Proof HMAC Login Challenge, Password Manager Compatibility & Admin-Only System Blueprint Standard)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
