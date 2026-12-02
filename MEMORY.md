@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-02  
 
-**Version:** 2.16.0 (Sprint 73: Clock-Skew-Proof HMAC Login Challenge, Password Manager Compatibility & Admin-Only System Blueprint Standard)  
+**Version:** 2.16.0 (Sprint 74: Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution + Sprint 73 HMAC Login Challenge & Admin-Only System Blueprint)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

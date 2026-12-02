@@ -909,25 +909,38 @@ export const ciamApi = {
       }
     ),
   getSystemBlueprint: () => fetchApi<SystemBlueprintResponse>("/system/blueprint"),
-  downloadSystemBlueprint: async (): Promise<{ blob: Blob; filename: string }> => {
-    const token = typeof window !== "undefined" ? localStorage.getItem("ciam_token") : null;
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-    const res = await fetch(`${API_BASE_URL}/system/blueprint/export`, {
-      method: "GET",
-      headers,
-      cache: "no-store",
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(errText || `Export failed (${res.status})`);
-    }
-    const disp = res.headers.get("Content-Disposition") || "";
-    const match = disp.match(/filename="?([^"]+)"?/i);
-    const filename = match?.[1] || "CIAM_SYSTEM_BLUEPRINT.md";
-    const blob = await res.blob();
-    return { blob, filename };
-  },
+  downloadSystemBlueprint: () =>
+    fetchAuthenticatedBlob("/system/blueprint/export", "CIAM_SYSTEM_BLUEPRINT.md"),
+  getStarterKitManifest: () =>
+    fetchApi<StarterKitManifestResponse>("/system/blueprint/starter-kit"),
+  downloadStarterKitZip: () =>
+    fetchAuthenticatedBlob(
+      "/system/blueprint/starter-kit/download",
+      "WindowAsia_Enterprise_Dev_Starter_Kit.zip"
+    ),
 };
+
+async function fetchAuthenticatedBlob(
+  endpoint: string,
+  defaultFilename: string
+): Promise<{ blob: Blob; filename: string }> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("ciam_token") : null;
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method: "GET",
+    headers,
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(errText || `Download failed (${res.status})`);
+  }
+  const disp = res.headers.get("Content-Disposition") || "";
+  const match = disp.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || defaultFilename;
+  const blob = await res.blob();
+  return { blob, filename };
+}
 
 export const api = ciamApi;
 
@@ -1327,6 +1340,25 @@ export interface SystemBlueprintResponse {
   viewer_username: string;
   viewer_role: string;
   sections: BlueprintSection[];
+}
+
+export interface StarterKitFileItem {
+  path: string;
+  filename: string;
+  order: number;
+  title: string;
+  category: string;
+  description: string;
+  content: string;
+  size_bytes: number;
+}
+
+export interface StarterKitManifestResponse {
+  kit_name: string;
+  version: string;
+  total_files: number;
+  viewer_username: string;
+  files: StarterKitFileItem[];
 }
 
 

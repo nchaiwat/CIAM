@@ -12,6 +12,7 @@ import {
   FileCode2,
   GitBranch,
   Layers,
+  Package,
   Printer,
   RefreshCw,
   Search,
@@ -20,7 +21,12 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { BlueprintSection, ciamApi, SystemBlueprintResponse } from "@/lib/api";
+import {
+  BlueprintSection,
+  ciamApi,
+  StarterKitManifestResponse,
+  SystemBlueprintResponse,
+} from "@/lib/api";
 import { formatDateTime } from "@/lib/date";
 import BlueprintMarkdownViewer from "@/components/blueprint/BlueprintMarkdownViewer";
 
@@ -63,7 +69,11 @@ export default function SystemBlueprintPage() {
   const [activeId, setActiveId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [downloadingStarterKit, setDownloadingStarterKit] = useState(false);
   const [showAiGuideModal, setShowAiGuideModal] = useState(false);
+  const [starterKit, setStarterKit] = useState<StarterKitManifestResponse | null>(null);
+  const [starterKitLoading, setStarterKitLoading] = useState(false);
+  const [activeKitPath, setActiveKitPath] = useState<string>("AGENTS_TEMPLATE.md");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const loadBlueprint = async () => {
@@ -120,22 +130,57 @@ export default function SystemBlueprintPage() {
     return filteredSections.find((s) => s.id === activeId) || filteredSections[0];
   }, [filteredSections, activeId]);
 
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportMarkdown = async () => {
     try {
       setExporting(true);
       const { blob, filename } = await ciamApi.downloadSystemBlueprint();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, filename);
     } catch (err: any) {
       alert(`ส่งออกเอกสารไม่สำเร็จ: ${err?.message || err}`);
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleDownloadStarterKit = async () => {
+    try {
+      setDownloadingStarterKit(true);
+      const { blob, filename } = await ciamApi.downloadStarterKitZip();
+      triggerBlobDownload(blob, filename);
+    } catch (err: any) {
+      alert(`ดาวน์โหลด Dev Starter Kit ไม่สำเร็จ: ${err?.message || err}`);
+    } finally {
+      setDownloadingStarterKit(false);
+    }
+  };
+
+  const handleOpenAiGuideModal = async () => {
+    setShowAiGuideModal(true);
+    if (!starterKit && !starterKitLoading) {
+      try {
+        setStarterKitLoading(true);
+        const manifest = await ciamApi.getStarterKitManifest();
+        setStarterKit(manifest);
+        if (manifest.files.length > 0) {
+          const preferred = manifest.files.find((f) => f.path === "AGENTS_TEMPLATE.md") || manifest.files[0];
+          setActiveKitPath(preferred.path);
+        }
+      } catch {
+        // Fallback to embedded snippets if manifest fails
+      } finally {
+        setStarterKitLoading(false);
+      }
     }
   };
 
@@ -223,11 +268,21 @@ export default function SystemBlueprintPage() {
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <button
             type="button"
-            onClick={() => setShowAiGuideModal(true)}
+            onClick={handleOpenAiGuideModal}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-violet-50 border border-violet-200 hover:bg-violet-100 text-violet-800 text-xs font-bold transition cursor-pointer"
           >
             <Bot className="w-3.5 h-3.5" />
-            <span>คู่มือ & Prompt บังคับ AI ทีม Dev</span>
+            <span>คู่มือ &amp; Starter Kit ทีม Dev</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadStarterKit}
+            disabled={downloadingStarterKit}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>{downloadingStarterKit ? "กำลังแพ็ก..." : "ดาวน์โหลด Dev Starter Kit (.zip)"}</span>
           </button>
 
           <button
@@ -391,97 +446,171 @@ export default function SystemBlueprintPage() {
         </div>
       ) : null}
 
-      {/* AI Governance & Prompt Modal for Spoke Dev Teams */}
-      {showAiGuideModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="w-5 h-5 text-violet-400" />
-                <div>
-                  <h2 className="text-sm font-extrabold">
-                    มาตรฐานบังคับ AI ของทีม Dev สร้างและอัปเดต System Blueprint อัตโนมัติ
-                  </h2>
-                  <p className="text-[11px] text-slate-300">
-                    คัดลอกชุดกฎนี้ไปวางใน Repo ของทุกระบบลูก (IRM, QMS, QOL, PettyCash, APEX, MTPulse)
+      {/* AI Governance & Starter Kit Modal for Spoke Dev Teams */}
+      {showAiGuideModal && (() => {
+        const activeKitFile =
+          starterKit?.files.find((f) => f.path === activeKitPath) || starterKit?.files[0] || null;
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="w-5 h-5 text-violet-400 shrink-0" />
+                  <div>
+                    <h2 className="text-sm font-extrabold">
+                      Window Asia Enterprise Dev Starter Kit (Spec v{starterKit?.version || "2.16.0"})
+                    </h2>
+                    <p className="text-[11px] text-slate-300">
+                      ชุดมาตรฐานกลางสำหรับทุกทีม Dev (ทั้งโปรเจกต์ใหม่ Greenfield และโปรเจกต์เดิม Brownfield)
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadStarterKit}
+                    disabled={downloadingStarterKit}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-extrabold transition cursor-pointer disabled:opacity-60"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{downloadingStarterKit ? "กำลังแพ็ก..." : "โหลดทั้งหมด (.zip)"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAiGuideModal(false)}
+                    className="w-8 h-8 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-xs text-slate-700">
+                <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 space-y-1 text-blue-950">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <GitBranch className="w-4 h-4 text-blue-600" />
+                    <span>วิธีใช้งานสำหรับทุกทีมพัฒนา (Docs-as-Code + In-App Viewer)</span>
+                  </div>
+                  <p className="leading-relaxed">
+                    ดาวน์โหลด <strong>Starter Kit (.zip)</strong> แล้วแตกวางที่ Root ของ Repo: เปลี่ยน{" "}
+                    <code className="font-mono font-bold">AGENTS_TEMPLATE.md</code> เป็น{" "}
+                    <code className="font-mono font-bold">AGENTS.md</code> → เลือกใช้{" "}
+                    <code className="font-mono font-bold">GREENFIELD_PROMPT.md</code> (เริ่มโปรเจกต์ใหม่) หรือ{" "}
+                    <code className="font-mono font-bold">BROWNFIELD_AUDIT_PROMPT.md</code> (ระบบเดิม/ทำค้างอยู่)
                   </p>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAiGuideModal(false)}
-                className="w-8 h-8 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="p-5 overflow-y-auto space-y-5 text-xs text-slate-700">
-              <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 space-y-1 text-blue-950">
-                <div className="font-bold flex items-center gap-1.5">
-                  <GitBranch className="w-4 h-4 text-blue-600" />
-                  <span>วิธีใช้งานสำหรับทุกทีมพัฒนา (Docs-as-Code + In-App Viewer)</span>
-                </div>
-                <p className="leading-relaxed">
-                  1) วางไฟล์กฎ <code className="font-mono font-bold">AGENTS.md</code> (หรือ <code className="font-mono font-bold">.cursorrules</code>) ใน Root ของ Repo →
-                  2) สั่ง AI ด้วย Prompt ด้านล่างเพื่อสร้าง <code className="font-mono font-bold">docs/blueprint/*.md</code> ครั้งแรก →
-                  3) เปิด API <code className="font-mono font-bold">GET /api/v1/system/blueprint</code> และหน้า Settings ให้ Admin ตรวจได้ในระบบเหมือน CIAM (รายละเอียดเต็มอยู่ใน Spec v2.16.0 หมวด I)
-                </p>
+                {starterKitLoading ? (
+                  <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                    <RefreshCw className="w-4 h-4 animate-spin text-violet-600" />
+                    <span>กำลังโหลดรายการไฟล์ Starter Kit...</span>
+                  </div>
+                ) : starterKit && starterKit.files.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {starterKit.files.map((item) => {
+                        const selected = activeKitFile?.path === item.path;
+                        return (
+                          <button
+                            key={item.path}
+                            type="button"
+                            onClick={() => setActiveKitPath(item.path)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                              selected
+                                ? "bg-slate-900 text-white border-slate-900"
+                                : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                            }`}
+                          >
+                            {item.path}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {activeKitFile && (
+                      <div className="rounded-xl border border-slate-200 overflow-hidden">
+                        <div className="px-3.5 py-2.5 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-extrabold text-slate-900">{activeKitFile.title}</div>
+                            <div className="text-[11px] text-slate-500">{activeKitFile.description}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopySnippet(activeKitFile.path, activeKitFile.content)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 cursor-pointer"
+                          >
+                            {copiedKey === activeKitFile.path ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{copiedKey === activeKitFile.path ? "คัดลอกแล้ว" : "คัดลอกไฟล์นี้"}</span>
+                          </button>
+                        </div>
+                        <pre className="p-3.5 bg-slate-950 text-slate-100 font-mono text-[11px] overflow-x-auto max-h-80 leading-relaxed whitespace-pre-wrap">
+                          {activeKitFile.content}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                          <BookOpen className="w-4 h-4 text-indigo-600" />
+                          <span>1. กฎมาตรฐานประจำ Repo (วางใน AGENTS.md / .cursorrules)</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopySnippet("agents", STANDARD_AGENTS_MD_SNIPPET)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 cursor-pointer"
+                        >
+                          {copiedKey === "agents" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedKey === "agents" ? "คัดลอกแล้ว" : "คัดลอก AGENTS.md"}</span>
+                        </button>
+                      </div>
+                      <pre className="p-3.5 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11px] overflow-x-auto leading-relaxed">
+                        {STANDARD_AGENTS_MD_SNIPPET}
+                      </pre>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                          <Bot className="w-4 h-4 text-violet-600" />
+                          <span>2. One-Shot Prompt สำหรับให้ AI สร้าง Blueprint ย้อนหลังให้ระบบลูก</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopySnippet("prompt", BLUEPRINT_GENERATOR_PROMPT)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-700 text-white text-[11px] font-bold hover:bg-violet-800 cursor-pointer"
+                        >
+                          {copiedKey === "prompt" ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedKey === "prompt" ? "คัดลอกแล้ว" : "คัดลอก Prompt"}</span>
+                        </button>
+                      </div>
+                      <pre className="p-3.5 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11px] overflow-x-auto leading-relaxed whitespace-pre-wrap">
+                        {BLUEPRINT_GENERATOR_PROMPT}
+                      </pre>
+                    </div>
+                  </>
+                )}
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
-                    <BookOpen className="w-4 h-4 text-indigo-600" />
-                    <span>1. กฎมาตรฐานประจำ Repo (วางใน AGENTS.md / .cursorrules)</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopySnippet("agents", STANDARD_AGENTS_MD_SNIPPET)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 cursor-pointer"
-                  >
-                    {copiedKey === "agents" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedKey === "agents" ? "คัดลอกแล้ว" : "คัดลอก AGENTS.md"}</span>
-                  </button>
-                </div>
-                <pre className="p-3.5 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11px] overflow-x-auto leading-relaxed">
-                  {STANDARD_AGENTS_MD_SNIPPET}
-                </pre>
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowAiGuideModal(false)}
+                  className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                >
+                  ปิดหน้าต่าง
+                </button>
               </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
-                    <Bot className="w-4 h-4 text-violet-600" />
-                    <span>2. One-Shot Prompt สำหรับให้ AI สร้าง Blueprint ย้อนหลังให้ระบบลูก</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopySnippet("prompt", BLUEPRINT_GENERATOR_PROMPT)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-700 text-white text-[11px] font-bold hover:bg-violet-800 cursor-pointer"
-                  >
-                    {copiedKey === "prompt" ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedKey === "prompt" ? "คัดลอกแล้ว" : "คัดลอก Prompt"}</span>
-                  </button>
-                </div>
-                <pre className="p-3.5 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11px] overflow-x-auto leading-relaxed whitespace-pre-wrap">
-                  {BLUEPRINT_GENERATOR_PROMPT}
-                </pre>
-              </div>
-            </div>
-
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowAiGuideModal(false)}
-                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-              >
-                ปิดหน้าต่าง
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

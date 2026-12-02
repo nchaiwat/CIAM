@@ -68,6 +68,7 @@ export default function ApplicationsPage() {
   const [inventorySearch, setInventorySearch] = useState("");
   const [inspectingApp, setInspectingApp] = useState<ConnectedApp | null>(null);
   const [isDownloadingSpec, setIsDownloadingSpec] = useState(false);
+  const [isDownloadingStarterKit, setIsDownloadingStarterKit] = useState(false);
 
   // Form states for new app
   const [appCode, setAppCode] = useState("");
@@ -102,7 +103,7 @@ export default function ApplicationsPage() {
       });
       if (!res.ok) throw new Error(`Download failed with status ${res.status}`);
       // Try to parse filename from Content-Disposition header if available
-      let filename = "CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.15.0.md";
+      let filename = "CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.16.0.md";
       const disposition = res.headers.get("content-disposition");
       if (disposition && disposition.includes("filename=")) {
         const match = disposition.match(/filename=["']?([^"']+)["']?/);
@@ -127,6 +128,25 @@ export default function ApplicationsPage() {
       window.open(`${baseApi}/applications/spec/download`, "_blank");
     } finally {
       setIsDownloadingSpec(false);
+    }
+  };
+
+  const handleDownloadStarterKit = async () => {
+    try {
+      setIsDownloadingStarterKit(true);
+      const { blob, filename } = await ciamApi.downloadStarterKitZip();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(`ไม่สามารถดาวน์โหลด Dev Starter Kit ได้: ${err?.message || err}`);
+    } finally {
+      setIsDownloadingStarterKit(false);
     }
   };
   const [copiedNewKey, setCopiedNewKey] = useState(false);
@@ -631,6 +651,26 @@ export default function ApplicationsPage() {
               <>
                 <Download className="w-4 h-4 text-emerald-600" />
                 <span>📥 สเปกเชื่อมต่อ (.md v2.16.0)</span>
+              </>
+            )}
+          </button>
+
+          {/* Download Enterprise Dev Starter Kit (.zip) */}
+          <button
+            onClick={handleDownloadStarterKit}
+            disabled={isDownloadingStarterKit}
+            className="flex items-center space-x-1.5 px-3 py-2 bg-violet-50 hover:bg-violet-100 disabled:opacity-70 text-violet-900 border border-violet-300 rounded-md text-xs sm:text-sm font-bold transition-colors shadow-2xs cursor-pointer"
+            title="ดาวน์โหลดชุดมาตรฐานเริ่มต้นโปรเจกต์สำหรับทุกทีม Dev (AGENTS.md + Prompts + Checklist + Blueprint Templates + Spec v2.16.0)"
+          >
+            {isDownloadingStarterKit ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin text-violet-600" />
+                <span>กำลังแพ็กชุด Starter Kit...</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4 text-violet-600" />
+                <span>📦 Dev Starter Kit (.zip)</span>
               </>
             )}
           </button>

@@ -1,0 +1,34 @@
+# Brownfield Audit & Alignment Prompt — ปรับโปรเจกต์ที่มีอยู่แล้วให้ตรงมาตรฐาน (v2.16.0)
+
+> **วิธีใช้:** สำหรับโปรเจกต์ที่ **เริ่มพัฒนาไปแล้วบางส่วนหรือขึ้น Production แล้ว** ให้วาง `AGENTS.md`, `docs/blueprint/`, และ `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` ลงใน Repo แล้วส่ง Prompt ด้านล่างให้ AI ทำงานเป็น 2 เฟสโดย**ไม่รื้อสถาปัตยกรรมเดิมที่ทำงานดีอยู่แล้ว**
+
+---
+
+```text
+คุณกำลังตรวจสอบและยกระดับโปรเจกต์ที่มีอยู่แล้วในเครือ บริษัท วินโดว์ เอเชีย จำกัด (มหาชน)
+ชื่อระบบ: [ระบุชื่อระบบ]
+โหมดเป้าหมายกับ Central IAM: [Mode A | Mode B | Mode C]
+
+กรุณาอ่าน `AGENTS.md` และ `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` (v2.16.0 — รวมถึงหลัก Architecture Equivalence หมวด 1.4) แล้วดำเนินการเป็น 2 เฟสอย่างระมัดระวัง:
+
+=== เฟส 1: Reverse-Engineer สร้าง System Blueprint จากโค้ดจริง (ห้ามเปลี่ยน Logic ธุรกิจเดิม) ===
+1. สแกน Codebase จริงทั้งหมด (Routes/Controllers, Services, Models/Migrations, Auth/SSO/Session, Frontend Pages, Background Jobs)
+2. เขียนเอกสารพิมพ์เขียวความจริงลงใน `docs/blueprint/` ครบ 5 ไฟล์:
+   - `01-architecture.md` (Tech Stack, Ports, Network Topology Mermaid diagram)
+   - `02-business-flows.md` (Sequence/Flowchart Mermaid diagrams ของทุก Flow ที่มีอยู่จริง)
+   - `03-functions-catalog.md` (ตารางสรุป API, Service, Function, Business Rule และไฟล์อ้างอิงจริง)
+   - `04-data-and-api.md` (ER Diagram Mermaid ของตารางจริง และ RBAC Permission Matrix)
+   - `05-decisions-and-gotchas.md` (ADRs, ข้อจำกัดที่พบในโค้ด และ Pre-Commit Checklist)
+   * ข้อบังคับ: อ้างอิงเฉพาะชื่อไฟล์/ฟังก์ชัน/ตารางที่มีอยู่จริงในโค้ด ห้ามคาดเดา และห้ามใส่ Secret/Password/Token จริงลงในเอกสารเด็ดขาด *
+3. เพิ่ม Admin-Only Blueprint Endpoint (`GET /api/v1/system/blueprint` + `/export` เฉพาะ Admin/Auditor, Role อื่นตอบ 403, บันทึก Audit Log + IP) และเพิ่มหน้า `System Blueprint` ในหน้า System Settings ของระบบ
+
+=== เฟส 2: Gap Analysis เทียบมาตรฐาน Central IAM v2.16.0 (ยังไม่ต้องแก้จนกว่าจะอนุมัติ) ===
+4. ตรวจสอบโค้ดปัจจุบันเทียบกับสเปก `v2.16.0` แล้วสรุปเป็นตาราง Gap Report (สถานะ: ผ่าน / ขาดบางส่วน / ยังไม่มี) ในหัวข้อต่อไปนี้:
+   - [ ] Zero `.env` Dependency (`system_settings` table & UI)
+   - [ ] OIDC PKCE + RS256 JWKS + RFC 9700 `/auth/start` + Step 0 Guard (HTTP 503 เมื่อปิด SSO/Break-Glass)
+   - [ ] Directory Sync (`framework_version: "2.16.0"`, Least Privilege, Respect `CIAM_ADMIN` / Status Lock)
+   - [ ] Audit Trail `transaction_logs` เก็บ `ip_address NOT NULL` ครบทุก Action
+   - [ ] 3-Layer Bot Defense (ถ้ามีหน้า Login: Rate Limit, Honeypot, และตรวจสอบว่า Layer 3 ใช้ Server-Signed HMAC Challenge ไม่ใช่ client `Date.now()`)
+   - [ ] Idle Timeout ตาม `ciam_idle_timeout_minutes` + Local Password 90-Day Policy (หมวด G/H)
+5. เสนอแผนการแก้ไขทีละข้อ (เรียงตามความเสี่ยง) เพื่อให้ทีมตรวจสอบและยืนยันก่อนลงมือแก้โค้ดจริง
+```

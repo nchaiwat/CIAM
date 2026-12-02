@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 02 ธันวาคม 2026 (Local Time: 15:23 ICT)  
+> **Date Updated:** 02 ธันวาคม 2026 (Local Time: 17:16 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 120/120 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 73 (Clock-Skew-Proof HMAC Login Challenge, Password Manager Compatibility & Admin-Only System Blueprint Page)
+> **Test Integrity:** Backend Pytest: 121/121 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 74 (Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution)
 
 ---
 
@@ -17,6 +17,15 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0l. **Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution (Sprint 74):**
+   - **1. ชุดมาตรฐานองค์กรสำหรับทุกทีม Dev (`starter-kit/` + Mirror `backend/starter-kit/` + Mount `./starter-kit:/app/starter-kit:ro`):**
+     - `README.md` (คู่มือเริ่มต้น 5 นาทีสำหรับ Greenfield & Brownfield), `AGENTS_TEMPLATE.md` (กฎเหล็ก AI ประจำ Repo), `GREENFIELD_PROMPT.md` (Prompt เริ่มโปรเจกต์ใหม่), `BROWNFIELD_AUDIT_PROMPT.md` (Prompt สแกนสร้าง Blueprint + Gap Analysis โปรเจกต์เดิม), `GO_LIVE_CHECKLIST.md`, `.github/PULL_REQUEST_TEMPLATE.md`, และเทมเพลต `docs/blueprint/01`–`05` (Zero Secrets)
+   - **2. Backend API & ZIP Distribution (`backend/app/api/v1/blueprint.py`):**
+     - เพิ่ม `GET /api/v1/system/blueprint/starter-kit` (Manifest JSON) และ `GET /api/v1/system/blueprint/starter-kit/download` (แพ็ก ZIP `WindowAsia_Enterprise_Dev_Starter_Kit_v2.16.0.zip` รวม `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md`) บังคับสิทธิ์ Admin/Auditor พร้อมบันทึก Audit Log `EXPORT_STARTER_KIT` + Client IP
+   - **3. Frontend UI (`frontend/src/lib/api.ts`, `settings/blueprint/page.tsx`, `applications/page.tsx`):**
+     - เพิ่มปุ่ม **`📦 Dev Starter Kit (.zip)`** บนหน้า `/applications` และ `/settings/blueprint` พร้อมอัปเกรด Modal ใน `/settings/blueprint` ให้สลับแท็บอ่าน/คัดลอกทุกไฟล์ใน Starter Kit ได้ทันที
+   - **4. การทดสอบ (Tests & Verification):**
+     - อัปเดต `docs/blueprint/03-functions-catalog.md` และ `backend/tests/test_blueprint.py` (`test_starter_kit_manifest_and_zip_download_admin`, ตรวจ Zero Secrets ใน `starter-kit/`) — Backend Pytest ผ่านครบ **121/121 tests (100%)** และ Frontend TypeScript `npx tsc --noEmit` **0 errors**
 0k. **Clock-Skew-Proof Bot Timing Guard & Admin-Only System Blueprint Standard (Sprint 73):**
    - **1. แก้บั๊ก Login Layer 3 Timing Guard (Clock Skew & Google Password Manager):**
      - `backend/app/core/bot_defense.py`, `backend/app/schemas/auth.py`, `backend/app/api/v1/auth.py`: เพิ่ม `create_login_challenge`, `verify_login_challenge`, และ Endpoint `GET /api/v1/auth/login-challenge` (`Cache-Control: no-store`) ออก Token HMAC-SHA256 ประทับเวลาฝั่ง Server เพื่อให้ `POST /api/v1/auth/login` คำนวณเฉพาะส่วนต่างเวลาฝั่ง Server (`>= 350ms`, `<= 24h`) พร้อม Fallback `client_elapsed_ms` (Monotonic timer) และ Header `X-Challenge-Expired: 1` (แก้ปัญหา `UnboundLocalError` ของ `settings` ใน `login()` เรียบร้อย)
@@ -1975,24 +1984,17 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 02 ธันวาคม 2026 (Local Time: 15:23 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 73: Clock-Skew-Proof HMAC Login Challenge, Password Manager Compatibility & Admin-Only System Blueprint Page — Commit `03b1f04`) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`) และทดสอบ Live End-to-End
+> **ปรับปรุงล่าสุด:** 02 ธันวาคม 2026 (Local Time: 17:16 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 74: Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution + Sprint 73 HMAC Login Challenge & Admin-Only System Blueprint) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
-  - `03b1f04` — `feat(security,blueprint): add clock-skew-proof login challenge and admin-only system blueprint viewer` (Sprint 73: Server-Signed HMAC Challenge `GET /api/v1/auth/login-challenge`, `autoComplete` สำหรับ Password Manager, เอกสาร `docs/blueprint/*.md` 5 หมวด, API Admin-Only `/api/v1/system/blueprint`, หน้า `/settings/blueprint` และ Spoke Spec `v2.16.0` หมวด F.4/F.5 & หมวด I)
-  - `3216003` — `feat(pwa): add custom CIAM mobile Home Screen app icons (Option 2)` (Export ไอคอน PNG ครบทุกขนาด `180x180`, `192x192`, `512x512`, `maskable`, `favicon-32x32` เชื่อมเข้า `manifest.webmanifest`, `layout.tsx`, `sw.js`, และ `web_push_service.py`)
-  - `7925275` — `feat(pwa,notifications): implement Enterprise PWA + VAPID Web Push prototype and Notification Inbox` (Sprint 72: RFC 8291/8292 Web Push, Notification Inbox, Push-Only `sw.js`, Hybrid Alert Hooks กับ Telegram/Daily Digest, และแผงจัดการ/Broadcast ใน `/settings`)
-  - `ae5ba62` — `feat(ui,directory): add SSO vs Native Infra tabs/frames and fix Dashboard-to-Directory ghost account drill-down` (Sprint 71: Tab Menu + สีกรอบแยก SSO vs Native Infra บน `/applications`, ลิงก์ดูบัญชีผีจาก Dashboard และ Ghost Account Parity)
-  - `5e2b16f` — `fix(notifications): exclude disabled accounts, block ciam.local emails, and add SAP B1 to Telegram health report` (Sprint 70)
-  - `d4ac4f2` — `docs(handoff): record Sprint 69 Single Source of Truth rule and pending Edit Modal idle timeout cleanup`
-  - `d2bb774` — `fix(spoke-ui): clean up framework version badges, remove idle timeout from cards, and fix native infra network policy` (Sprint 69)
-* **Git Commits ล่าสุดบน `origin/Sec1` (APEX — `D:\Python\APEX`):**
-  - `8477d45` — `fix(sso): clear stale U01 session, resolve Chaiwat.N via CIAM OIDC/JIT, and redirect logout to CIAM Portal` (Sprint 63)
-  - `393efef` — `fix(security): log verified CIAM origin IP 157.173.219.153 on SSO/M2M events and honor X-CIAM-Origin-IP` (Sprint 62)
+  - `a1e742b` — `docs(handoff): update Sprint 73 commit 03b1f04 and next session roadmap`
+  - `03b1f04` — `feat(security,blueprint): add clock-skew-proof login challenge and admin-only system blueprint viewer` (Sprint 73)
+  - *(Sprint 74 กำลัง Commit/Push ต่อท้ายจาก `a1e742b`)*
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 73 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **120/120 tests (100% Passed)** (รวม `test_blueprint.py` และ `test_bot_defense.py`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 74 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **121/121 tests (100% Passed)** (รวม `test_starter_kit_manifest_and_zip_download_admin`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **APEX Pre-Push Suite (`node scripts/verify-local.js`):** ผ่านครบถ้วน **13 Syntax + 10 Security/Finance checks (0 Errors)**
 

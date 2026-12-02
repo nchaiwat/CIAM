@@ -50,6 +50,7 @@ services:
     volumes:
       - ./backend:/app
       - ./docs:/app/docs:ro
+      - ./starter-kit:/app/starter-kit:ro
       - ./SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md:/app/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md:ro
       - ciam_keys:/app/keys
     labels:

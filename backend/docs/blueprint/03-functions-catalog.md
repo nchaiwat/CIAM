@@ -19,7 +19,7 @@
 | `agent.py` | `/agent` | `POST /heartbeat` | Spoke API Key (`X-Spoke-API-Key`) | รับ Inventory & Status จาก Mode C Agent และจ่ายคำสั่ง Pending Queue + `assigned_accounts` |
 | `ai.py` | `/ai` | `GET/PUT /settings`, `POST /test`, `POST /chat` | Admin (`get_current_admin`) | AI Security Copilot พร้อม Privacy Sanitizer และ MCP Tool Execution |
 | `web_push.py` | `/notifications` | `GET /vapid-public-key`, `POST/GET/DELETE /subscriptions*`, `POST /test-self`, `GET /inbox`, `POST /inbox/*/read*`, `GET/PUT /config`, `POST /broadcast` | Authenticated / Admin | จัดการ PWA Push Subscription, Notification Inbox และการ Broadcast |
-| `blueprint.py` | `/system/blueprint` | `GET /`, `GET /export` | Admin / Auditor (`SUPER_ADMIN`, `ADMIN`, `AUDITOR`) | อ่านและส่งออกเอกสารพิมพ์เขียวระบบจาก `docs/blueprint/*.md` พร้อมบันทึก Audit Log |
+| `blueprint.py` | `/system/blueprint` | `GET /`, `GET /export`, `GET /starter-kit`, `GET /starter-kit/download` | Admin / Auditor (`SUPER_ADMIN`, `ADMIN`, `AUDITOR`) | อ่านและส่งออกพิมพ์เขียวระบบ พร้อมแจก Dev Starter Kit (.zip) และบันทึก Audit Log |
 
 ---
 

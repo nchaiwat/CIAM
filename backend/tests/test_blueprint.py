@@ -1,3 +1,5 @@
+import io
+import zipfile
 from pathlib import Path
 from fastapi.testclient import TestClient
 
@@ -92,6 +94,8 @@ def test_system_blueprint_rbac_blocks_non_admin_roles():
             hdrs = {"Authorization": f"Bearer {tok}"}
             assert client.get("/api/v1/system/blueprint", headers=hdrs).status_code == 403
             assert client.get("/api/v1/system/blueprint/export", headers=hdrs).status_code == 403
+            assert client.get("/api/v1/system/blueprint/starter-kit", headers=hdrs).status_code == 403
+            assert client.get("/api/v1/system/blueprint/starter-kit/download", headers=hdrs).status_code == 403
     finally:
         for uname in (portal_username, helpdesk_username):
             row = db.query(AdminUser).filter(AdminUser.username == uname).first()
@@ -102,9 +106,12 @@ def test_system_blueprint_rbac_blocks_non_admin_roles():
 
 
 def test_blueprint_markdown_contains_no_real_secrets():
-    """ISO 27001 guard: ensure docs/blueprint/*.md never leak real keys or passwords."""
-    bp_dir = Path(__file__).resolve().parents[2] / "docs" / "blueprint"
+    """ISO 27001 guard: ensure docs/blueprint/*.md and starter-kit/* never leak real keys or passwords."""
+    repo_root = Path(__file__).resolve().parents[2]
+    bp_dir = repo_root / "docs" / "blueprint"
+    kit_dir = repo_root / "starter-kit"
     assert bp_dir.exists()
+    assert kit_dir.exists()
     forbidden_fragments = [
         "sec_irm_mgmt_",
         "sec_irm_oauth_",
@@ -113,7 +120,58 @@ def test_blueprint_markdown_contains_no_real_secrets():
         "aa0a27f191208cbe",
         "admin123",
     ]
-    for md_file in bp_dir.glob("*.md"):
-        content = md_file.read_text(encoding="utf-8")
+    for target_file in list(bp_dir.glob("*.md")) + [p for p in kit_dir.rglob("*") if p.is_file()]:
+        content = target_file.read_text(encoding="utf-8")
         for frag in forbidden_fragments:
-            assert frag not in content, f"Forbidden secret fragment found in {md_file.name}"
+            assert frag not in content, f"Forbidden secret fragment found in {target_file.name}"
+
+
+def test_starter_kit_manifest_and_zip_download_admin():
+    """Admin can view Starter Kit manifest and download a complete ZIP including Spoke Spec + Audit Log."""
+    headers = {**_get_admin_headers(), "X-Forwarded-For": "203.0.113.88"}
+
+    manifest_res = client.get("/api/v1/system/blueprint/starter-kit", headers=headers)
+    assert manifest_res.status_code == 200, manifest_res.text
+    manifest = manifest_res.json()
+    assert manifest["total_files"] >= 11
+    paths = {f["path"] for f in manifest["files"]}
+    expected_paths = {
+        "README.md",
+        "AGENTS_TEMPLATE.md",
+        "GREENFIELD_PROMPT.md",
+        "BROWNFIELD_AUDIT_PROMPT.md",
+        "GO_LIVE_CHECKLIST.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        "docs/blueprint/01-architecture.md",
+        "docs/blueprint/02-business-flows.md",
+        "docs/blueprint/03-functions-catalog.md",
+        "docs/blueprint/04-data-and-api.md",
+        "docs/blueprint/05-decisions-and-gotchas.md",
+    }
+    assert expected_paths.issubset(paths)
+
+    zip_res = client.get("/api/v1/system/blueprint/starter-kit/download", headers=headers)
+    assert zip_res.status_code == 200, zip_res.text
+    assert "application/zip" in zip_res.headers.get("content-type", "")
+    assert "WindowAsia_Enterprise_Dev_Starter_Kit_" in zip_res.headers.get("content-disposition", "")
+
+    with zipfile.ZipFile(io.BytesIO(zip_res.content), "r") as zf:
+        names = set(zf.namelist())
+        for rel in expected_paths:
+            assert f"windowasia-dev-starter-kit/{rel}" in names
+        assert "windowasia-dev-starter-kit/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md" in names
+
+    db = SessionLocal()
+    try:
+        kit_log = (
+            db.query(IamAuditLog)
+            .filter(
+                IamAuditLog.action_type == "EXPORT_STARTER_KIT",
+                IamAuditLog.ip_address == "203.0.113.88",
+            )
+            .order_by(IamAuditLog.id.desc())
+            .first()
+        )
+        assert kit_log is not None
+    finally:
+        db.close()
