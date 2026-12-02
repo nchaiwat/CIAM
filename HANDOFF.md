@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 02 ธันวาคม 2026 (Local Time: 14:28 ICT)  
+> **Date Updated:** 02 ธันวาคม 2026 (Local Time: 15:23 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -469,6 +469,11 @@
 
 ### 0.2 รายการ Git Commits ล่าสุดและแผนงานสำหรับการพัฒนาต่อในรอบหน้า (Next Session Roadmap)
 - **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `03b1f04`: `feat(security,blueprint): add clock-skew-proof login challenge and admin-only system blueprint viewer` (Sprint 73)
+  - `3216003`: `feat(pwa): add custom CIAM mobile Home Screen app icons (Option 2)` (Sprint 72)
+  - `7925275`: `feat(pwa,notifications): implement Enterprise PWA + VAPID Web Push prototype and Notification Inbox` (Sprint 72)
+  - `ae5ba62`: `feat(ui,directory): add SSO vs Native Infra tabs/frames and fix Dashboard-to-Directory ghost account drill-down` (Sprint 71)
+  - `5e2b16f`: `fix(notifications): exclude disabled accounts, block ciam.local emails, and add SAP B1 to Telegram health report` (Sprint 70)
   - `d2bb774`: `fix(spoke-ui): clean up framework version badges, remove idle timeout from cards, and fix native infra network policy` (Sprint 69)
   - `68b9a5b`: `feat(spec): add configurable per-app idle timeout, honeypot verification and mandatory audit transaction ip logging` (Sprint 68)
   - `ffaa6c5`: `feat(spec): add 30-minute idle session timeout standard v2.14.0` (Sprint 67)
@@ -1970,11 +1975,12 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 29 พฤศจิกายน 2026 (Local Time: 22:17 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 72: Enterprise PWA + VAPID Web Push Prototype, Custom CIAM Mobile Home Screen Icons & Sprint 71 Connected Apps Tabs + Ghost Account Parity) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`) และทดสอบ Live End-to-End
+> **ปรับปรุงล่าสุด:** 02 ธันวาคม 2026 (Local Time: 15:23 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 73: Clock-Skew-Proof HMAC Login Challenge, Password Manager Compatibility & Admin-Only System Blueprint Page — Commit `03b1f04`) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`) และทดสอบ Live End-to-End
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `03b1f04` — `feat(security,blueprint): add clock-skew-proof login challenge and admin-only system blueprint viewer` (Sprint 73: Server-Signed HMAC Challenge `GET /api/v1/auth/login-challenge`, `autoComplete` สำหรับ Password Manager, เอกสาร `docs/blueprint/*.md` 5 หมวด, API Admin-Only `/api/v1/system/blueprint`, หน้า `/settings/blueprint` และ Spoke Spec `v2.16.0` หมวด F.4/F.5 & หมวด I)
   - `3216003` — `feat(pwa): add custom CIAM mobile Home Screen app icons (Option 2)` (Export ไอคอน PNG ครบทุกขนาด `180x180`, `192x192`, `512x512`, `maskable`, `favicon-32x32` เชื่อมเข้า `manifest.webmanifest`, `layout.tsx`, `sw.js`, และ `web_push_service.py`)
   - `7925275` — `feat(pwa,notifications): implement Enterprise PWA + VAPID Web Push prototype and Notification Inbox` (Sprint 72: RFC 8291/8292 Web Push, Notification Inbox, Push-Only `sw.js`, Hybrid Alert Hooks กับ Telegram/Daily Digest, และแผงจัดการ/Broadcast ใน `/settings`)
   - `ae5ba62` — `feat(ui,directory): add SSO vs Native Infra tabs/frames and fix Dashboard-to-Directory ghost account drill-down` (Sprint 71: Tab Menu + สีกรอบแยก SSO vs Native Infra บน `/applications`, ลิงก์ดูบัญชีผีจาก Dashboard และ Ghost Account Parity)
@@ -1985,31 +1991,31 @@ docker compose up -d api web
   - `8477d45` — `fix(sso): clear stale U01 session, resolve Chaiwat.N via CIAM OIDC/JIT, and redirect logout to CIAM Portal` (Sprint 63)
   - `393efef` — `fix(security): log verified CIAM origin IP 157.173.219.153 on SSO/M2M events and honor X-CIAM-Origin-IP` (Sprint 62)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 72 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe -q`):** ผ่านครบถ้วน **115/115 tests (100% Passed)** (รวม `test_web_push.py` และ `test_ghost_account_parity_between_reconciliation_and_directory`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 73 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **120/120 tests (100% Passed)** (รวม `test_blueprint.py` และ `test_bot_defense.py`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **APEX Pre-Push Suite (`node scripts/verify-local.js`):** ผ่านครบถ้วน **13 Syntax + 10 Security/Finance checks (0 Errors)**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Sprint 71–72 (`ae5ba62`, `7925275`, `3216003`) ขึ้น Production VPS (`/var/www/Ciam`):**
-   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วตรวจสอบ:
-     - **PWA & Web Push บน Desktop / Mobile:**
-       - บน **iOS (Safari 16.4+):** กด **Share → Add to Home Screen** เพื่อติดตั้งไอคอน **`CIAM`** ตัวใหม่ (Option 2) แล้วเปิดผ่านไอคอนบนหน้าจอโฮม → กดกระดิ่ง 🔔 → **เปิดรับ** → **ทดสอบ**
-       - บน **Android / Desktop (Chrome/Edge):** กดกระดิ่ง 🔔 → **เปิดรับ** → **ทดสอบ** และทดสอบส่ง **Broadcast Push** จาก `/settings`
-     - **หน้าระบบเชื่อมต่อ (`/applications`):** ทดสอบ Tab Menu (`ทั้งหมด`, `ระบบ SSO (Spoke Apps)`, `Native Infra Connector`) และสีกรอบแยกประเภทการ์ด
-     - **หน้า Dashboard → ทะเบียนผู้ใช้ (`/directory?ghostOnly=true`):** ทดสอบคลิกการ์ด `บัญชีผี / Local Account เสี่ยง` บน Dashboard ว่าแสดงรายการบัญชีผีครบตรงกัน
-2. **ยกระดับ Security Framework (`SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` → `v2.16.0`) และต่อยอด Web Push Prototype:**
-   - บรรจุ **หมวด I: Optional Standard สำหรับระบบที่ต้องการใช้ PWA & Web Push** (Push-Only SW, Zero `.env` VAPID keys, No Sensitive Data/PDPA in Push Payload, Same-Origin Deep-Link Guard, Offboard Revocation) ลงใน [SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md](file:///d:/Python/Central-IAM/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md) และ [backend/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md](file:///d:/Python/Central-IAM/backend/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md)
-   - พิจารณาต่อยอด (ตามความต้องการ):
-     - เพิ่มปุ่ม **Action Buttons (`actions`)** ใน `sw.js` สำหรับ Chrome/Edge บน Desktop & Android
-     - เปิด **Push Webhook Hub** ใน CIAM สำหรับระบบภายนอกที่ไม่รองรับ Web Push เอง (เช่น **AppSheet Automation Webhook → CIAM → Web Push** เพื่อแจ้งเตือนขึ้น Desktop & Mobile)
-3. **Pending Cleanup จาก Sprint 69 (Single Source of Truth):**
+1. **Deploy และทดสอบ Live Sprint 73 (`03b1f04`) บน Production VPS (`/var/www/Ciam`):**
+   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วตรวจสอบ Live End-to-End:
+     - **Login & Google Password Manager (`/login`):** ทดสอบ Autofill จาก Google Password Manager และการพิมพ์มือซ้ำ ต้องไม่ติด Error *"ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์"* แม้เครื่อง Client มี Clock Skew
+     - **System Blueprint (Admin Only) (`/settings` → `/settings/blueprint`):** ตรวจสอบปุ่ม `System Blueprint (Admin)` ใน `/settings`, การแสดงผล Markdown + แผนภาพ Mermaid, การกด `Export .md รวม`, การกันสิทธิ์ `403 Forbidden` สำหรับ `PORTAL_USER`, และการบันทึก Audit Log (`VIEW_SYSTEM_BLUEPRINT`, `EXPORT_SYSTEM_BLUEPRINT`) พร้อม Client IP
+     - **PWA & Web Push (จาก Sprint 72):** ทดสอบติดตั้งไอคอนบน iOS/Android/Desktop และรับ Web Push
+2. **Rollout มาตรฐาน Spoke Specification `v2.16.0` ให้ทีม Dev ระบบลูก (IRM, QMS, QOL, PettyCash, APEX, MTPulse):**
+   - แจกจ่ายไฟล์ `AGENTS.md` Template และ Blueprint Generator Prompt (กดคัดลอกได้จากปุ่ม `คู่มือ & Prompt บังคับ AI ทีม Dev` ใน `/settings/blueprint`) เพื่อให้ทุกระบบลูกจัดทำ `docs/blueprint/*.md` + หน้า **System Blueprint** ใน System Settings ของระบบตนเอง
+   - แนะนำทีมระบบลูกที่มีหน้า Login อัปเดต Layer 3 Bot Defense จาก Client `Date.now()` เป็น **Server-Signed HMAC Challenge (หมวด F.4/F.5)**
+3. **ยกระดับ Spoke Specification (`v2.17.0`) & ต่อยอด PWA / Web Push (Optional Standard):**
+   - บรรจุ **หมวดเสริม (Optional Standard) สำหรับระบบที่ต้องการใช้ PWA & Web Push** (Push-Only SW, Zero `.env` VAPID keys, No Sensitive Data/PDPA in Push Payload, Same-Origin Deep-Link Guard, Offboard Revocation) ลงใน [SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md](file:///d:/Python/Central-IAM/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md)
+   - พิจารณาต่อยอด: ปุ่ม **Action Buttons (`actions`)** ใน `sw.js` และ **Push Webhook Hub** ใน CIAM สำหรับระบบภายนอก (เช่น **AppSheet Automation Webhook → CIAM → Web Push**)
+4. **Pending Cleanup จาก Sprint 69 (Single Source of Truth):**
    - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจากหน้าต่าง **ตั้งค่าเชื่อมต่อ (Edit Modal)** ใน `frontend/src/app/applications/page.tsx` (หรือพัฒนากลไก Push/Pull Policy ลง Spoke จริง)
-4. **ตั้งค่า Redundant AD Gateway / VPN Channel สำรอง & งานระยะยาวอื่นๆ:**
+5. **งานโครงสร้างพื้นฐานและระบบลูกต่อเนื่อง (Ongoing Infra & Spoke Roadmap):**
    - เพิ่ม URL ช่องทาง VPN สำรองในแผง **Redundant AD Gateway & Multi-VPN Cluster** หน้า `/settings` เมื่อพร้อม
-   - ติดตาม Spoke Apps อัปเกรดตาม Spec (`IRM`, `QMS`, `QOL`, `PettyCash`, `MTPulse`, `APEX`), เพิ่ม IRM Real-time Outbound Webhook, และสำรวจ SAP B1 Web Client / Apache Guacamole
+   - เพิ่ม **IRM Real-time Outbound Webhook** เมื่อ Toggle สถานะบัญชีบน IRM
+   - สำรวจ **SAP B1 Web Client** หรือ **Apache Guacamole** เพื่อลดการดาวน์โหลดไฟล์ `.rdp` ซ้ำซ้อน (`WA-RDT2`)
 
 ---
 
