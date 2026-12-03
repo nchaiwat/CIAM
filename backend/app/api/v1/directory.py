@@ -1461,68 +1461,24 @@ async def sync_active_directory_users(
     current_admin: AdminUser = Depends(get_current_admin)
 ):
     """
-    Directly query Active Directory via AD Sync Agent to update each user's
-    department (OU), active status, and attributes in real time.
+    Directly query Active Directory via the unified sync pipeline (identical to 04:00 AM sync)
+    to update each user's department (OU), active status, and recalculate ghost discrepancies.
     """
-    from app.connectors.ad_proxy import AdProxyConnector, get_ad_gateway_candidates
-    from app.services.scheduler import persist_spoke_inventory, cleanup_orphan_identities
-    
+    from app.services.scheduler import AdMassDisableBlockedError, sync_single_application
+
     ad_app = db.query(ConnectedApplication).filter(func.lower(ConnectedApplication.app_code) == "ad").first()
     if not ad_app:
         raise HTTPException(status_code=404, detail="ระบบ Active Directory (app_code: 'ad') ไม่ได้ลงทะเบียนในระบบ")
 
-    candidates = get_ad_gateway_candidates(db, primary_override=ad_app.base_url)
-    primary_url = candidates[0] if candidates else ad_app.base_url
-    fallback_urls = candidates[1:] if len(candidates) > 1 else []
-
-    connector = AdProxyConnector(
-        base_url=primary_url,
-        api_key=ad_app.api_key,
-        secret_key=ad_app.client_secret,
-        fallback_urls=fallback_urls,
-    )
-    
+    client_ip = get_client_ip(req)
     try:
-        inv = await connector.sync_inventory()
-        raw_accounts = inv.get("accounts", [])
-        if not raw_accounts:
-            return {
-                "success": False,
-                "message": inv.get("notice") or "ไม่พบข้อมูลบัญชีผู้ใช้จาก AD Agent",
-                "accounts_updated": 0
-            }
-
-        synced_count = persist_spoke_inventory(ad_app, raw_accounts, db, actor_username=current_admin.username)
-
-        # Auto-heal phonetic / transliteration duplicate pairs into canonical AD identity
-        for canon_u, dup_u in [("wachirawoot.b", "wachirawut.b"), ("duanghathai.p", "duanghatai.p"), ("natcha.s", "nattcha.s")]:
-            canonical_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == canon_u).first()
-            dup_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == dup_u).first()
-            if canonical_ident and dup_ident and canonical_ident.id != dup_ident.id:
-                dup_mappings = db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == dup_ident.id).all()
-                for dm in dup_mappings:
-                    existing_cm = db.query(AppAccountMapping).filter(
-                        AppAccountMapping.identity_id == canonical_ident.id,
-                        AppAccountMapping.application_id == dm.application_id
-                    ).first()
-                    if not existing_cm:
-                        dm.identity_id = canonical_ident.id
-                        dm.last_sync_status = "IN_SYNC" if canonical_ident.is_active_in_ad else "DISCREPANCY"
-                    else:
-                        db.delete(dm)
-                db.flush()
-                db.delete(dup_ident)
-                db.flush()
-
-        # Ensure correct surnames for Natcha.S and Natcha.R
-        natcha_s_i = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == "natcha.s").first()
-        if natcha_s_i:
-            natcha_s_i.full_name = "Natcha Samrongsap"
-            db.flush()
-        natcha_r_i = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == "natcha.r").first()
-        if natcha_r_i:
-            natcha_r_i.full_name = "Natcha Ratsameeruengdet"
-            db.flush()
+        res = await sync_single_application(
+            ad_app,
+            db,
+            actor_username=current_admin.username,
+            client_ip=client_ip,
+        )
+        synced_count = res["accounts_synced"]
 
         db.add(IamAuditLog(
             actor_username=current_admin.username,
@@ -1530,7 +1486,7 @@ async def sync_active_directory_users(
             target_username="ACTIVE_DIRECTORY_ALL",
             affected_app_code="AD",
             execution_mode="MANUAL_TRIGGER",
-            ip_address=get_client_ip(req),
+            ip_address=client_ip,
             reason=f"สั่งซิงก์ข้อมูลสดจาก Active Directory โดยตรง ({synced_count} บัญชี)",
             status="SUCCESS"
         ))
@@ -1540,9 +1496,16 @@ async def sync_active_directory_users(
             "success": True,
             "message": f"ซิงก์ข้อมูลจาก Active Directory สำเร็จและอัปเดตข้อมูลผู้ใช้ {synced_count} บัญชีเรียบร้อยแล้ว",
             "accounts_updated": synced_count,
-            "notice": inv.get("notice")
+            "notice": res.get("notice")
+        }
+    except AdMassDisableBlockedError as guard_err:
+        return {
+            "success": False,
+            "message": guard_err.message,
+            "accounts_updated": 0
         }
     except Exception as exc:
+        db.rollback()
         logger.error("Direct AD Sync error: %s", exc)
         return {
             "success": False,

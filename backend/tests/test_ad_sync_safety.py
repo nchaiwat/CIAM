@@ -1,0 +1,321 @@
+from unittest.mock import AsyncMock, patch
+import pytest
+from fastapi.testclient import TestClient
+
+from app.connectors.ad_proxy import AdProxyConnector
+from app.core.database import SessionLocal
+from app.core.security import hash_password
+from app.main import app
+from app.models.application import ConnectedApplication, SpokePendingCommand
+from app.models.audit import IamAuditLog
+from app.models.identity import MasterIdentity
+from app.models.mapping import AppAccountMapping
+from app.models.user import AdminUser
+from app.services.scheduler import (
+    AdMassDisableBlockedError,
+    execute_sync_all,
+    persist_spoke_inventory,
+    sync_single_application,
+)
+
+client = TestClient(app)
+
+
+def _get_admin_headers() -> dict:
+    res = client.post("/api/v1/auth/login", json={"username": "admin", "password": "admin123"})
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+
+def test_ad_proxy_normalize_handles_null_and_uac_correctly():
+    """Enabled=None / is_active=None must NOT coerce to False; userAccountControl bit 2 works as fallback."""
+    connector = AdProxyConnector()
+    res = connector._normalize_ad_users([
+        {"sAMAccountName": "null_user.a", "DisplayName": "Null User", "Enabled": None},
+        {"sAMAccountName": "uac_active.b", "DisplayName": "UAC Active", "Enabled": None, "userAccountControl": 512},
+        {"sAMAccountName": "uac_disabled.c", "DisplayName": "UAC Disabled", "Enabled": None, "userAccountControl": 514},
+        {"sAMAccountName": "str_false.d", "DisplayName": "Str False", "is_active": "false"},
+        {"sAMAccountName": "str_true.e", "DisplayName": "Str True", "Enabled": "true"},
+    ])
+    by_user = {acc["username"]: acc for acc in res["accounts"]}
+
+    assert by_user["null_user.a"]["is_active"] is True
+    assert by_user["null_user.a"]["status_unknown"] is True
+
+    assert by_user["uac_active.b"]["is_active"] is True
+    assert by_user["uac_active.b"]["status_unknown"] is False
+
+    assert by_user["uac_disabled.c"]["is_active"] is False
+    assert by_user["uac_disabled.c"]["status_unknown"] is False
+
+    assert by_user["str_false.d"]["is_active"] is False
+    assert by_user["str_true.e"]["is_active"] is True
+
+
+def test_ad_mass_disable_circuit_breaker_blocks_wipe_and_logs_audit():
+    """If an AD payload tries to disable >=30% (>=15) of active AD users, CIAM blocks DB overwrite."""
+    db = SessionLocal()
+    seeded_usernames = [f"guardtest{i}.x" for i in range(16)]
+    spoke_code = "guard_test_spoke"
+    try:
+        ad_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == "ad").first()
+        assert ad_app is not None
+
+        spoke = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == spoke_code).first()
+        if not spoke:
+            spoke = ConnectedApplication(
+                app_code=spoke_code,
+                app_name="Guard Test Spoke",
+                connector_type="REST_API",
+                base_url="https://guard-spoke.example.local",
+                is_active=True,
+            )
+            db.add(spoke)
+            db.flush()
+
+        for uname in seeded_usernames:
+            ident = db.query(MasterIdentity).filter(MasterIdentity.username == uname).first()
+            if not ident:
+                ident = MasterIdentity(
+                    username=uname,
+                    full_name=f"Guard Test {uname}",
+                    department="IT",
+                    is_active_in_ad=True,
+                )
+                db.add(ident)
+                db.flush()
+            else:
+                ident.is_active_in_ad = True
+
+            if not db.query(AppAccountMapping).filter(
+                AppAccountMapping.application_id == spoke.id,
+                AppAccountMapping.identity_id == ident.id,
+            ).first():
+                db.add(AppAccountMapping(
+                    identity_id=ident.id,
+                    application_id=spoke.id,
+                    app_username=uname,
+                    is_active_in_app=True,
+                    last_sync_status="IN_SYNC",
+                ))
+
+        linked_admin = db.query(AdminUser).filter(AdminUser.username == seeded_usernames[0]).first()
+        if not linked_admin:
+            linked_admin = AdminUser(
+                username=seeded_usernames[0],
+                hashed_password=hash_password("TestPass!2026"),
+                full_name="Guard Admin",
+                role="PORTAL_USER",
+                is_active=True,
+            )
+            db.add(linked_admin)
+        else:
+            linked_admin.is_active = True
+        db.commit()
+
+        # Build payload marking all currently active AD identities as disabled
+        all_active = [
+            u for (u,) in db.query(MasterIdentity.username).filter(MasterIdentity.is_active_in_ad == True).all()
+        ]
+        bad_payload = [
+            {"username": u, "full_name": u, "department": "IT", "is_active": False}
+            for u in all_active
+        ]
+
+        with pytest.raises(AdMassDisableBlockedError):
+            persist_spoke_inventory(
+                ad_app,
+                bad_payload,
+                db,
+                actor_username="Auto-Scheduler-04:00",
+                client_ip="127.0.0.1 (SYSTEM)",
+            )
+
+        db.expire_all()
+        # All 12 seeded identities, linked AdminUser, and Spoke mappings must remain intact
+        for uname in seeded_usernames:
+            row = db.query(MasterIdentity).filter(MasterIdentity.username == uname).first()
+            assert row is not None and row.is_active_in_ad is True
+        admin_after = db.query(AdminUser).filter(AdminUser.username == seeded_usernames[0]).first()
+        assert admin_after is not None and admin_after.is_active is True
+        for m in db.query(AppAccountMapping).filter(AppAccountMapping.application_id == spoke.id).all():
+            assert m.last_sync_status == "IN_SYNC"
+
+        guard_log = (
+            db.query(IamAuditLog)
+            .filter(IamAuditLog.action_type == "AD_SYNC_MASS_DISABLE_BLOCKED")
+            .order_by(IamAuditLog.id.desc())
+            .first()
+        )
+        assert guard_log is not None
+        assert guard_log.status == "FAILED"
+
+        # Also verify manual POST /api/v1/applications/{ad_id}/sync returns HTTP 409 when triggered
+        headers = _get_admin_headers()
+        with patch("app.connectors.ad_proxy.AdProxyConnector.sync_inventory", new_callable=AsyncMock) as mock_ad:
+            mock_ad.return_value = {"accounts": bad_payload, "total_accounts": len(bad_payload)}
+            sync_res = client.post(f"/api/v1/applications/{ad_app.id}/sync", headers=headers)
+            assert sync_res.status_code == 409
+            assert "Safety Guard" in sync_res.json()["detail"]
+    finally:
+        for uname in seeded_usernames:
+            adm = db.query(AdminUser).filter(AdminUser.username == uname).first()
+            if adm:
+                db.delete(adm)
+            ident = db.query(MasterIdentity).filter(MasterIdentity.username == uname).first()
+            if ident:
+                db.delete(ident)
+        sp = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == spoke_code).first()
+        if sp:
+            db.delete(sp)
+        db.commit()
+        db.close()
+
+
+def test_ad_sync_recalculates_discrepancies_and_recovers_admin_user():
+    """Single AD disable updates Discrepancy & AdminUser; AD re-enable immediately restores both."""
+    db = SessionLocal()
+    uname = "adrecover.t"
+    spoke_code = "recover_test_spoke"
+    try:
+        ad_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == "ad").first()
+        assert ad_app is not None
+
+        spoke = ConnectedApplication(
+            app_code=spoke_code,
+            app_name="Recover Test Spoke",
+            connector_type="REST_API",
+            base_url="https://recover-spoke.example.local",
+            is_active=True,
+        )
+        db.add(spoke)
+        db.flush()
+
+        ident = MasterIdentity(
+            username=uname,
+            full_name="Recover Test",
+            department="IT",
+            is_active_in_ad=True,
+        )
+        db.add(ident)
+        db.flush()
+
+        mapping = AppAccountMapping(
+            identity_id=ident.id,
+            application_id=spoke.id,
+            app_username=uname,
+            is_active_in_app=True,
+            last_sync_status="IN_SYNC",
+        )
+        db.add(mapping)
+
+        adm = AdminUser(
+            username=uname,
+            hashed_password=hash_password("TestPass!2026"),
+            full_name="Recover Admin",
+            role="PORTAL_USER",
+            is_active=True,
+        )
+        db.add(adm)
+        db.commit()
+
+        # Keep existing active AD users active, disable only 1 user (below mass-disable threshold)
+        other_active = [
+            u for (u,) in db.query(MasterIdentity.username).filter(MasterIdentity.is_active_in_ad == True).all()
+            if u and u.lower() != uname
+        ]
+        disable_one_payload = [
+            {"username": u, "full_name": u, "department": "IT", "is_active": True}
+            for u in other_active
+        ] + [{"username": uname, "full_name": "Recover Test", "department": "IT", "is_active": False}]
+
+        persist_spoke_inventory(ad_app, disable_one_payload, db, actor_username="Test-Runner")
+        db.expire_all()
+
+        ident_after_off = db.query(MasterIdentity).filter(MasterIdentity.username == uname).first()
+        adm_after_off = db.query(AdminUser).filter(AdminUser.username == uname).first()
+        map_after_off = db.query(AppAccountMapping).filter(AppAccountMapping.application_id == spoke.id).first()
+        assert ident_after_off.is_active_in_ad is False
+        assert adm_after_off.is_active is False
+        assert map_after_off.last_sync_status == "DISCREPANCY"
+
+        # Now AD reports user active again -> both AdminUser and Spoke mapping recover immediately
+        enable_payload = [
+            {"username": u, "full_name": u, "department": "IT", "is_active": True}
+            for u in other_active
+        ] + [{"username": uname, "full_name": "Recover Test", "department": "IT", "is_active": True}]
+
+        persist_spoke_inventory(ad_app, enable_payload, db, actor_username="Test-Runner")
+        db.expire_all()
+
+        ident_after_on = db.query(MasterIdentity).filter(MasterIdentity.username == uname).first()
+        adm_after_on = db.query(AdminUser).filter(AdminUser.username == uname).first()
+        map_after_on = db.query(AppAccountMapping).filter(AppAccountMapping.application_id == spoke.id).first()
+        assert ident_after_on.is_active_in_ad is True
+        assert adm_after_on.is_active is True
+        assert map_after_on.last_sync_status == "IN_SYNC"
+    finally:
+        adm = db.query(AdminUser).filter(AdminUser.username == uname).first()
+        if adm:
+            db.delete(adm)
+        ident = db.query(MasterIdentity).filter(MasterIdentity.username == uname).first()
+        if ident:
+            db.delete(ident)
+        sp = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == spoke_code).first()
+        if sp:
+            db.delete(sp)
+        db.commit()
+        db.close()
+
+
+@pytest.mark.anyio
+async def test_execute_sync_all_orders_ad_first_and_unifies_mode_c():
+    """04:00 execute_sync_all runs AD first, M365 second, and uses sync_single_application for Mode C."""
+    db = SessionLocal()
+    mode_c_code = "unified_mode_c_test"
+    call_order = []
+    try:
+        mode_c = ConnectedApplication(
+            app_code=mode_c_code,
+            app_name="Unified Mode C Test",
+            connector_type="SSO_ONLY",
+            is_active=True,
+        )
+        db.add(mode_c)
+        db.commit()
+
+        real_sync = sync_single_application
+
+        async def _fake_sync(app, session, actor_username="System-Scheduler", client_ip="127.0.0.1 (SYSTEM)", allow_mass_disable=False):
+            call_order.append(app.app_code.lower())
+            if app.app_code == mode_c_code:
+                return await real_sync(app, session, actor_username=actor_username, client_ip=client_ip)
+            return {"success": True, "accounts_synced": 0, "spoke_framework_version": None}
+
+        with patch("app.services.scheduler.sync_single_application", side_effect=_fake_sync):
+            res = await execute_sync_all(db, actor_username="Auto-Scheduler-04:00")
+            assert res["success"] is True
+
+        assert call_order[0] == "ad"
+        if "m365" in call_order:
+            assert call_order.index("m365") == 1
+        assert mode_c_code in call_order
+
+        pending = (
+            db.query(SpokePendingCommand)
+            .filter(
+                SpokePendingCommand.app_code == mode_c_code,
+                SpokePendingCommand.action == "REQUEST_FULL_SYNC",
+                SpokePendingCommand.status == "PENDING",
+            )
+            .first()
+        )
+        assert pending is not None
+    finally:
+        for cmd in db.query(SpokePendingCommand).filter(SpokePendingCommand.app_code == mode_c_code).all():
+            db.delete(cmd)
+        mc = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == mode_c_code).first()
+        if mc:
+            db.delete(mc)
+        db.commit()
+        db.close()

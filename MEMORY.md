@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-02  
+**Last Updated:** 2026-12-03  
 
-**Version:** 2.16.0 (Sprint 74: Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution + Sprint 73 HMAC Login Challenge & Admin-Only System Blueprint)  
+**Version:** 2.16.0 (Sprint 75: AD Null-Status Fix, Mass-Disable Circuit Breaker & Unified 04:00/Manual Sync Pipeline + Sprint 74 Enterprise Dev Starter Kit)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 02 ธันวาคม 2026 (Local Time: 17:16 ICT)  
+> **Date Updated:** 03 ธันวาคม 2026 (Local Time: 08:36 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 121/121 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 74 (Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution)
+> **Test Integrity:** Backend Pytest: 125/125 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 75 (AD Null-Status Fix, Mass-Disable Circuit Breaker & Unified 04:00/Manual Sync Pipeline)
 
 ---
 
@@ -17,6 +17,18 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0m. **AD Null-Status Fix, Mass-Disable Circuit Breaker & Unified 04:00/Manual Sync Pipeline (Sprint 75):**
+   - **1. แก้บั๊ก AD Gateway ตีความ `Enabled: null` เป็น `false` (สาเหตุที่ 193/210 บัญชีขึ้นปิดใช้งานและบัญชีผีพุ่งเป็น 177):**
+     - `ciam-extension.js`: เพิ่ม `userAccountControl` ในคำสั่ง PowerShell `Get-ADUser` และเพิ่ม `resolveAdActive(u)` (ตรวจสอบ boolean/string → Bit 2 `ACCOUNTDISABLE` ของ `userAccountControl` → คืน `null` เมื่ออ่านค่าไม่ได้ แทน `!!null === false`)
+     - `backend/app/connectors/ad_proxy.py`: เพิ่ม `_parse_ad_active_status(u)` ไม่แปลง `None`/ค่าว่าง เป็น `False`, รองรับ `userAccountControl` Fallback และติดธง `status_unknown` เพื่อรักษาสถานะเดิมใน DB หาก AD Agent อ่าน Attribute ไม่ได้
+   - **2. AD Mass-Disable Circuit Breaker & `AdminUser` Auto-Recovery (`backend/app/services/scheduler.py`):**
+     - เพิ่ม `AdMassDisableBlockedError` ตรวจจับหากรอบซิงก์ AD พบการเปลี่ยน Active → Inactive พร้อมกัน >= 15 บัญชี และ >= 30% ของบัญชี AD ที่ Active อยู่: **ระงับการเขียนทับ DB ทันที**, บันทึก Audit Log `AD_SYNC_MASS_DISABLE_BLOCKED`, และส่ง Admin Web Push แจ้งเตือน
+     - อัปเกรด `_sync_admin_user_status_from_ad`: ปิด `AdminUser` เมื่อ AD ปิด และ **กู้คืน `AdminUser.is_active = True` อัตโนมัติ** เมื่อ AD กลับมา Active, พร้อม `recalculate_all_mapping_discrepancies` และ `_reconcile_canonical_ad_identities` หลังซิงก์ AD ทุกครั้ง
+   - **3. รวม Pipeline การ Sync 04:00 น. และ Manual Sync ให้เป็นหนึ่งเดียว (100% Parity):**
+     - เพิ่ม `sync_single_application(app, db, actor_username, client_ip)` และปรับ `execute_sync_all` ให้เรียงลำดับ **AD (1st) → M365 (2nd) → Spokes** รวมถึงส่ง Mode C (`SSO_ONLY`) ผ่าน `sync_single_application` เช่นเดียวกัน
+     - ปรับ Manual Sync Endpoints ทั้งหมด (`POST /applications/sync-all`, `POST /applications/{id}/sync`, `POST /directory/sync-ad`) ให้เรียกใช้ `sync_single_application` / `execute_sync_all` เดียวกันกับรอบ 04:00 น. 100% (HTTP `409 Conflict` เมื่อ Circuit Breaker ทำงาน)
+   - **4. เอกสารและการทดสอบ:**
+     - อัปเดต `docs/blueprint/02-business-flows.md` และ `03-functions-catalog.md` (พร้อมสำเนาใน `backend/docs/blueprint/`), เพิ่ม `backend/tests/test_ad_sync_safety.py` — Backend Pytest ผ่านครบ **125/125 tests (100%)**
 0l. **Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution (Sprint 74):**
    - **1. ชุดมาตรฐานองค์กรสำหรับทุกทีม Dev (`starter-kit/` + Mirror `backend/starter-kit/` + Mount `./starter-kit:/app/starter-kit:ro`):**
      - `README.md` (คู่มือเริ่มต้น 5 นาทีสำหรับ Greenfield & Brownfield), `AGENTS_TEMPLATE.md` (กฎเหล็ก AI ประจำ Repo), `GREENFIELD_PROMPT.md` (Prompt เริ่มโปรเจกต์ใหม่), `BROWNFIELD_AUDIT_PROMPT.md` (Prompt สแกนสร้าง Blueprint + Gap Analysis โปรเจกต์เดิม), `GO_LIVE_CHECKLIST.md`, `.github/PULL_REQUEST_TEMPLATE.md`, และเทมเพลต `docs/blueprint/01`–`05` (Zero Secrets)
@@ -1984,17 +1996,18 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 02 ธันวาคม 2026 (Local Time: 17:16 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 74: Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution + Sprint 73 HMAC Login Challenge & Admin-Only System Blueprint) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 03 ธันวาคม 2026 (Local Time: 08:36 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 75: AD Null-Status Fix, Mass-Disable Circuit Breaker & Unified 04:00/Manual Sync Pipeline + Sprint 74 Enterprise Dev Starter Kit) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`) และอัปเดต `ciam-extension.js` บนเครื่อง AD Gateway
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `5153611` — `feat(starter-kit,blueprint): add enterprise dev starter kit templates and zip distribution` (Sprint 74)
   - `a1e742b` — `docs(handoff): update Sprint 73 commit 03b1f04 and next session roadmap`
   - `03b1f04` — `feat(security,blueprint): add clock-skew-proof login challenge and admin-only system blueprint viewer` (Sprint 73)
-  - *(Sprint 74 กำลัง Commit/Push ต่อท้ายจาก `a1e742b`)*
+  - *(Sprint 75 กำลัง Commit/Push ต่อท้ายจาก `5153611`)*
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 74 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **121/121 tests (100% Passed)** (รวม `test_starter_kit_manifest_and_zip_download_admin`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 75 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **125/125 tests (100% Passed)** (รวม `test_ad_sync_safety.py`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **APEX Pre-Push Suite (`node scripts/verify-local.js`):** ผ่านครบถ้วน **13 Syntax + 10 Security/Finance checks (0 Errors)**
 

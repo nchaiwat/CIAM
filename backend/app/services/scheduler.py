@@ -83,22 +83,162 @@ def update_sync_schedule(db: Session, update_data: Dict[str, Any]) -> Dict[str, 
     db.refresh(setting)
     return get_sync_schedule(db)
 
-def _sync_admin_user_disabled_from_ad(db: Session, identity: MasterIdentity) -> None:
-    """Deactivate matching non-built-in AdminUser when AD identity is disabled."""
+class AdMassDisableBlockedError(RuntimeError):
+    """Raised when an AD inventory payload attempts to disable an abnormal share of active AD users."""
+
+    def __init__(self, newly_disabled: int, existing_active: int, ratio: float, message: str):
+        super().__init__(message)
+        self.newly_disabled = newly_disabled
+        self.existing_active = existing_active
+        self.ratio = ratio
+        self.message = message
+
+
+def _sync_admin_user_status_from_ad(db: Session, identity: MasterIdentity) -> None:
+    """Sync linked non-built-in AdminUser.is_active from Active Directory identity status."""
     uname_clean = (identity.username or "").strip().lower()
     if not uname_clean or uname_clean in {"admin", "superadmin"}:
         return
     if getattr(identity, "exception_type", None) == "LOCAL_ACCOUNT":
         return
-    if identity.is_active_in_ad is False:
-        linked_admin = (
-            db.query(AdminUser)
-            .filter(func.lower(AdminUser.username) == uname_clean)
-            .first()
+    linked_admin = (
+        db.query(AdminUser)
+        .filter(func.lower(AdminUser.username) == uname_clean)
+        .first()
+    )
+    if not linked_admin:
+        return
+    if identity.is_active_in_ad is False and linked_admin.is_active:
+        linked_admin.is_active = False
+        logger.info("AD Sync: Deactivated AdminUser '%s' because AD identity is disabled", linked_admin.username)
+    elif identity.is_active_in_ad is True and not linked_admin.is_active:
+        linked_admin.is_active = True
+        logger.info("AD Sync: Restored AdminUser '%s' because AD identity is active", linked_admin.username)
+
+
+_sync_admin_user_disabled_from_ad = _sync_admin_user_status_from_ad
+
+
+def _is_shop_username(uname_lower: str) -> bool:
+    return (
+        uname_lower.startswith("wa-shop")
+        or uname_lower.startswith("ws-")
+        or "wa_shop" in uname_lower
+        or "shop_" in uname_lower
+        or (len(uname_lower) > 2 and uname_lower[:2].isdigit() and "-ws" in uname_lower)
+    )
+
+
+def _is_corporate_identity(
+    uname: str,
+    department: Optional[str] = None,
+    email: Optional[str] = None,
+    ad_guid: Optional[str] = None,
+    employee_id: Optional[str] = None,
+    last_login_ad_at: Any = None,
+) -> bool:
+    u_clean = (uname or "").strip().lower()
+    if _is_shop_username(u_clean):
+        return False
+    dept_low = (department or "").strip().lower()
+    corporate_depts = (
+        "sale", "sales", "purchasing", "pu", "it", "accounting", "hr",
+        "executive", "management", "qa", "warehouse", "m365", "office",
+        "general", "administration", "ธุรการ",
+    )
+    is_corp_dept = any(cd in dept_low for cd in corporate_depts) if dept_low else False
+    is_ad_format = len(u_clean.split(".")) == 2 and len(u_clean.split(".")[1]) <= 2 and not u_clean.startswith("test.")
+    has_corp_email = bool(email and "@windowasia.com" in email.lower())
+    return bool(ad_guid or employee_id or last_login_ad_at or is_corp_dept or is_ad_format or has_corp_email)
+
+
+def recalculate_all_mapping_discrepancies(db: Session) -> int:
+    """
+    Recompute last_sync_status across spoke mappings after AD status changes so
+    Dashboard ghost KPI and Directory stay 100% consistent regardless of sync order.
+    """
+    rows = (
+        db.query(AppAccountMapping, MasterIdentity, ConnectedApplication)
+        .join(MasterIdentity, AppAccountMapping.identity_id == MasterIdentity.id)
+        .join(ConnectedApplication, AppAccountMapping.application_id == ConnectedApplication.id)
+        .all()
+    )
+    updated = 0
+    for mapping, identity, app in rows:
+        if mapping.last_sync_status == "PENDING_PROVISION":
+            continue
+        is_exception = bool(
+            getattr(mapping, "is_approved_exception", False)
+            or getattr(identity, "is_approved_exception", False)
         )
-        if linked_admin and linked_admin.is_active:
-            linked_admin.is_active = False
-            logger.info("AD Sync: Deactivated AdminUser '%s' because AD identity is disabled", linked_admin.username)
+        u_clean = (identity.username or "").strip().lower()
+        is_shop_acc = _is_shop_username(u_clean)
+        is_local = getattr(identity, "exception_type", None) == "LOCAL_ACCOUNT" or u_clean in (
+            "pinyada.s", "winmonpan.p", "hermes.n", "test.1"
+        )
+        is_corp = _is_corporate_identity(
+            identity.username,
+            department=identity.department,
+            email=identity.email,
+            ad_guid=identity.ad_guid,
+            employee_id=identity.employee_id,
+            last_login_ad_at=identity.last_login_ad_at,
+        )
+        if is_exception:
+            target_status = "APPROVED_EXCEPTION"
+        elif (
+            app.is_active
+            and not is_shop_acc
+            and not is_local
+            and is_corp
+            and mapping.is_active_in_app
+            and not identity.is_active_in_ad
+        ):
+            target_status = "DISCREPANCY"
+        else:
+            target_status = "IN_SYNC"
+
+        if mapping.last_sync_status != target_status:
+            mapping.last_sync_status = target_status
+            updated += 1
+    if updated:
+        db.flush()
+    return updated
+
+
+def _reconcile_canonical_ad_identities(db: Session) -> None:
+    """Consolidate known phonetic AD duplicate pairs and canonical display names."""
+    for canon_u, dup_u in [
+        ("wachirawoot.b", "wachirawut.b"),
+        ("duanghathai.p", "duanghatai.p"),
+        ("natcha.s", "nattcha.s"),
+    ]:
+        canonical_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == canon_u).first()
+        dup_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == dup_u).first()
+        if canonical_ident and dup_ident and canonical_ident.id != dup_ident.id:
+            dup_mappings = db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == dup_ident.id).all()
+            for dm in dup_mappings:
+                existing_cm = db.query(AppAccountMapping).filter(
+                    AppAccountMapping.identity_id == canonical_ident.id,
+                    AppAccountMapping.application_id == dm.application_id,
+                ).first()
+                if not existing_cm:
+                    dm.identity_id = canonical_ident.id
+                    dm.last_sync_status = "IN_SYNC" if canonical_ident.is_active_in_ad else "DISCREPANCY"
+                else:
+                    db.delete(dm)
+            db.flush()
+            db.delete(dup_ident)
+            db.flush()
+
+    natcha_s_i = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == "natcha.s").first()
+    if natcha_s_i:
+        natcha_s_i.full_name = "Natcha Samrongsap"
+        db.flush()
+    natcha_r_i = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == "natcha.r").first()
+    if natcha_r_i:
+        natcha_r_i.full_name = "Natcha Ratsameeruengdet"
+        db.flush()
 
 
 def persist_spoke_inventory(
@@ -106,7 +246,9 @@ def persist_spoke_inventory(
     raw_accounts: list,
     db: Session,
     actor_username: str = "System-Scheduler",
-    framework_version: Optional[str] = None
+    framework_version: Optional[str] = None,
+    client_ip: str = "127.0.0.1 (SYSTEM)",
+    allow_mass_disable: bool = False,
 ) -> int:
     """
     Persist account inventory from spoke system into Central IAM database:
@@ -130,32 +272,88 @@ def persist_spoke_inventory(
         seen_batch_usernames.add(u_lower)
         deduped_accounts.append(item)
 
+    # Mass-Disable Safety Circuit Breaker for Active Directory:
+    # Prevents a misconfigured AD Agent (e.g. unreadable Enabled/userAccountControl attributes)
+    # from wiping is_active_in_ad across the company and spawning hundreds of false ghost accounts.
+    if is_ad_item and not allow_mass_disable and deduped_accounts:
+        existing_active_ad = {
+            (u or "").strip().lower()
+            for (u,) in db.query(MasterIdentity.username).filter(MasterIdentity.is_active_in_ad == True).all()
+            if (u or "").strip()
+        }
+        if len(existing_active_ad) >= 15:
+            incoming_status_map: Dict[str, Optional[bool]] = {}
+            for item in deduped_accounts:
+                u_low = (item.get("username") or "").strip().lower()
+                if not u_low or _is_shop_username(u_low):
+                    continue
+                if item.get("status_unknown"):
+                    incoming_status_map[u_low] = None
+                else:
+                    incoming_status_map[u_low] = bool(item.get("is_active", True))
+
+            live_ad_usernames = set(incoming_status_map.keys())
+            newly_disabled_users: list = []
+            for active_u in existing_active_ad:
+                if active_u in incoming_status_map:
+                    if incoming_status_map[active_u] is False:
+                        newly_disabled_users.append(active_u)
+                elif len(live_ad_usernames) >= 5:
+                    newly_disabled_users.append(active_u)
+
+            disable_ratio = len(newly_disabled_users) / len(existing_active_ad)
+            if len(newly_disabled_users) >= 15 and disable_ratio >= 0.30:
+                msg = (
+                    f"ระงับการอัปเดตสถานะ AD อัตโนมัติ (Safety Guard): ตรวจพบการเปลี่ยนบัญชี AD เป็นปิดใช้งานพร้อมกันผิดปกติ "
+                    f"{len(newly_disabled_users)} จาก {len(existing_active_ad)} บัญชี ({round(disable_ratio * 100, 1)}%) — "
+                    f"โปรดตรวจสอบสิทธิ์หรือไฟล์ ciam-extension.js บน AD Gateway ก่อนซิงก์อีกครั้ง"
+                )
+                logger.error("AD Mass-Disable Circuit Breaker triggered: %s", msg)
+                db.add(IamAuditLog(
+                    actor_username=actor_username,
+                    action_type="AD_SYNC_MASS_DISABLE_BLOCKED",
+                    target_username="ACTIVE_DIRECTORY_ALL",
+                    affected_app_code="ad",
+                    execution_mode="SAFETY_GUARD",
+                    ip_address=client_ip,
+                    status="FAILED",
+                    reason=msg,
+                    details=json.dumps({
+                        "newly_disabled_count": len(newly_disabled_users),
+                        "existing_active_count": len(existing_active_ad),
+                        "disable_ratio": round(disable_ratio, 4),
+                        "incoming_total": len(deduped_accounts),
+                        "sample_users": sorted(newly_disabled_users)[:15],
+                    }, ensure_ascii=False),
+                ))
+                db.commit()
+                raise AdMassDisableBlockedError(
+                    newly_disabled=len(newly_disabled_users),
+                    existing_active=len(existing_active_ad),
+                    ratio=disable_ratio,
+                    message=msg,
+                )
+
     for item in deduped_accounts:
         uname = (item.get("username") or "").strip()
         if not uname:
             continue
 
         u_clean = uname.lower()
-        is_shop_acc = (
-            u_clean.startswith("wa-shop")
-            or u_clean.startswith("ws-")
-            or "wa_shop" in u_clean
-            or "shop_" in u_clean
-            or (len(u_clean) > 2 and u_clean[:2].isdigit() and "-ws" in u_clean)
-        )
+        is_shop_acc = _is_shop_username(u_clean)
 
         is_ad_item = app.app_code.lower() == "ad"
         if is_ad_item and is_shop_acc:
             # Branch shop VPN accounts must NEVER be ingested or mapped as Active Directory accounts in Central IAM
             continue
 
-        is_active = bool(item.get("is_active", True))
-
-        is_ad_format = len(uname.split(".")) == 2 and len(uname.split(".")[1]) <= 2
-        dept_low = (item.get("department") or "").strip().lower()
-        corporate_depts = ("sale", "sales", "purchasing", "pu", "it", "accounting", "hr", "executive", "management", "qa", "warehouse", "m365", "office", "general", "administration", "ธุรการ")
-        is_corp_dept = any(cd in dept_low for cd in corporate_depts) if dept_low else False
-        is_corp = (not is_shop_acc) and (is_ad_format or is_corp_dept or ("@windowasia.com" in (item.get("email") or "").lower()))
+        status_unknown = bool(item.get("status_unknown", False))
+        is_active = True if status_unknown else bool(item.get("is_active", True))
+        is_corp = _is_corporate_identity(
+            uname,
+            department=item.get("department"),
+            email=item.get("email"),
+        )
 
         # Look for existing identity in AD (Master Identity)
         identity = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == uname.lower()).first()
@@ -225,9 +423,12 @@ def persist_spoke_inventory(
             db.flush()
         else:
             if is_ad_item:
-                identity.is_active_in_ad = is_active
-                if not is_active:
-                    _sync_admin_user_disabled_from_ad(db, identity)
+                if not status_unknown:
+                    identity.is_active_in_ad = is_active
+                    _sync_admin_user_status_from_ad(db, identity)
+                else:
+                    # Unknown attribute from AD agent: preserve existing status rather than flipping to False
+                    is_active = bool(identity.is_active_in_ad)
                 if ad_guid_val:
                     identity.ad_guid = ad_guid_val
                 if item.get("employee_id"):
@@ -479,6 +680,10 @@ def persist_spoke_inventory(
                 seen_lower.add(low)
         db.flush()
 
+    if is_ad_item:
+        _reconcile_canonical_ad_identities(db)
+        recalculate_all_mapping_discrepancies(db)
+
     app.last_sync_at = now
     app.health_status = "ONLINE"
     app.total_linked_accounts = synced_count
@@ -493,7 +698,7 @@ def persist_spoke_inventory(
         target_username=f"INVENTORY_{app.app_code.upper()}",
         affected_app_code=app.app_code,
         execution_mode=app.connector_type,
-        ip_address="127.0.0.1 (SYSTEM)",
+        ip_address=client_ip,
         reason=f"Account inventory synchronized: {synced_count} accounts from {app.app_name}",
         status="SUCCESS"
     ))
@@ -687,12 +892,166 @@ async def retry_pending_provisions(db: Session) -> int:
     return total_pushed
 
 
-async def execute_sync_all(db: Session, actor_username: str = "System-Scheduler") -> Dict[str, Any]:
+async def _notify_mass_disable_blocked(db: Session, message: str) -> None:
+    """Best-effort Admin Web Push alert when AD Mass-Disable Circuit Breaker triggers."""
+    try:
+        from app.services.web_push_service import dispatch_admin_web_push
+        await dispatch_admin_web_push(
+            db,
+            category="ad_sync_guard",
+            severity="critical",
+            title="🚨 AD Sync ถูกระงับอัตโนมัติ (Mass-Disable Guard)",
+            body=message[:240],
+            url="/audit-logs",
+            event_flag="notify_on_ad_alert",
+        )
+    except Exception as push_err:
+        logger.debug("Best-effort AD mass-disable alert skipped: %s", push_err)
+
+
+async def sync_single_application(
+    app: ConnectedApplication,
+    db: Session,
+    actor_username: str = "System-Scheduler",
+    client_ip: str = "127.0.0.1 (SYSTEM)",
+    allow_mass_disable: bool = False,
+) -> Dict[str, Any]:
     """
-    Execute inventory synchronization across all active connected applications.
+    Unified synchronization pipeline shared by:
+    - Daily 04:00 AM automated sync (execute_sync_all)
+    - Manual Sync All (/api/v1/applications/sync-all)
+    - Manual single-app sync (/api/v1/applications/{id}/sync)
+    - Manual Direct AD sync (/api/v1/directory/sync-ad)
+    """
+    now = datetime.now(timezone.utc)
+
+    if app.connector_type == "SSO_ONLY":
+        import secrets
+        from app.models.application import SpokePendingCommand
+
+        current_mapped_count = (
+            db.query(AppAccountMapping)
+            .filter(AppAccountMapping.application_id == app.id)
+            .count()
+        )
+        app.total_linked_accounts = current_mapped_count
+        app.last_sync_at = now
+
+        existing_pending = (
+            db.query(SpokePendingCommand)
+            .filter(
+                SpokePendingCommand.app_code == app.app_code,
+                SpokePendingCommand.action == "REQUEST_FULL_SYNC",
+                SpokePendingCommand.status == "PENDING",
+            )
+            .first()
+        )
+        if existing_pending:
+            cmd_id = existing_pending.command_id
+        else:
+            cmd_id = f"cmd_{secrets.token_hex(6)}"
+            db.add(
+                SpokePendingCommand(
+                    command_id=cmd_id,
+                    app_code=app.app_code,
+                    action="REQUEST_FULL_SYNC",
+                    username="ALL_ACCOUNTS",
+                    reason=f"'{actor_username}' triggered Full Directory Sync via Central IAM",
+                    status="PENDING",
+                    issued_by=actor_username,
+                )
+            )
+
+        db.add(
+            IamAuditLog(
+                actor_username=actor_username,
+                action_type="SYNC",
+                target_username=f"INVENTORY_{app.app_code.upper()}",
+                affected_app_code=app.app_code,
+                execution_mode="SSO_ONLY",
+                ip_address=client_ip,
+                reason=f"ตรวจสอบบัญชีปัจจุบัน ({current_mapped_count} บัญชี) และส่งคำสั่ง REQUEST_FULL_SYNC ({cmd_id}) ไปยัง Outbound Agent",
+                status="SUCCESS",
+            )
+        )
+        db.commit()
+        return {
+            "success": True,
+            "app_code": app.app_code,
+            "app_name": app.app_name,
+            "total_accounts_fetched": current_mapped_count,
+            "synced_count": current_mapped_count,
+            "accounts_synced": current_mapped_count,
+            "spoke_framework_version": getattr(app, "spoke_framework_version", None),
+            "is_agent_mode": True,
+            "command_id": cmd_id,
+            "synced_at": now.isoformat(),
+            "message": (
+                f"ยืนยันบัญชีปัจจุบันของ {app.app_name} จำนวน {current_mapped_count} บัญชี "
+                f"และส่งคำสั่งขอ Full Directory Sync (REQUEST_FULL_SYNC) ไปยัง Agent เรียบร้อยแล้ว "
+                f"(จะอัปเดตเมื่อ Agent ส่ง Heartbeat ถัดไป)"
+            ),
+        }
+
+    connector = get_connector_for_app(app)
+    inv = await connector.sync_inventory()
+    raw_accounts = list(inv.get("accounts", []))
+    fw_ver = inv.get("framework_version") or inv.get("spec_version") or inv.get("ciam_framework_version")
+
+    if (app.app_code or "").lower() == "ad" and not raw_accounts:
+        raise RuntimeError(inv.get("notice") or "ไม่พบข้อมูลบัญชีผู้ใช้จาก AD Agent")
+
+    await push_pending_provisions_to_spoke(app, raw_accounts, db, actor_username=actor_username)
+    try:
+        synced_count = persist_spoke_inventory(
+            app,
+            raw_accounts,
+            db,
+            actor_username=actor_username,
+            framework_version=fw_ver,
+            client_ip=client_ip,
+            allow_mass_disable=allow_mass_disable,
+        )
+    except AdMassDisableBlockedError as guard_err:
+        await _notify_mass_disable_blocked(db, guard_err.message)
+        raise
+
+    return {
+        "success": True,
+        "app_code": app.app_code,
+        "app_name": app.app_name,
+        "total_accounts_fetched": len(raw_accounts),
+        "synced_count": synced_count,
+        "accounts_synced": synced_count,
+        "spoke_framework_version": getattr(app, "spoke_framework_version", None),
+        "notice": inv.get("notice"),
+        "synced_at": (app.last_sync_at or now).isoformat(),
+    }
+
+
+def _sync_priority_key(app: ConnectedApplication) -> tuple:
+    code = (app.app_code or "").strip().lower()
+    if code == "ad":
+        return (0, app.id)
+    if code == "m365":
+        return (1, app.id)
+    return (2, app.id)
+
+
+async def execute_sync_all(
+    db: Session,
+    actor_username: str = "System-Scheduler",
+    client_ip: str = "127.0.0.1 (SYSTEM)",
+) -> Dict[str, Any]:
+    """
+    Execute unified inventory synchronization across all active connected applications.
+    Deterministic order: AD first -> M365 second -> all other Spokes.
     """
     now_utc = datetime.now(timezone.utc)
-    apps = db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True).all()
+    apps = sorted(
+        db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True).all(),
+        key=_sync_priority_key,
+    )
     results = []
     success_count = 0
     fail_count = 0
@@ -700,26 +1059,24 @@ async def execute_sync_all(db: Session, actor_username: str = "System-Scheduler"
     logger.info("Starting sync-all for %d active applications (Actor: %s)", len(apps), actor_username)
 
     for app in apps:
-        connector = get_connector_for_app(app)
         try:
-            inv = await connector.sync_inventory()
-            raw_accounts = list(inv.get("accounts", []))
-            fw_ver = inv.get("framework_version") or inv.get("spec_version") or inv.get("ciam_framework_version")
-            await push_pending_provisions_to_spoke(app, raw_accounts, db, actor_username=actor_username)
-            synced_for_app = persist_spoke_inventory(
-                app, raw_accounts, db, actor_username=actor_username, framework_version=fw_ver
+            res = await sync_single_application(
+                app,
+                db,
+                actor_username=actor_username,
+                client_ip=client_ip,
             )
-
             results.append({
                 "app_code": app.app_code,
                 "app_name": app.app_name,
                 "success": True,
-                "accounts_synced": synced_for_app,
-                "spoke_framework_version": getattr(app, "spoke_framework_version", None),
+                "accounts_synced": res["accounts_synced"],
+                "spoke_framework_version": res.get("spoke_framework_version"),
                 "error": None
             })
             success_count += 1
         except Exception as exc:
+            db.rollback()
             logger.warning("Sync failed for %s: %s", app.app_code, exc)
             results.append({
                 "app_code": app.app_code,
@@ -727,7 +1084,7 @@ async def execute_sync_all(db: Session, actor_username: str = "System-Scheduler"
                 "success": False,
                 "accounts_synced": 0,
                 "spoke_framework_version": getattr(app, "spoke_framework_version", None),
-                "error": str(exc)[:150]
+                "error": str(exc)[:220]
             })
             fail_count += 1
 
@@ -755,7 +1112,7 @@ async def execute_sync_all(db: Session, actor_username: str = "System-Scheduler"
         target_username="ALL_CONNECTED_SPOKES",
         affected_app_code=affected_apps,
         execution_mode="SCHEDULED_OR_MANUAL",
-        ip_address="127.0.0.1 (SYSTEM)",
+        ip_address=client_ip,
         reason=summary_text,
         details=details_payload,
         status="SUCCESS" if fail_count == 0 else ("WARNING" if success_count > 0 else "FAILED")
@@ -770,7 +1127,7 @@ async def execute_sync_all(db: Session, actor_username: str = "System-Scheduler"
         val["last_summary"] = summary_text
         val["last_run_date"] = get_current_bangkok_time().strftime("%Y-%m-%d")
         setting.setting_value = val
-        db.commit()
+    db.commit()
 
     return {
         "success": fail_count == 0,

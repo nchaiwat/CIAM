@@ -60,22 +60,27 @@ sequenceDiagram
 
 ---
 
-## 3. Two-Way Directory Sync, Ghost Account & CIAM Authority Lock
+## 3. Unified Two-Way Directory Sync (04:00 & Manual Parity), Safety Guard & Authority Lock
+
+> **Unified Sync Pipeline:** ทั้งรอบอัตโนมัติ **04:00 น.** (`execute_sync_all`), ปุ่มซิงก์ทุกแอป (`/applications/sync-all`), ปุ่มซิงก์รายระบบ (`/applications/{id}/sync`), และปุ่มซิงก์ AD หน้า Directory (`/directory/sync-ad`) ใช้ Pipeline เดียวกันทั้งหมด (`sync_single_application`) โดยเรียงลำดับคงที่ **AD → M365 → Spoke Apps**
 
 ```mermaid
 flowchart TD
-    START["เริ่ม Sync (Scheduled 04:00 / Manual / Mode C Heartbeat)"] --> FETCH["ดึง Inventory จาก AD + Spoke / Infra"]
-    FETCH --> PERSIST["ตรวจ Mapping เดิมใน AppAccountMapping\n(Respect Admin Merges + Phonetic Aliases)"]
+    START["เริ่ม Sync (Scheduled 04:00 / Manual AD & Spoke -> sync_single_application)"] --> ORDER["จัดลำดับ: AD (1st) -> M365 (2nd) -> Spokes"]
+    ORDER --> FETCH["ดึง Inventory (รองรับ null/userAccountControl fallback ไม่ตีความ null เป็น False)"]
+    FETCH --> GUARD{"AD Mass-Disable Guard:\nปิดพร้อมกัน >= 15 และ >= 30%?"}
+    GUARD -->|"ใช่ (ผิดปกติ)"| BLOCK["ระงับการเขียนทับ DB\nบันทึก AD_SYNC_MASS_DISABLE_BLOCKED + แจ้งเตือน Admin"]
+    GUARD -->|"ปกติ"| PERSIST["ตรวจ Mapping เดิมใน AppAccountMapping\n(Respect Admin Merges + Phonetic Aliases)"]
     PERSIST --> CHECK_LOCK{"is_status_locked == True?"}
     CHECK_LOCK -->|"ใช่"| REJECT_OVR["คงสถานะจาก CIAM ห้าม Spoke ทับ\nบันทึก SPOKE_OVERRIDE_REJECTED"]
     CHECK_LOCK -->|"ไม่ใช่"| TS_CMP["เทียบ status_updated_at vs spoke_status_updated_at\n(Latest Timestamp Wins)"]
     TS_CMP --> INFRA_TYPE{"เป็น Direct Infra หรือไม่?"}
     INFRA_TYPE -->|"ใช่ (AD/M365/SAP/pfSense)"| PRUNE_INFRA["ลบบัญชีที่ไม่อยู่ในต้นทางทันที (ไม่มีสถานะ WAIT)"]
     INFRA_TYPE -->|"ไม่ใช่ (SSO Spoke)"| PENDING_CHECK["หากสร้างจาก CIAM แต่ Spoke ยังไม่มี -> คง PENDING_PROVISION\nและคิว/Push สร้างบัญชีลง Spoke"]
-    PRUNE_INFRA --> RECON["Reconciliation: ตรวจ AD Inactive + Spoke Active"]
+    PRUNE_INFRA --> RECON["Reconciliation + Recalculate Discrepancies หลัง AD Sync"]
     PENDING_CHECK --> RECON
-    RECON -->|"ไม่ตรง & ไม่มี Approved Exception"| GHOST["ติดสถานะ DISCREPANCY (บัญชีผี)\nอัปเดต KPI + Daily Digest + Web Push"]
-    RECON -->|"ตรงกัน / ได้รับอนุมัติข้อยกเว้น"| INSYNC["สถานะ IN_SYNC"]
+    RECON -->|"AD Inactive + Spoke Active & ไม่มี Exception"| GHOST["ติดสถานะ DISCREPANCY (บัญชีผี)\nอัปเดต KPI + Daily Digest + Web Push"]
+    RECON -->|"ตรงกัน / ได้รับอนุมัติข้อยกเว้น"| INSYNC["สถานะ IN_SYNC (+ กู้คืน AdminUser อัตโนมัติถ้า AD Active)"]
 ```
 
 ---

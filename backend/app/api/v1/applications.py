@@ -29,11 +29,13 @@ from app.schemas.application import (
 )
 from app.connectors.factory import get_connector_for_app
 from app.services.scheduler import (
+    AdMassDisableBlockedError,
     get_sync_schedule,
     update_sync_schedule,
     execute_sync_all,
     persist_spoke_inventory as _persist_inventory,
     push_pending_provisions_to_spoke,
+    sync_single_application,
 )
 
 router = APIRouter(prefix="/applications", tags=["Connected Applications"])
@@ -249,11 +251,16 @@ def register_application(
 
 @router.post("/sync-all", response_model=SyncAllResult)
 async def sync_all_applications(
+    request: Request,
     db: Session = Depends(get_db),
     current_admin: AdminUser = Depends(get_current_admin)
 ):
     """Trigger manual synchronization across all active connected applications simultaneously."""
-    res = await execute_sync_all(db, actor_username=current_admin.username)
+    res = await execute_sync_all(
+        db,
+        actor_username=current_admin.username,
+        client_ip=get_client_ip(request),
+    )
     return res
 
 @router.get("/sync-schedule", response_model=SyncScheduleOut)
@@ -527,6 +534,7 @@ async def ping_application(
 @router.get("/{app_id}/inventory")
 async def get_application_inventory(
     app_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_admin: AdminUser = Depends(get_current_admin)
 ):
@@ -597,12 +605,15 @@ async def get_application_inventory(
                     db,
                     actor_username=current_admin.username,
                     framework_version=fw_ver,
+                    client_ip=get_client_ip(request),
                 )
             elif fw_ver and str(fw_ver).strip():
                 clean_fw = str(fw_ver).strip().lstrip("vV").strip()[:50]
                 if clean_fw:
                     app.spoke_framework_version = clean_fw
                     db.commit()
+        except AdMassDisableBlockedError as guard_err:
+            data["notice"] = f"⚠️ {guard_err.message}"
         except Exception as pe:
             logger.warning("Auto-persist inventory failed during inspection of %s: %s", app.app_code, pe)
             db.rollback()
@@ -619,96 +630,39 @@ async def sync_application_inventory(
     current_admin: AdminUser = Depends(get_current_admin)
 ):
     """
-    Synchronize account inventory from spoke system into Central IAM database:
-    Upserts master identities, app account mappings, and flags discrepancies.
+    Synchronize account inventory from spoke system into Central IAM database
+    using the unified sync pipeline (identical to scheduled 04:00 AM sync).
     """
-    from app.models.mapping import AppAccountMapping
-    from app.models.audit import IamAuditLog
-
     app = db.query(ConnectedApplication).filter(ConnectedApplication.id == app_id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    now = datetime.now(timezone.utc)
     client_ip = get_client_ip(request)
-
-    if app.connector_type == "SSO_ONLY":
-        current_mapped_count = db.query(AppAccountMapping).filter(AppAccountMapping.application_id == app.id).count()
-        app.total_linked_accounts = current_mapped_count
-        app.last_sync_at = now
-
-        # ส่งคำสั่ง REQUEST_FULL_SYNC เข้า Command Queue สำหรับ Mode C Agent
-        import secrets
-        from app.models.application import SpokePendingCommand
-        cmd_id = f"cmd_{secrets.token_hex(6)}"
-        db.add(SpokePendingCommand(
-            command_id=cmd_id,
-            app_code=app.app_code,
-            action="REQUEST_FULL_SYNC",
-            username="ALL_ACCOUNTS",
-            reason=f"Admin '{current_admin.username}' triggered Full Directory Sync via Central IAM",
-            status="PENDING",
-            issued_by=current_admin.username
-        ))
-
-        db.add(IamAuditLog(
-            actor_username=current_admin.username,
-            action_type="SYNC",
-            target_username=f"INVENTORY_{app.app_code.upper()}",
-            affected_app_code=app.app_code,
-            execution_mode="SSO_ONLY",
-            ip_address=client_ip,
-            reason=f"ตรวจสอบบัญชีปัจจุบัน ({current_mapped_count} บัญชี) และส่งคำสั่ง REQUEST_FULL_SYNC ({cmd_id}) ไปยัง Outbound Agent",
-            status="SUCCESS"
-        ))
-        db.commit()
-        return {
-            "success": True,
-            "app_code": app.app_code,
-            "total_accounts_fetched": current_mapped_count,
-            "synced_count": current_mapped_count,
-            "synced_at": now.isoformat(),
-            "message": f"ยืนยันบัญชีปัจจุบันของ {app.app_name} จำนวน {current_mapped_count} บัญชี และส่งคำสั่งขอ Full Directory Sync (REQUEST_FULL_SYNC) ไปยัง Agent เรียบร้อยแล้ว (จะอัปเดตเมื่อ Agent ส่ง Heartbeat ถัดไป)"
-        }
-
-    connector = get_connector_for_app(app)
     try:
-        inventory = await connector.sync_inventory()
+        res = await sync_single_application(
+            app,
+            db,
+            actor_username=current_admin.username,
+            client_ip=client_ip,
+        )
+        return res
+    except AdMassDisableBlockedError as guard_err:
+        raise HTTPException(status_code=409, detail=guard_err.message)
     except Exception as exc:
+        db.rollback()
         err_msg = str(exc)
         if "403" in err_msg and "Origin IP" in err_msg:
             raise HTTPException(
                 status_code=502,
                 detail=f"Sync failed: เซิร์ฟเวอร์ {app.app_code.upper()} ปฏิเสธการเชื่อมต่อ (IP Whitelist): {err_msg}"
             )
+        if "SQL" in err_msg or "OperationalError" in err_msg:
+            logger.exception("Sync database operation failed for %s (%s): %s", app.app_code, app.id, exc)
+            raise HTTPException(
+                status_code=500,
+                detail=f"ข้อผิดพลาดขณะบันทึกข้อมูลซิงก์ ({app.app_code}): {err_msg}"
+            )
         raise HTTPException(status_code=502, detail=f"Sync failed: {err_msg}")
-
-    raw_accounts = list(inventory.get("accounts", []))
-    fw_ver = inventory.get("framework_version") or inventory.get("spec_version") or inventory.get("ciam_framework_version")
-
-    try:
-        await push_pending_provisions_to_spoke(
-            app, raw_accounts, db, actor_username=current_admin.username
-        )
-        synced_count = _persist_inventory(
-            app, raw_accounts, db, actor_username=current_admin.username, framework_version=fw_ver
-        )
-    except Exception as exc:
-        db.rollback()
-        logger.exception("Sync database operation failed for %s (%s): %s", app.app_code, app.id, exc)
-        raise HTTPException(
-            status_code=500,
-            detail=f"ข้อผิดพลาดขณะบันทึกข้อมูลซิงก์ ({app.app_code}): {str(exc)}"
-        )
-
-    return {
-        "success": True,
-        "app_code": app.app_code,
-        "total_accounts_fetched": len(raw_accounts),
-        "synced_count": synced_count,
-        "spoke_framework_version": getattr(app, "spoke_framework_version", None),
-        "synced_at": now.isoformat()
-    }
 
 @router.delete("/{app_id}")
 def delete_application(

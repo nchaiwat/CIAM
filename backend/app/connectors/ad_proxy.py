@@ -274,6 +274,39 @@ def extract_ou_department(dn: Optional[str], fallback: Optional[str] = None) -> 
     return clean_fallback
 
 
+def _parse_ad_active_status(u: Dict[str, Any]) -> Optional[bool]:
+    """
+    Safely parse AD account active state without treating null/None as False.
+    Supports boolean, numeric, string ('true'/'false'), and userAccountControl bit 2 (ACCOUNTDISABLE).
+    Returns None when status cannot be determined.
+    """
+    for key in ("is_active", "Enabled", "enabled"):
+        if key not in u:
+            continue
+        val = u[key]
+        if val is None or val == "":
+            continue
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, (int, float)):
+            return bool(val)
+        if isinstance(val, str):
+            low = val.strip().lower()
+            if low in ("true", "1", "yes", "active", "enabled"):
+                return True
+            if low in ("false", "0", "no", "inactive", "disabled"):
+                return False
+
+    for uac_key in ("userAccountControl", "UserAccountControl", "user_account_control"):
+        raw_uac = u.get(uac_key)
+        if raw_uac is not None and raw_uac != "":
+            try:
+                return not bool(int(raw_uac) & 2)
+            except (TypeError, ValueError):
+                pass
+    return None
+
+
 class AdProxyConnector(BaseConnector):
     """
     Connector for Active Directory via In-House AD Sync Agent (AD Proxy).
@@ -802,13 +835,8 @@ class AdProxyConnector(BaseConnector):
             emp_id = u.get("employee_id") or u.get("EmployeeID") or None
             pager = u.get("pager") or u.get("Pager") or u.get("telegram_id") or u.get("TelegramID") or None
 
-            is_act = True
-            if "is_active" in u:
-                is_act = bool(u["is_active"])
-            elif "Enabled" in u:
-                is_act = bool(u["Enabled"])
-            elif "enabled" in u:
-                is_act = bool(u["enabled"])
+            parsed_active = _parse_ad_active_status(u)
+            is_act = parsed_active if parsed_active is not None else True
 
             ad_guid = u.get("ad_guid") or u.get("objectGUID") or u.get("ObjectGUID") or u.get("guid") or None
 
@@ -822,6 +850,7 @@ class AdProxyConnector(BaseConnector):
                 "distinguished_name": str(dn).strip() if dn else None,
                 "ad_guid": str(ad_guid).strip() if ad_guid else None,
                 "is_active": is_act,
+                "status_unknown": parsed_active is None,
                 "group_name": "Domain Users"
             })
 

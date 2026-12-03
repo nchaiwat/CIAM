@@ -54,13 +54,27 @@ module.exports = (app) => {
     const handleGetUsers = async (req, res) => {
         try {
             console.log('[CIAM AD] Querying Active Directory users via PowerShell...');
-            const psCmd = '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-ADUser -Filter * -Properties Enabled, DisplayName, Department, EmployeeID, DistinguishedName, Pager | Select-Object sAMAccountName, DisplayName, Department, EmployeeID, Enabled, DistinguishedName, Pager | ConvertTo-Json -Depth 2';
+            const psCmd = '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-ADUser -Filter * -Properties Enabled, userAccountControl, DisplayName, Department, EmployeeID, DistinguishedName, Pager | Select-Object sAMAccountName, DisplayName, Department, EmployeeID, Enabled, userAccountControl, DistinguishedName, Pager | ConvertTo-Json -Depth 2';
             const { stdout } = await execPromise('powershell -NoProfile -Command "' + psCmd + '"', { maxBuffer: 10 * 1024 * 1024 });
             const raw = stdout ? JSON.parse(stdout) : [];
             const rawArray = Array.isArray(raw) ? raw : [raw];
 
             const systemOus = ['users wa', 'users tc', 'domain controllers', 'builtin', 'users', 'managed service accounts', 'computers'];
             const junkDepts = ['users wa', 'users tc', 'domain controllers', 'builtin', 'users', 'active directory', 'general', 'ทั่วไป', 'none', 'n/a', '-', 'administrator', 'admin', 'domain admins', 'domain users'];
+
+            const resolveAdActive = (u) => {
+                if (typeof u.Enabled === 'boolean') return u.Enabled;
+                if (typeof u.Enabled === 'string') {
+                    const s = u.Enabled.trim().toLowerCase();
+                    if (s === 'true' || s === '1') return true;
+                    if (s === 'false' || s === '0') return false;
+                }
+                if (u.userAccountControl !== undefined && u.userAccountControl !== null && !Number.isNaN(Number(u.userAccountControl))) {
+                    return (Number(u.userAccountControl) & 2) === 0;
+                }
+                if (typeof u.is_active === 'boolean') return u.is_active;
+                return null;
+            };
 
             const accounts = rawArray
                 .map(u => {
@@ -95,7 +109,8 @@ module.exports = (app) => {
                         telegram_id: u.Pager || u.pager || null,
                         distinguished_name: dn || null,
                         distinguishedName: dn || null,
-                        is_active: u.Enabled !== undefined ? !!u.Enabled : (u.is_active !== undefined ? !!u.is_active : true),
+                        userAccountControl: u.userAccountControl ?? null,
+                        is_active: resolveAdActive(u),
                         group_name: 'Domain Users'
                     };
                 })
