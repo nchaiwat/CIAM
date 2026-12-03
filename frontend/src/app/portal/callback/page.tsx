@@ -59,17 +59,17 @@ function CallbackContent() {
   }, [code]);
 
   return (
-    <div className="min-h-[85vh] flex flex-col items-center justify-center p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+    <div className="min-h-[100dvh] flex flex-col items-center justify-center p-3.5 sm:p-6 max-w-4xl mx-auto space-y-5 sm:space-y-6">
       {/* Top Breadcrumb */}
-      <div className="w-full flex items-center justify-between">
+      <div className="w-full flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/portal"
-          className="inline-flex items-center gap-2 text-sm text-slate-500 hover:text-blue-600 transition-colors"
+          className="inline-flex items-center gap-2 py-1.5 text-sm text-slate-500 hover:text-blue-600 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>กลับสู่ Employee Portal</span>
         </Link>
-        <span className="text-xs font-mono text-slate-400 bg-slate-100 px-2.5 py-1 rounded-md">
+        <span className="text-[11px] sm:text-xs font-mono text-slate-400 bg-slate-100 px-2.5 py-1 rounded-md">
           OIDC / OAuth 2.0 PKCE Callback
         </span>
       </div>
@@ -123,17 +123,17 @@ function CallbackContent() {
       {!loading && exchangeResult && (
         <div className="w-full bg-white rounded-2xl border border-emerald-200/80 shadow-xl overflow-hidden space-y-0">
           {/* Header Banner */}
-          <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white p-6 sm:p-8">
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center shadow-lg">
-                <CheckCircle2 className="w-8 h-8 text-white" />
+          <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white p-5 sm:p-8">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center shadow-lg shrink-0">
+                <CheckCircle2 className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-semibold">
                   <Sparkles className="w-3 h-3" />
                   SSO Authenticated via Central IAM
                 </div>
-                <h1 className="text-2xl font-extrabold tracking-tight">ยืนยันตัวตนสำเร็จ (Single Sign-On Verified)</h1>
+                <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight">ยืนยันตัวตนสำเร็จ (Single Sign-On Verified)</h1>
                 <p className="text-emerald-100 text-xs sm:text-sm">
                   ออกโทเค็นความปลอดภัยมาตรฐาน OpenID Connect (RS256 JWT) ให้แก่ {exchangeResult.app_name} เรียบร้อยแล้ว
                 </p>
@@ -141,34 +141,34 @@ function CallbackContent() {
             </div>
           </div>
 
-          <div className="p-6 sm:p-8 space-y-6">
+          <div className="p-4 sm:p-8 space-y-5 sm:space-y-6">
             {/* User Claims Profile */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/70 space-y-3">
                 <div className="flex items-center gap-2 text-slate-700 font-bold text-sm">
-                  <UserCheck className="w-4 h-4 text-emerald-600" />
+                  <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>ข้อมูลบุคลากร (Employee Claims)</span>
                 </div>
                 <div className="space-y-2 text-xs">
-                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-slate-200/50">
                     <span className="text-slate-500">ชื่อ-นามสกุล:</span>
-                    <span className="font-semibold text-slate-800">{exchangeResult.user_info.full_name || "-"}</span>
+                    <span className="font-semibold text-slate-800 break-all text-right">{exchangeResult.user_info.full_name || "-"}</span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-slate-200/50">
                     <span className="text-slate-500">รหัสพนักงาน:</span>
-                    <span className="font-mono font-bold text-blue-600">{exchangeResult.user_info.employee_id || "-"}</span>
+                    <span className="font-mono font-bold text-blue-600 break-all text-right">{exchangeResult.user_info.employee_id || "-"}</span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-slate-200/50">
                     <span className="text-slate-500">Username (AD):</span>
-                    <span className="font-mono text-slate-700">{exchangeResult.user_info.username || "-"}</span>
+                    <span className="font-mono text-slate-700 break-all text-right">{exchangeResult.user_info.username || "-"}</span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-slate-200/50">
                     <span className="text-slate-500">อีเมลองค์กร:</span>
-                    <span className="text-slate-700">{exchangeResult.user_info.email || "-"}</span>
+                    <span className="text-slate-700 break-all text-right">{exchangeResult.user_info.email || "-"}</span>
                   </div>
-                  <div className="flex justify-between py-1">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1">
                     <span className="text-slate-500">แผนก/ฝ่าย:</span>
-                    <span className="font-medium text-slate-800">{exchangeResult.user_info.department || "-"}</span>
+                    <span className="font-medium text-slate-800 break-all text-right">{exchangeResult.user_info.department || "-"}</span>
                   </div>
                 </div>
               </div>
@@ -176,33 +176,33 @@ function CallbackContent() {
               {/* Target Spoke App & Security Info */}
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/70 space-y-3">
                 <div className="flex items-center gap-2 text-slate-700 font-bold text-sm">
-                  <Building className="w-4 h-4 text-blue-600" />
+                  <Building className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>ระบบปลายทาง (Spoke Application)</span>
                 </div>
                 <div className="space-y-2 text-xs">
-                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-slate-200/50">
                     <span className="text-slate-500">ชื่อระบบ:</span>
-                    <span className="font-bold text-slate-800">{exchangeResult.app_name}</span>
+                    <span className="font-bold text-slate-800 break-all text-right">{exchangeResult.app_name}</span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-slate-200/50">
                     <span className="text-slate-500">รหัสระบบ (App Code):</span>
                     <span className="font-mono uppercase px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
                       {exchangeResult.app_code}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-slate-200/50">
                     <span className="text-slate-500">สิทธิ์ในระบบนี้ (Assigned Role):</span>
-                    <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                    <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 break-all text-right">
                       {exchangeResult.user_info.roles?.[exchangeResult.app_code] || "มาตรฐาน (Standard Role)"}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-slate-200/50">
                     <span className="text-slate-500">อัลกอริทึม Token:</span>
-                    <span className="font-mono text-emerald-600 font-semibold">RS256 (Asymmetric JWT)</span>
+                    <span className="font-mono text-emerald-600 font-semibold text-right">RS256 (Asymmetric JWT)</span>
                   </div>
-                  <div className="flex justify-between py-1">
+                  <div className="flex flex-wrap justify-between gap-x-2 py-1">
                     <span className="text-slate-500">อายุ Token:</span>
-                    <span className="text-slate-700">{exchangeResult.expires_in} วินาที (1 ชั่วโมง)</span>
+                    <span className="text-slate-700 text-right">{exchangeResult.expires_in} วินาที (1 ชั่วโมง)</span>
                   </div>
                 </div>
               </div>
@@ -246,22 +246,20 @@ function CallbackContent() {
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
               <Link
                 href="/portal"
-                className="px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+                className="min-h-[44px] flex items-center justify-center px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors text-center"
               >
                 ← กลับไปยัง Employee Portal
               </Link>
 
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => router.push("/portal")}
-                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-md shadow-blue-600/20"
-                >
-                  เสร็จสิ้น (ไปหน้ารวมแอป)
-                </button>
-              </div>
+              <button
+                onClick={() => router.push("/portal")}
+                className="min-h-[44px] flex items-center justify-center px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-md shadow-blue-600/20 cursor-pointer text-center"
+              >
+                เสร็จสิ้น (ไปหน้ารวมแอป)
+              </button>
             </div>
           </div>
         </div>

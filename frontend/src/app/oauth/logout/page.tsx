@@ -60,8 +60,8 @@ function OAuthLogoutContent() {
   }, [postLogoutRedirectUri, fullLogout, router]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#070d1e] via-[#0b1426] to-[#0f2347] flex flex-col items-center justify-center p-4 text-slate-100">
-      <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 rounded-2xl shadow-2xl p-8 max-w-md w-full text-center space-y-4">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#070d1e] via-[#0b1426] to-[#0f2347] flex flex-col items-center justify-center px-4 py-6 text-slate-100">
+      <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 rounded-2xl shadow-2xl p-6 sm:p-8 max-w-md w-full text-center space-y-4">
         <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-cyan-500 shadow-lg mx-auto">
           <ShieldCheck className="w-6 h-6 text-white" />
         </div>
@@ -81,7 +81,7 @@ export default function OAuthLogoutPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#070d1e] flex items-center justify-center text-slate-300 text-sm">
+        <div className="min-h-[100dvh] bg-[#070d1e] flex items-center justify-center px-4 text-center text-slate-300 text-sm">
           กำลังนำทางกลับสู่หน้า SSO Portal...
         </div>
       }

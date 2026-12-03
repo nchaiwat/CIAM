@@ -44,6 +44,7 @@ export default function EmployeeLoginPage() {
   const [securityHoney, setSecurityHoney] = useState("");
   const [loginChallenge, setLoginChallenge] = useState<string | null>(null);
   const mountPerfRef = useRef<number>(0);
+  const usernameInputRef = useRef<HTMLInputElement | null>(null);
 
   const refreshLoginChallenge = async () => {
     try {
@@ -60,6 +61,9 @@ export default function EmployeeLoginPage() {
     mountPerfRef.current = typeof performance !== "undefined" ? performance.now() : 0;
     refreshLoginChallenge();
     if (typeof window !== "undefined") {
+      if (window.innerWidth >= 1024) {
+        usernameInputRef.current?.focus();
+      }
       const params = new URLSearchParams(window.location.search);
       const redir = params.get("redirect");
       const isExpired = params.get("expired") === "1";
@@ -180,7 +184,7 @@ export default function EmployeeLoginPage() {
   };
 
   return (
-    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-white lg:bg-[#081a38] text-slate-800 selection:bg-blue-600 selection:text-white">
+    <div className="min-h-[100dvh] w-full flex flex-col lg:flex-row bg-white lg:bg-[#081a38] text-slate-800 selection:bg-blue-600 selection:text-white">
       {/* ========================================================= */}
       {/* LEFT PANEL: Enterprise Brand Showcase (Hidden on Mobile) */}
       {/* ========================================================= */}
@@ -263,13 +267,20 @@ export default function EmployeeLoginPage() {
       {/* ========================================================= */}
       {/* RIGHT PANEL: Enterprise Login Card (Full on Mobile)       */}
       {/* ========================================================= */}
-      <div className="w-full min-h-screen lg:w-[46%] xl:w-[44%] bg-white flex flex-col justify-center items-center p-6 sm:p-10 lg:p-12 relative overflow-y-auto">
+      <div className="w-full min-h-[100dvh] lg:w-[46%] xl:w-[44%] bg-gradient-to-b from-sky-50/70 via-white to-white lg:bg-none lg:bg-white flex flex-col justify-center items-center px-4 py-6 pb-20 sm:p-10 lg:p-12 relative overflow-y-auto">
         {/* Ambient Top Decorative Line */}
         <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-400" />
 
-        <div className="w-full max-w-[420px] space-y-6 my-auto">
+        <div className="w-full max-w-[420px] space-y-6 my-auto bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-0 sm:bg-transparent sm:border-0 sm:shadow-none sm:rounded-none">
           {/* Header & Official Logo Moved to Right Side */}
           <div className="text-center space-y-3">
+            {/* Mobile-only SSO Pill */}
+            <div className="flex justify-center lg:hidden">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-[11px] font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>Window Asia Single Sign-On</span>
+              </div>
+            </div>
             {/* Official Window Asia Corporate Logo (Emblem + Text) */}
             <div className="flex justify-center pb-1">
               <img
@@ -351,16 +362,20 @@ export default function EmployeeLoginPage() {
                   <User className="w-4 h-4" />
                 </div>
                 <input
+                  ref={usernameInputRef}
                   id="username"
                   name="username"
                   type="text"
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="เช่น Chaiwat.N"
                   disabled={submitting || success}
-                  autoFocus
-                  className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 text-sm placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-xs transition-all disabled:opacity-50"
+                  className="w-full pl-10 pr-4 py-3 sm:py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 text-base sm:text-sm placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-xs transition-all disabled:opacity-50"
                 />
               </div>
             </div>
@@ -379,17 +394,18 @@ export default function EmployeeLoginPage() {
                   name="password"
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
+                  enterKeyHint="go"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="กรอกรหัสผ่านเพื่อเข้าใช้งาน"
                   disabled={submitting || success}
-                  className="w-full pl-10 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 text-sm placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-xs transition-all disabled:opacity-50"
+                  className="w-full pl-10 pr-12 sm:pr-10 py-3 sm:py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 text-base sm:text-sm placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 shadow-xs transition-all disabled:opacity-50"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   tabIndex={-1}
-                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                  className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
                   title={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -398,8 +414,8 @@ export default function EmployeeLoginPage() {
             </div>
 
             {/* Remember Me & Help Links */}
-            <div className="flex items-center justify-between text-xs pt-1">
-              <label className="inline-flex items-center gap-2 text-slate-600 cursor-pointer select-none">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs pt-1">
+              <label className="inline-flex items-center gap-2 py-1.5 text-slate-600 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={rememberMe}
@@ -412,7 +428,7 @@ export default function EmployeeLoginPage() {
               <button
                 type="button"
                 onClick={() => setShowHelpModal(true)}
-                className="text-blue-600 hover:text-blue-800 font-semibold hover:underline cursor-pointer"
+                className="py-1.5 text-blue-600 hover:text-blue-800 font-semibold hover:underline cursor-pointer"
               >
                 ลืมรหัสผ่าน / ช่วยเหลือ?
               </button>
@@ -422,7 +438,7 @@ export default function EmployeeLoginPage() {
             <button
               type="submit"
               disabled={submitting || success}
-              className="w-full mt-2 py-3 px-5 rounded-xl bg-[#0f3468] hover:bg-[#0c2a55] text-white font-bold text-sm shadow-md shadow-blue-900/20 flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="w-full min-h-[48px] mt-2 py-3.5 sm:py-3 px-5 rounded-xl bg-[#0f3468] hover:bg-[#0c2a55] text-white font-bold text-base sm:text-sm shadow-md shadow-blue-900/20 flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {submitting ? (
                 <>
@@ -466,8 +482,14 @@ export default function EmployeeLoginPage() {
       {/* Help Modal: Reset Password & IT Guidance                  */}
       {/* ========================================================= */}
       {showHelpModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-left">
+        <div
+          onClick={() => setShowHelpModal(false)}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-left"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5 text-slate-900 font-bold text-base">
                 <KeyRound className="w-5 h-5 text-blue-600" />
@@ -475,7 +497,7 @@ export default function EmployeeLoginPage() {
               </div>
               <button
                 onClick={() => setShowHelpModal(false)}
-                className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -522,7 +544,7 @@ export default function EmployeeLoginPage() {
               <button
                 type="button"
                 onClick={() => setShowHelpModal(false)}
-                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition-colors cursor-pointer"
               >
                 เข้าใจแล้ว / ปิดหน้าต่าง
               </button>
@@ -535,8 +557,14 @@ export default function EmployeeLoginPage() {
       {/* IT Support LINE QR Code Modal                            */}
       {/* ========================================================= */}
       {showQrModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-center animate-in zoom-in-95 duration-150">
+        <div
+          onClick={() => setShowQrModal(false)}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-sm w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-center animate-in zoom-in-95 duration-150"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 text-slate-900 font-bold text-base">
                 <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
@@ -547,7 +575,7 @@ export default function EmployeeLoginPage() {
               <button
                 type="button"
                 onClick={() => setShowQrModal(false)}
-                className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -559,7 +587,7 @@ export default function EmployeeLoginPage() {
                   <img
                     src="/line-it-support-qr.png"
                     alt="LINE QR Code IT Support"
-                    className="w-48 h-48 object-contain rounded-lg block select-none"
+                    className="w-40 h-40 sm:w-48 sm:h-48 object-contain rounded-lg block select-none"
                   />
                 </div>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#06C755]/10 border border-[#06C755]/30 text-[#06C755] font-bold text-xs">
@@ -582,7 +610,7 @@ export default function EmployeeLoginPage() {
               <button
                 type="button"
                 onClick={() => setShowQrModal(false)}
-                className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition-colors cursor-pointer"
               >
                 เข้าใจแล้ว / ปิดหน้าต่าง
               </button>
@@ -595,7 +623,7 @@ export default function EmployeeLoginPage() {
       <button
         type="button"
         onClick={() => setShowQrModal(true)}
-        className="fixed bottom-4 right-4 z-40 bg-white/95 hover:bg-white text-slate-700 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 rounded-full px-3.5 py-2 shadow-lg flex items-center gap-2 text-xs font-semibold backdrop-blur-md transition-all hover:scale-105 cursor-pointer group"
+        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 min-h-[44px] min-w-[44px] bg-white/95 hover:bg-white text-slate-700 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 rounded-full px-3 sm:px-3.5 py-2.5 sm:py-2 shadow-lg flex items-center justify-center gap-2 text-xs font-semibold backdrop-blur-md transition-all hover:scale-105 cursor-pointer group"
         title="คลิกเพื่อสแกน LINE ติดต่อฝ่ายไอที (IT Support)"
       >
         <div className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center text-white shrink-0 group-hover:scale-110 transition-transform">

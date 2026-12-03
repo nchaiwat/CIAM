@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-03  
 
-**Version:** 2.16.0 (Sprint 75: AD Null-Status Fix, Mass-Disable Circuit Breaker & Unified 04:00/Manual Sync Pipeline + Sprint 74 Enterprise Dev Starter Kit)  
+**Version:** 2.16.0 (Sprint 76: Mobile Responsive Login, OAuth Authorize/Logout & SSO Portal + Sprint 75 AD Sync Safety + Sprint 74 Starter Kit)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
@@ -1924,6 +1924,18 @@ FRONTEND_URL=http://localhost:3000
 * **SAP Business One in Periodic Telegram Health Report (`telegram_service.py`, `api.ts`, `settings/page.tsx`, `AdminProfileModal.tsx`):**
   - `check_full_system_health` และ `send_health_report` (รายงานรอบ 4 ชั่วโมง) รวมผลการตรวจ `SapB1Connector.health_check()` เข้าไว้ในข้อความและสถานะรวม `all_healthy` พร้อมแสดงบน Live Health UI ของ `/settings` และ `AdminProfileModal.tsx`
   - `backend/tests/conftest.py` mock `SapB1Connector.health_check` เพื่อป้องกัน Pytest ยิงจริงไป Production SAP B1 (ทดสอบ 110/110 passed, Frontend `npx tsc --noEmit` 0 errors)
+
+---
+
+## 36. Mobile Responsive Login, OIDC Authorize/Logout & SSO App Portal (Sprint 76)
+
+* **Viewport & Safe Area (`frontend/src/app/layout.tsx`, `globals.css`):**
+  - Export `viewport` (`width: "device-width"`, `initialScale: 1`, `viewportFit: "cover"`) และเพิ่ม `.scrollbar-none` สำหรับแถบกรองแนวนอน
+* **Mobile-Friendly Forms & iOS Auto-Zoom Prevention (`login/page.tsx`, `oauth/authorize/page.tsx`, `oauth/logout/page.tsx`):**
+  - ใช้ `min-h-[100dvh]`, `text-base sm:text-sm` (16px บนมือถือกัน iOS Auto-Zoom), Touch Target `>= 44px`, ปิด Auto-Focus บนมือถือ, ป้ายแบรนด์มือถือ, Error/URL Break-all, และ Modal + Floating IT Button ที่ไม่ชน Safe Area
+* **SSO App Portal & Notification Bell (`portal/page.tsx`, `portal/callback/page.tsx`, `NotificationBell.tsx`):**
+  - Header บนมือถือซ่อนข้อความ User Chip ที่ซ้ำกับคำทักทายแล้วแสดง Department + Session Countdown ในแถบ Badge แทน (`md:hidden`), ช่องค้นหา `text-base sm:text-xs`, ซ่อน Drag Handle บนมือถือ, ปุ่ม Launch/Modal >= 44px, และ `NotificationBell` จำกัดความสูงไม่เกิน `100dvh`
+
 
 
 

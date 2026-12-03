@@ -527,7 +527,7 @@ export default function PortalPage() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col font-sans relative transition-colors duration-300 ${
+      className={`min-h-[100dvh] flex flex-col font-sans relative transition-colors duration-300 ${
         isDark
           ? "bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-100"
           : "bg-gradient-to-br from-sky-100/90 via-sky-50/80 to-blue-100/70 text-slate-800"
@@ -546,19 +546,26 @@ export default function PortalPage() {
 
       {/* ─── 1. Frozen Top Navigation Bar ──────────────────────────────────── */}
       <header
-        className={`fixed top-0 inset-x-0 z-50 backdrop-blur-xl border-b px-4 sm:px-8 h-16 flex items-center justify-between shadow-xs transition-colors ${
+        className={`fixed top-0 inset-x-0 z-50 backdrop-blur-xl border-b px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 shadow-xs transition-colors ${
           isDark ? "bg-slate-900/95 border-slate-800" : "bg-white/95 border-sky-200/80"
         }`}
       >
         {/* Brand Logo & Name */}
-        <div className="flex items-center space-x-3">
-          <div className={`w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-md shadow-blue-500/25 ring-2 ${isDark ? "ring-slate-800" : "ring-white"}`}>
-            <Building2 className="w-5 h-5" />
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-md shadow-blue-500/25 ring-2 shrink-0 ${isDark ? "ring-slate-800" : "ring-white"}`}>
+            <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
-          <div>
-            <div className={`font-black text-sm sm:text-base tracking-tight flex items-center gap-2 ${isDark ? "text-white" : "text-slate-900"}`}>
-              <span>Window Asia</span>
-              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border shadow-2xs ${
+          <div className="min-w-0">
+            <div className={`font-black text-sm sm:text-base tracking-tight flex items-center gap-1.5 sm:gap-2 ${isDark ? "text-white" : "text-slate-900"}`}>
+              <span className="whitespace-nowrap">Window Asia</span>
+              <span className={`sm:hidden text-[10px] font-extrabold px-1.5 py-0.5 rounded-full border shadow-2xs shrink-0 ${
+                isDark
+                  ? "bg-sky-950/80 text-sky-300 border-sky-800"
+                  : "bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 border-blue-200"
+              }`}>
+                SSO
+              </span>
+              <span className={`hidden sm:inline-flex text-[10px] font-extrabold px-2 py-0.5 rounded-full border shadow-2xs shrink-0 ${
                 isDark
                   ? "bg-sky-950/80 text-sky-300 border-sky-800"
                   : "bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 border-blue-200"
@@ -566,28 +573,28 @@ export default function PortalPage() {
                 SSO App Portal
               </span>
             </div>
-            <div className={`text-[11px] font-medium hidden sm:block ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+            <div className={`text-[11px] font-medium hidden md:block ${isDark ? "text-slate-400" : "text-slate-500"}`}>
               ระบบศูนย์รวมแอปพลิเคชัน Single Sign-On
             </div>
           </div>
         </div>
 
         {/* User Profile & Actions */}
-        <div className="flex items-center space-x-2 sm:space-x-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {/* PWA Web Push & Notification Inbox */}
           <NotificationBell variant={isDark ? "dark" : "light"} />
 
           {/* Light / Dark Mode Toggle */}
           <button
             onClick={togglePortalTheme}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
               isDark
                 ? "bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-700"
                 : "bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 border-slate-200"
             }`}
             title={isDark ? "สลับเป็นโหมดสว่าง (Light Mode)" : "สลับเป็นโหมดมืด (Dark Mode)"}
           >
-            {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            {isDark ? <Sun className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> : <Moon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
             <span className="hidden lg:inline">{isDark ? "Light" : "Dark"}</span>
           </button>
 
@@ -610,29 +617,28 @@ export default function PortalPage() {
           {isAdmin && (
             <Link
               href="/"
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98] ${
+              className={`inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-xl text-xs font-bold transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98] ${
                 isDark
                   ? "bg-sky-600 hover:bg-sky-500 text-white"
                   : "bg-slate-900 hover:bg-slate-800 text-white"
               }`}
               title="สลับไปยังหน้าจัดการ Admin Console"
             >
-              <Shield className={`w-3.5 h-3.5 ${isDark ? "text-white" : "text-sky-400"}`} />
+              <Shield className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${isDark ? "text-white" : "text-sky-400"}`} />
               <span className="hidden sm:inline">Admin Console</span>
-              <span className="sm:hidden text-[10px]">Admin</span>
             </Link>
           )}
 
           {/* User Info Chip */}
           <div
-            className={`flex items-center gap-2 pl-2.5 py-1 rounded-full border shadow-2xs pr-1.5 backdrop-blur-sm ${
+            className={`flex items-center gap-1 sm:gap-2 pl-1.5 sm:pl-2.5 pr-1 sm:pr-1.5 py-1 rounded-full border shadow-2xs backdrop-blur-sm ${
               isDark ? "bg-slate-800/90 border-slate-700" : "bg-sky-50/90 border-sky-200/90"
             }`}
           >
-            <div className={`w-7 h-7 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs ring-2 shadow-2xs ${isDark ? "ring-slate-800" : "ring-white"}`}>
+            <div className={`w-7 h-7 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs ring-2 shadow-2xs shrink-0 ${isDark ? "ring-slate-800" : "ring-white"}`}>
               {currentUser?.full_name ? currentUser.full_name.charAt(0) : "U"}
             </div>
-            <div className="text-left text-xs pr-1">
+            <div className="hidden md:block text-left text-xs pr-1">
               <div className={`font-bold leading-tight ${isDark ? "text-slate-100" : "text-slate-900"}`}>
                 {currentUser?.full_name || currentUser?.username || "พนักงาน"}
               </div>
@@ -644,7 +650,7 @@ export default function PortalPage() {
             {/* Show Change Password button ONLY for Local non-AD Accounts */}
             {currentUser && currentUser.is_ad_user === false && (
               <>
-                <div className={`w-px h-4 ${isDark ? "bg-slate-700" : "bg-sky-200"}`} />
+                <div className={`hidden md:block w-px h-4 ${isDark ? "bg-slate-700" : "bg-sky-200"}`} />
                 <button
                   onClick={() => {
                     setNewPassword("");
@@ -653,7 +659,7 @@ export default function PortalPage() {
                     setPasswordSuccess(false);
                     setIsPasswordModalOpen(true);
                   }}
-                  className={`px-1.5 py-1 rounded-full transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-bold ${
+                  className={`min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 px-1.5 py-1 rounded-full transition-colors cursor-pointer flex items-center justify-center gap-1 text-[11px] font-bold ${
                     currentUser.is_password_expired
                       ? "text-rose-700 bg-rose-100 hover:bg-rose-200 animate-pulse border border-rose-300"
                       : currentUser.days_until_password_expiry !== undefined && currentUser.days_until_password_expiry !== null && currentUser.days_until_password_expiry <= 14
@@ -672,10 +678,10 @@ export default function PortalPage() {
                 >
                   <Key className="w-3.5 h-3.5" />
                   {currentUser.is_password_expired && (
-                    <span className="text-[10px] text-rose-700">หมดอายุ</span>
+                    <span className="hidden sm:inline text-[10px] text-rose-700">หมดอายุ</span>
                   )}
                   {!currentUser.is_password_expired && currentUser.days_until_password_expiry !== undefined && currentUser.days_until_password_expiry !== null && currentUser.days_until_password_expiry <= 14 && (
-                    <span className="text-[10px] text-amber-800">{currentUser.days_until_password_expiry} วัน</span>
+                    <span className="hidden sm:inline text-[10px] text-amber-800">{currentUser.days_until_password_expiry} วัน</span>
                   )}
                 </button>
               </>
@@ -683,7 +689,7 @@ export default function PortalPage() {
 
             <button
               onClick={handleLogout}
-              className={`p-1 rounded-full transition-colors cursor-pointer ${
+              className={`min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1 rounded-full transition-colors cursor-pointer flex items-center justify-center ${
                 isDark ? "text-slate-400 hover:text-rose-400 hover:bg-slate-700" : "text-slate-500 hover:text-rose-600 hover:bg-white"
               }`}
               title="ออกจากระบบ"
@@ -695,20 +701,45 @@ export default function PortalPage() {
       </header>
 
       {/* ─── Main Portal Content (Offset for fixed header) ─────────────────── */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-8 space-y-4">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-[4.5rem] sm:pt-20 pb-8 space-y-3.5 sm:space-y-4">
         {/* ─── 2. Compact, Friendly Greeting Bar (No technical jargon) ───────── */}
         <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-2.5 border-b ${isDark ? "border-slate-800" : "border-sky-200/60"}`}>
           <div>
-            <h1 className={`text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2 ${isDark ? "text-white" : "text-slate-900"}`}>
+            <h1 className={`text-lg sm:text-2xl font-black tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2 leading-snug break-words ${isDark ? "text-white" : "text-slate-900"}`}>
               <span>สวัสดี, {currentUser?.full_name || currentUser?.username || "พนักงาน"}</span>
-              <span className="text-xl">👋</span>
+              <span className="text-lg sm:text-xl">👋</span>
             </h1>
             <p className={`text-xs sm:text-sm font-medium mt-0.5 ${isDark ? "text-slate-400" : "text-slate-600"}`}>
-              เลือกระบบงานที่ต้องการเข้าใช้งาน หรือใช้เมาส์ลากการ์ดเพื่อเรียงลำดับตามโปรไฟล์ของคุณ
+              <span className="sm:hidden">เลือกระบบงานที่ต้องการเข้าใช้งานได้ทันที</span>
+              <span className="hidden sm:inline">เลือกระบบงานที่ต้องการเข้าใช้งาน หรือใช้เมาส์ลากการ์ดเพื่อเรียงลำดับตามโปรไฟล์ของคุณ</span>
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {currentUser?.department && (
+              <div
+                className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                  isDark
+                    ? "bg-slate-800/90 border-slate-700 text-slate-300"
+                    : "bg-white/90 border-sky-200 text-slate-700"
+                }`}
+              >
+                <User className="w-3 h-3 text-blue-500" />
+                <span>{currentUser.department}</span>
+              </div>
+            )}
+            <div
+              className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                remainingSeconds <= 300
+                  ? "bg-amber-50 text-amber-800 border-amber-300 animate-pulse"
+                  : isDark
+                  ? "bg-slate-800/90 text-slate-300 border-slate-700"
+                  : "bg-white/90 text-slate-600 border-slate-200/90"
+              }`}
+            >
+              <Clock className={`w-3 h-3 ${remainingSeconds <= 300 ? "text-amber-600" : "text-sky-500"}`} />
+              <span>เซสชัน {formatRemainingTime(remainingSeconds)}</span>
+            </div>
             {appOrder.length > 0 && (
               <button
                 onClick={resetAppOrder}
@@ -738,12 +769,12 @@ export default function PortalPage() {
 
         {/* ─── Compact Search & Category Filter Toolbar ────────────────────── */}
         <div
-          className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 backdrop-blur-md p-2.5 rounded-2xl border shadow-2xs transition-colors ${
+          className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 backdrop-blur-md p-2.5 rounded-2xl border shadow-2xs transition-colors ${
             isDark ? "bg-slate-900/80 border-slate-800" : "bg-white/70 border-sky-200/70"
           }`}
         >
           {/* Category Filter Pills */}
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none">
             {[
               { id: "all", label: "ทั้งหมด" },
               { id: "prod", label: "🏭 การผลิต & คลัง" },
@@ -754,7 +785,7 @@ export default function PortalPage() {
               <button
                 key={cat.id}
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 sm:py-1 rounded-full text-xs font-bold transition-all shrink-0 cursor-pointer ${
                   selectedCategory === cat.id
                     ? isDark
                       ? "bg-sky-600 text-white shadow-xs"
@@ -776,23 +807,23 @@ export default function PortalPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ค้นหาระบบงาน..."
-              className={`w-full pl-8 pr-7 py-1.5 border rounded-full text-xs focus:outline-none focus:border-blue-500 focus:ring-2 shadow-2xs transition-all ${
+              className={`w-full pl-9 sm:pl-8 pr-9 sm:pr-7 py-2.5 sm:py-1.5 border rounded-full text-base sm:text-xs focus:outline-none focus:border-blue-500 focus:ring-2 shadow-2xs transition-all ${
                 isDark
                   ? "bg-slate-800 border-slate-700 text-slate-100 placeholder-slate-400 focus:ring-sky-900"
                   : "bg-white border-slate-200 text-slate-800 placeholder-slate-400 focus:ring-blue-100"
               }`}
             />
-            <div className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+            <div className="absolute left-3 sm:left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
               <Search className="w-3.5 h-3.5" />
             </div>
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery("")}
-                className={`absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full cursor-pointer ${
+                className={`absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-full cursor-pointer ${
                   isDark ? "hover:bg-slate-700 text-slate-400 hover:text-slate-200" : "hover:bg-slate-100 text-slate-400 hover:text-slate-600"
                 }`}
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -813,7 +844,7 @@ export default function PortalPage() {
 
         {/* Loading Skeleton */}
         {loading && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
@@ -837,7 +868,7 @@ export default function PortalPage() {
 
         {/* ─── 3. Compact, Space-Efficient Draggable 4-Column App Cards Grid ─── */}
         {!loading && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
             {filteredApps.map((app) => {
               const theme = getAppTheme(app.app_code);
               const isLaunching = launchingAppCode === app.app_code;
@@ -903,15 +934,15 @@ export default function PortalPage() {
                         : "border-slate-200 bg-slate-50/80 shadow-none"
                       : isVpnConnected
                       ? isDark
-                        ? "border-sky-700/70 hover:border-sky-500 bg-slate-900/90 backdrop-blur-md shadow-md hover:shadow-xl hover:-translate-y-1"
-                        : "border-sky-300 hover:border-sky-400 bg-white/95 backdrop-blur-md shadow-2xs hover:shadow-lg hover:-translate-y-1"
+                        ? "border-sky-700/70 hover:border-sky-500 bg-slate-900/90 backdrop-blur-md shadow-md hover:shadow-xl sm:hover:-translate-y-1"
+                        : "border-sky-300 hover:border-sky-400 bg-white/95 backdrop-blur-md shadow-2xs hover:shadow-lg sm:hover:-translate-y-1"
                       : isVpnLocked
                       ? isDark
                         ? "border-slate-800 bg-slate-900/60 shadow-none opacity-80 hover:opacity-100 hover:border-slate-700"
                         : "border-slate-300/80 bg-slate-100/70 shadow-none opacity-80 hover:opacity-100 hover:border-slate-400"
                       : isDark
-                      ? "bg-slate-900/90 backdrop-blur-md shadow-md hover:shadow-xl hover:-translate-y-1 border-slate-700/90 hover:border-sky-500/70"
-                      : `bg-white/95 backdrop-blur-md shadow-2xs hover:shadow-lg hover:-translate-y-1 border-slate-200/90 ${theme.cardGlow}`
+                      ? "bg-slate-900/90 backdrop-blur-md shadow-md hover:shadow-xl sm:hover:-translate-y-1 border-slate-700/90 hover:border-sky-500/70"
+                      : `bg-white/95 backdrop-blur-md shadow-2xs hover:shadow-lg sm:hover:-translate-y-1 border-slate-200/90 ${theme.cardGlow}`
                   }`}
                 >
                   <div className="space-y-2.5">
@@ -938,7 +969,7 @@ export default function PortalPage() {
                       <div className="flex flex-col items-end gap-1">
                         <div className="flex items-center gap-1">
                           <span
-                            className={`inline-flex items-center justify-center p-0.5 rounded cursor-grab active:cursor-grabbing transition-colors ${
+                            className={`hidden sm:inline-flex items-center justify-center p-0.5 rounded cursor-grab active:cursor-grabbing transition-colors ${
                               isDark ? "text-slate-500 hover:text-slate-300" : "text-slate-400 hover:text-slate-600"
                             }`}
                             title="ลากการ์ดนี้เพื่อสลับลำดับการแสดงผล"
@@ -1056,7 +1087,7 @@ export default function PortalPage() {
                       const displayDesc = match ? match[1].trim() : desc;
                       return (
                         <p
-                          className={`text-xs leading-snug line-clamp-2 min-h-[2.5rem] ${
+                          className={`text-xs leading-snug line-clamp-2 min-h-0 sm:min-h-[2.5rem] ${
                             isUnavailable
                               ? isDark
                                 ? "text-slate-500"
@@ -1083,7 +1114,7 @@ export default function PortalPage() {
                         }
                       }}
                       disabled={isLaunching || isOffline || isSpokeSsoDisabled || isVpnChecking}
-                      className={`w-full py-2.5 px-3 rounded-xl text-xs font-black transition-all shadow-sm flex items-center justify-center gap-1.5 active:scale-[0.98] ${
+                      className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl text-sm sm:text-xs font-black transition-all shadow-sm flex items-center justify-center gap-1.5 active:scale-[0.98] ${
                         isOffline || isSpokeSsoDisabled
                           ? isDark
                             ? "bg-slate-800/80 text-slate-500 border border-slate-700 cursor-not-allowed shadow-none"
@@ -1204,7 +1235,7 @@ export default function PortalPage() {
 
       {/* ─── Clean Minimal Footer ─────────────────────────────────────────── */}
       <footer
-        className={`mt-auto border-t backdrop-blur-md py-3 px-4 text-center text-xs font-medium ${
+        className={`mt-auto border-t backdrop-blur-md py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] px-4 text-center text-xs font-medium ${
           isDark ? "border-slate-800 bg-slate-900/80 text-slate-400" : "border-sky-200/60 bg-white/80 text-slate-500"
         }`}
       >
@@ -1214,7 +1245,7 @@ export default function PortalPage() {
       {/* ─── Password Change Modal (Local Account Only) ────────────────────────── */}
       {isPasswordModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white max-w-md w-full p-6 space-y-4 rounded-2xl border border-slate-200 shadow-2xl relative text-left">
+          <div className="bg-white max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 space-y-4 rounded-2xl border border-slate-200 shadow-2xl relative text-left">
             <div className="flex items-start justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2.5">
                 <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 shrink-0">
@@ -1321,12 +1352,12 @@ export default function PortalPage() {
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="กรอกรหัสผ่านใหม่ (8-16 ตัวอักษร)"
-                      className="w-full px-3 py-2 pr-9 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+                      className="w-full px-3 py-2.5 sm:py-2 pr-10 bg-white border border-slate-300 rounded-lg text-base sm:text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      className="absolute inset-y-0 right-0 w-10 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -1344,7 +1375,7 @@ export default function PortalPage() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="กรอกรหัสผ่านใหม่อีกครั้งให้ตรงกัน"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+                    className="w-full px-3 py-2.5 sm:py-2 bg-white border border-slate-300 rounded-lg text-base sm:text-xs text-slate-900 focus:outline-none focus:border-blue-600"
                   />
                 </div>
 
@@ -1353,7 +1384,7 @@ export default function PortalPage() {
                     <button
                       type="button"
                       onClick={() => setIsPasswordModalOpen(false)}
-                      className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                      className="min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                     >
                       ยกเลิก
                     </button>
@@ -1361,7 +1392,7 @@ export default function PortalPage() {
                   <button
                     type="submit"
                     disabled={passwordSaving}
-                    className="flex items-center space-x-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-0 flex items-center space-x-1.5 px-4 py-2.5 sm:py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer"
                   >
                     {passwordSaving ? (
                       <>

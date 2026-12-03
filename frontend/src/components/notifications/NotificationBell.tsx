@@ -174,7 +174,7 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
             syncPushState();
           }
         }}
-        className={`relative p-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs flex items-center justify-center ${
+        className={`relative w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs flex items-center justify-center ${
           isDark
             ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
             : isSubscribed
@@ -192,7 +192,7 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
       </button>
 
       {open && (
-        <div className="fixed sm:absolute right-2 sm:right-0 left-2 sm:left-auto top-12 sm:top-10 w-auto sm:w-96 bg-white rounded-xl border border-slate-300 shadow-2xl z-50 overflow-hidden text-slate-900">
+        <div className="fixed sm:absolute right-2 sm:right-0 left-2 sm:left-auto top-[4rem] sm:top-10 w-auto sm:w-96 max-h-[calc(100dvh-5rem)] flex flex-col bg-white rounded-xl border border-slate-300 shadow-2xl z-50 overflow-hidden text-slate-900">
           {/* Header & Device Web Push Controls */}
           <div className="p-3 bg-slate-900 text-white space-y-2.5">
             <div className="flex items-center justify-between">
@@ -282,7 +282,7 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
           </div>
 
           {/* Notification Inbox List */}
-          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+          <div className="flex-1 max-h-80 overflow-y-auto divide-y divide-slate-100">
             {loadingInbox && items.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-500 font-medium">
                 กำลังโหลดรายการแจ้งเตือน...

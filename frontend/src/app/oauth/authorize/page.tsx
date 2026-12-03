@@ -224,7 +224,7 @@ function AuthorizeContent() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#070d1e] via-[#0b1426] to-[#0f2347] flex flex-col items-center justify-center p-4 text-slate-100 relative overflow-hidden">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#070d1e] via-[#0b1426] to-[#0f2347] flex flex-col items-center justify-center px-3.5 py-6 sm:p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-slate-100 relative overflow-x-clip">
       {/* Background ambient lighting */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-blue-600/15 rounded-full blur-[120px] pointer-events-none" />
       <div className="absolute bottom-10 right-10 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -232,11 +232,11 @@ function AuthorizeContent() {
       {/* Main Container */}
       <div className="relative z-10 w-full max-w-md">
         {/* Brand Header */}
-        <div className="text-center mb-6 space-y-2">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-cyan-500 shadow-xl shadow-blue-500/30 ring-4 ring-blue-500/20 mb-1">
-            <ShieldCheck className="w-8 h-8 text-white" />
+        <div className="text-center mb-4 sm:mb-6 space-y-2">
+          <div className="inline-flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-cyan-500 shadow-xl shadow-blue-500/30 ring-4 ring-blue-500/20 mb-1">
+            <ShieldCheck className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
           </div>
-          <h1 className="text-xl font-extrabold text-white tracking-tight">
+          <h1 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
             Window Asia Central IAM
           </h1>
           <p className="text-xs text-slate-400">
@@ -245,7 +245,7 @@ function AuthorizeContent() {
         </div>
 
         {/* Card Box */}
-        <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 rounded-2xl shadow-2xl p-6 sm:p-8 space-y-6">
+        <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 rounded-2xl shadow-2xl p-5 sm:p-8 space-y-5 sm:space-y-6">
           {/* Loading Meta State */}
           {loadingMeta && (
             <div className="py-12 text-center space-y-3">
@@ -269,21 +269,21 @@ function AuthorizeContent() {
                 </p>
               </div>
 
-              <div className="text-xs text-slate-400 space-y-1 bg-slate-950/60 p-3 rounded-lg border border-slate-800 font-mono">
-                <div>Client ID: {clientId || "None"}</div>
-                <div className="truncate">Redirect URI: {redirectUri || "None"}</div>
+              <div className="text-[11px] sm:text-xs text-slate-400 space-y-1 bg-slate-950/60 p-3 rounded-lg border border-slate-800 font-mono">
+                <div className="break-all">Client ID: {clientId || "None"}</div>
+                <div className="break-all">Redirect URI: {redirectUri || "None"}</div>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2.5">
                 <button
                   onClick={() => window.history.back()}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors"
+                  className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   ย้อนกลับ
                 </button>
                 <button
                   onClick={handleSwitchAccount}
-                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
+                  className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   สลับบัญชีผู้ใช้
                 </button>
@@ -310,7 +310,7 @@ function AuthorizeContent() {
                 </p>
               </div>
 
-              <div className="w-48 h-1.5 bg-slate-800 rounded-full overflow-hidden mx-auto">
+              <div className="w-full max-w-[12rem] h-1.5 bg-slate-800 rounded-full overflow-hidden mx-auto">
                 <div className="w-full h-full bg-gradient-to-r from-blue-500 via-cyan-400 to-blue-500 animate-pulse" />
               </div>
 
@@ -318,7 +318,7 @@ function AuthorizeContent() {
                 <button
                   type="button"
                   onClick={handleSwitchAccount}
-                  className="text-xs text-slate-400 hover:text-slate-200 underline underline-offset-4 transition-colors cursor-pointer"
+                  className="py-2 px-3 inline-block text-xs text-slate-400 hover:text-slate-200 underline underline-offset-4 transition-colors cursor-pointer"
                 >
                   ไม่ใช่บัญชีของคุณ? สลับบัญชี / เข้าสู่ระบบด้วยบัญชีอื่น
                 </button>
@@ -340,7 +340,7 @@ function AuthorizeContent() {
                   กำลังนำทางกลับสู่ระบบ <span className="text-white font-medium">{meta?.app_name || "เป้าหมาย"}</span>...
                 </p>
               </div>
-              <div className="w-48 h-1.5 bg-slate-800 rounded-full overflow-hidden mx-auto">
+              <div className="w-full max-w-[12rem] h-1.5 bg-slate-800 rounded-full overflow-hidden mx-auto">
                 <div className="w-full h-full bg-gradient-to-r from-blue-500 to-emerald-400 animate-pulse" />
               </div>
             </div>
@@ -351,7 +351,7 @@ function AuthorizeContent() {
             <>
               {/* Spoke Application Banner */}
               <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-slate-300 space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="text-[11px] font-semibold text-blue-400 uppercase tracking-wider">
                     กำลังขอสิทธิ์เข้าสู่ระบบ:
                   </span>
@@ -359,9 +359,9 @@ function AuthorizeContent() {
                     SSO Active
                   </span>
                 </div>
-                <div className="text-sm font-bold text-white flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-blue-400" />
-                  <span>{meta.app_name}</span>
+                <div className="text-sm font-bold text-white flex items-center gap-2 min-w-0">
+                  <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
+                  <span className="break-words min-w-0">{meta.app_name}</span>
                 </div>
               </div>
 
@@ -376,26 +376,32 @@ function AuthorizeContent() {
               {/* Credentials Form */}
               <form onSubmit={handleLogin} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                  <label htmlFor="sso-username" className="text-xs font-semibold text-slate-300 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                     <span>ชื่อผู้ใช้ (AD Username)</span>
                     <span className="text-[11px] text-slate-500 font-normal">เช่น admin, Chaiwat.N</span>
                   </label>
                   <div className="relative">
                     <Fingerprint className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
+                      id="sso-username"
+                      name="username"
                       type="text"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="กรอกชื่อผู้ใช้ (AD Username)..."
                       required
                       autoComplete="username"
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-950/70 border border-slate-700 rounded-xl text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all [color-scheme:dark]"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      className="w-full pl-10 pr-4 py-3 sm:py-2.5 bg-slate-950/70 border border-slate-700 rounded-xl text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all [color-scheme:dark]"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                  <label htmlFor="sso-password" className="text-xs font-semibold text-slate-300 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                     <span>รหัสผ่าน (Password)</span>
                     <span className="text-[11px] text-blue-400/80">
                       รหัสผ่าน Active Directory
@@ -404,19 +410,22 @@ function AuthorizeContent() {
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
+                      id="sso-password"
+                      name="password"
                       type={showPassword ? "text" : "password"}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="กรอกรหัสผ่านของคุณ..."
                       required
                       autoComplete="current-password"
-                      className="w-full pl-10 pr-11 py-2.5 bg-slate-950/70 border border-slate-700 rounded-xl text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all [color-scheme:dark]"
+                      enterKeyHint="go"
+                      className="w-full pl-10 pr-12 py-3 sm:py-2.5 bg-slate-950/70 border border-slate-700 rounded-xl text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all [color-scheme:dark]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       tabIndex={-1}
-                      className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                      className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
                       title={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                       aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                     >
@@ -429,7 +438,7 @@ function AuthorizeContent() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-bold text-sm shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 transition-all active:scale-98 disabled:opacity-70 cursor-pointer"
+                  className="w-full min-h-[48px] py-3.5 sm:py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-bold text-base sm:text-sm shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 transition-all active:scale-98 disabled:opacity-70 cursor-pointer"
                 >
                   {submitting ? (
                     <>
@@ -438,7 +447,9 @@ function AuthorizeContent() {
                     </>
                   ) : (
                     <>
-                      <span>ยืนยันตัวตนและเข้าสู่ระบบ (Sign In)</span>
+                      <span>
+                        ยืนยันตัวตนและเข้าสู่ระบบ <span className="hidden sm:inline">(Sign In)</span>
+                      </span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -462,8 +473,8 @@ export default function AuthorizePage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#070d1e] flex items-center justify-center text-slate-300 text-sm">
-          <RefreshCw className="w-6 h-6 animate-spin text-blue-500 mr-2" />
+        <div className="min-h-[100dvh] bg-[#070d1e] flex items-center justify-center px-4 text-center text-slate-300 text-sm">
+          <RefreshCw className="w-6 h-6 animate-spin text-blue-500 mr-2 shrink-0" />
           กำลังโหลดหน้าต่างยืนยันตัวตน...
         </div>
       }

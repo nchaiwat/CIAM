@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 03 ธันวาคม 2026 (Local Time: 08:36 ICT)  
+> **Date Updated:** 03 ธันวาคม 2026 (Local Time: 11:09 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 125/125 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 75 (AD Null-Status Fix, Mass-Disable Circuit Breaker & Unified 04:00/Manual Sync Pipeline)
+> **Test Integrity:** Backend Pytest: 125/125 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 76 (Mobile Responsive Login, OAuth Authorize/Logout & SSO App Portal)
 
 ---
 
@@ -17,6 +17,17 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0n. **Mobile Responsive Login, OIDC Authorize/Logout & SSO App Portal (Sprint 76):**
+   - **1. Global Viewport & Mobile Scrollbar (`layout.tsx`, `globals.css`):**
+     - กำหนด `viewport` export (`width: "device-width"`, `initialScale: 1`, `viewportFit: "cover"`) รองรับหน้าจอมือถือและ Safe Area (iPhone Notch / Home Indicator) พร้อมคลาส `.scrollbar-none` สำหรับแถบกรองหมวดหมู่แนวนอนบน `/portal`
+   - **2. หน้าเข้าสู่ระบบ `/login` (`frontend/src/app/login/page.tsx`):**
+     - ปรับความสูง `min-h-[100dvh]`, เพิ่มป้ายแบรนด์บนมือถือ (`Window Asia Single Sign-On`), กรอบการ์ดบนจอเล็ก, ตั้งขนาดฟอนต์ Input เป็น `text-base sm:text-sm` (16px บนมือถือเพื่อป้องกัน iOS Safari Auto-Zoom), เพิ่ม Touch Target 44–48px ให้ปุ่ม Eye Toggle และ Submit, ปิด Auto-Focus บนมือถือไม่ให้คีย์บอร์ดเด้งบังหน้าจอ, และปรับ Modals (`showHelpModal`, `showQrModal`) + ปุ่มลอยติดต่อ IT Support ให้รองรับ Safe Area
+   - **3. หน้า OIDC SSO Authorize & Logout (`/oauth/authorize`, `/oauth/logout`):**
+     - ปรับ Layout เป็น `min-h-[100dvh]` + Safe Area Padding, จัด Label + Hint ให้ Wrap ได้บนจอแคบ (360px), เพิ่ม `text-base sm:text-sm` + `autoCapitalize="none"` + Touch Target 44–48px, และปรับ Error Card/Client ID/Redirect URI (`break-all`) + ปุ่มย้อนกลับ/สลับบัญชีให้วางซ้อนลงตัวบนมือถือ
+   - **4. หน้า SSO App Portal (`/portal`, `/portal/callback`, `NotificationBell.tsx`):**
+     - **Portal Header:** ปรับ Header บนมือถือให้กระชับ (`h-14 sm:h-16`) ไม่ล้นจอโดยซ่อนข้อความยาวใน User Chip บนจอมือถือ (เพราะแสดงชื่อใน Greeting Bar ด้านล่างแล้ว) และย้าย Session Timer + แผนก มาแสดงในแถบ Badge ใต้คำทักทายบนมือถือ (`md:hidden`) พร้อมขยายกล่อง Search (`text-base sm:text-xs`), ซ่อนไอคอน Drag Handle บนมือถือ, และทำปุ่มเปิดระบบ/Modal เปลี่ยนรหัสผ่านให้มีขนาดกดง่ายอย่างน้อย 44px
+     - **NotificationBell & Callback:** ปรับ Dropdown `NotificationBell` บนมือถือให้จำกัดความสูง `max-h-[calc(100dvh-5rem)]` และปรับหน้า `/portal/callback` ให้ Break URL/Claims ได้ถูกต้องและวางปุ่มเรียงแนวตั้งบนมือถือ
+   - **5. การตรวจสอบ (Verification):** Frontend TypeScript `npx tsc --noEmit` **0 errors**, `npm run build` ผ่านเรียบร้อย, Backend Pytest **125/125 passed**
 0m. **AD Null-Status Fix, Mass-Disable Circuit Breaker & Unified 04:00/Manual Sync Pipeline (Sprint 75):**
    - **1. แก้บั๊ก AD Gateway ตีความ `Enabled: null` เป็น `false` (สาเหตุที่ 193/210 บัญชีขึ้นปิดใช้งานและบัญชีผีพุ่งเป็น 177):**
      - `ciam-extension.js`: เพิ่ม `userAccountControl` ในคำสั่ง PowerShell `Get-ADUser` และเพิ่ม `resolveAdActive(u)` (ตรวจสอบ boolean/string → Bit 2 `ACCOUNTDISABLE` ของ `userAccountControl` → คืน `null` เมื่ออ่านค่าไม่ได้ แทน `!!null === false`)
