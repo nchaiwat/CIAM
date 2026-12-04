@@ -1,6 +1,6 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-03  
+**Last Updated:** 2026-12-04  
 
 **Version:** 2.16.0 (Sprint 76: Mobile Responsive Login, OAuth Authorize/Logout & SSO Portal + Sprint 75 AD Sync Safety + Sprint 74 Starter Kit)  
 
@@ -1935,6 +1935,15 @@ FRONTEND_URL=http://localhost:3000
   - ใช้ `min-h-[100dvh]`, `text-base sm:text-sm` (16px บนมือถือกัน iOS Auto-Zoom), Touch Target `>= 44px`, ปิด Auto-Focus บนมือถือ, ป้ายแบรนด์มือถือ, Error/URL Break-all, และ Modal + Floating IT Button ที่ไม่ชน Safe Area
 * **SSO App Portal & Notification Bell (`portal/page.tsx`, `portal/callback/page.tsx`, `NotificationBell.tsx`):**
   - Header บนมือถือซ่อนข้อความ User Chip ที่ซ้ำกับคำทักทายแล้วแสดง Department + Session Countdown ในแถบ Badge แทน (`md:hidden`), ช่องค้นหา `text-base sm:text-xs`, ซ่อน Drag Handle บนมือถือ, ปุ่ม Launch/Modal >= 44px, และ `NotificationBell` จำกัดความสูงไม่เกิน `100dvh`
+
+---
+
+## 37. On-Premises DC Task Scheduler S4U Token Gotcha (`03/12/2026`)
+
+* **Gotcha ที่ตรวจพบและยืนยันแล้ว:**
+  - บนเครื่อง Windows Domain Controller หาก Task Scheduler (`NodeJS_Applicaiton` ที่รัน `C:\ADSyncAgent\index.js`) ติ๊กตัวเลือก **`Do not store password. The task will only have access to local computer resources.`** Windows จะรัน Process ด้วย **S4U Token** (ไม่มี Kerberos Ticket ของ Domain) แม้จะติ๊ก `Run with highest privileges` และแสดง Owner เป็น `WA\Chaiwat.N` ก็ตาม
+  - **อาการ:** `Get-ADUser` ผ่าน ADWS จะอ่าน `Enabled` / `userAccountControl` ได้เฉพาะบัญชีใน `OU=IT` ส่วน OU อื่นทั้งหมดจะคืนค่าว่าง (`$null`) ซึ่งใน `ciam-extension.js` เดิมที่ใช้ `Boolean(u.Enabled)` จะตีความเป็น `false` ทั้งหมด
+  - **วิธีป้องกัน:** เอาติ๊ก `Do not store password` ออก (กรอกรหัสผ่านหรือใช้บัญชี `SYSTEM` บนเครื่อง DC) และใช้ `typeof u.Enabled === 'boolean' ? u.Enabled : null` ร่วมกับ AD Sync Mass-Disable Circuit Breaker ใน CIAM (`scheduler.py`)
 
 
 

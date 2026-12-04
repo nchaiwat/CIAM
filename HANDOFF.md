@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 03 ธันวาคม 2026 (Local Time: 11:09 ICT)  
+> **Date Updated:** 04 ธันวาคม 2026 (Local Time: 09:45 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -40,6 +40,9 @@
      - ปรับ Manual Sync Endpoints ทั้งหมด (`POST /applications/sync-all`, `POST /applications/{id}/sync`, `POST /directory/sync-ad`) ให้เรียกใช้ `sync_single_application` / `execute_sync_all` เดียวกันกับรอบ 04:00 น. 100% (HTTP `409 Conflict` เมื่อ Circuit Breaker ทำงาน)
    - **4. เอกสารและการทดสอบ:**
      - อัปเดต `docs/blueprint/02-business-flows.md` และ `03-functions-catalog.md` (พร้อมสำเนาใน `backend/docs/blueprint/`), เพิ่ม `backend/tests/test_ad_sync_safety.py` — Backend Pytest ผ่านครบ **125/125 tests (100%)**
+   - **5. สรุปสาเหตุฝั่ง Windows Domain Controller ที่ยืนยันแล้ว (03/12/2026 Incident RCA & Fix):**
+     - Task Scheduler `NodeJS_Applicaiton` (`C:\ADSyncAgent\`) ติ๊กช่อง **`Do not store password. The task will only have access to local computer resources.`** ไว้ ทำให้เมื่อ `node.exe` รีสตาร์ท (`02/12/2026 13:23:02`) Windows ใช้ **S4U Token** (ไม่มี Kerberos/Domain credential) ส่งผลให้ `Get-ADUser` ผ่าน ADWS คืน `Enabled = $null` / `userAccountControl = $null` สำหรับทุก OU นอกเหนือจาก `OU=IT` (193 บัญชี) และโค้ดเดิม `Boolean(u.Enabled)` แปลง `null` เป็น `false`
+     - วิธีแก้ถาวรบน DC: เอาติ๊ก `Do not store password` ออก (หรือเปลี่ยน User เป็น `SYSTEM`), รีสตาร์ท `node.exe` ผ่าน Task Scheduler, และแก้ `C:\ADSyncAgent\ciam-extension.js` เป็น `is_active: typeof u.Enabled === 'boolean' ? u.Enabled : null,`
 0l. **Window Asia Enterprise Dev Starter Kit & One-Click ZIP Distribution (Sprint 74):**
    - **1. ชุดมาตรฐานองค์กรสำหรับทุกทีม Dev (`starter-kit/` + Mirror `backend/starter-kit/` + Mount `./starter-kit:/app/starter-kit:ro`):**
      - `README.md` (คู่มือเริ่มต้น 5 นาทีสำหรับ Greenfield & Brownfield), `AGENTS_TEMPLATE.md` (กฎเหล็ก AI ประจำ Repo), `GREENFIELD_PROMPT.md` (Prompt เริ่มโปรเจกต์ใหม่), `BROWNFIELD_AUDIT_PROMPT.md` (Prompt สแกนสร้าง Blueprint + Gap Analysis โปรเจกต์เดิม), `GO_LIVE_CHECKLIST.md`, `.github/PULL_REQUEST_TEMPLATE.md`, และเทมเพลต `docs/blueprint/01`–`05` (Zero Secrets)
@@ -501,6 +504,10 @@
 
 ### 0.2 รายการ Git Commits ล่าสุดและแผนงานสำหรับการพัฒนาต่อในรอบหน้า (Next Session Roadmap)
 - **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `501380b`: `feat(ui): make login, sso authorize, and sso portal responsive for mobile` (Sprint 76)
+  - `b912227`: `fix(ad-sync): prevent null AD status overwrite, add mass-disable guard, and unify 04:00/manual sync pipeline` (Sprint 75)
+  - `5153611`: `feat(starter-kit,blueprint): add enterprise dev starter kit templates and zip distribution` (Sprint 74)
+  - `a1e742b`: `docs(handoff): update Sprint 73 commit 03b1f04 and next session roadmap` (Sprint 73)
   - `03b1f04`: `feat(security,blueprint): add clock-skew-proof login challenge and admin-only system blueprint viewer` (Sprint 73)
   - `3216003`: `feat(pwa): add custom CIAM mobile Home Screen app icons (Option 2)` (Sprint 72)
   - `7925275`: `feat(pwa,notifications): implement Enterprise PWA + VAPID Web Push prototype and Notification Inbox` (Sprint 72)
@@ -522,6 +529,9 @@
   - `393efef`: `fix(security): log verified CIAM origin IP 157.173.219.153 on SSO/M2M events and honor X-CIAM-Origin-IP` (Sprint 62)
   - (`main` ปัจจุบันอยู่ที่ `4a92ab1` — รอเปิด/Merge PR จาก `Sec1` เข้า `main` หรือดึง `origin/Sec1` บน `/var/www/Apex`)
 - **แนวทางเมื่อกลับมาพัฒนาต่อรอบหน้า (Pending Issues & Next Session Roadmap):**
+  - **[Deploy Sprint 76 (`web`) & Mobile QA]:** Deploy `web` บน `/var/www/Ciam` และทดสอบ `/login`, `/oauth/authorize`, `/portal` บนมือถือจริง (iOS Safari & Android Chrome)
+  - **[Verify On-Prem DC AD Sync Agent Recovery & Hardening]:** ยืนยันการเอาติ๊ก `Do not store password` ออกจาก Task `NodeJS_Applicaiton`, ทดสอบ `localhost:3100/api/v1/ad/users` คืน `is_active: true` ครบทุก OU, กดซิงก์ AD บน CIAM ให้ยอดบัญชีผีลดกลับมาปกติ (~11), และแก้ `C:\ADSyncAgent\ciam-extension.js` เป็น `typeof u.Enabled === 'boolean' ? u.Enabled : null`
+  - **[Distribute Enterprise Dev Starter Kit v2.16.0]:** แจกจ่าย `WindowAsia_Enterprise_Dev_Starter_Kit_v2.16.0.zip` จาก `/applications` หรือ `/settings/blueprint` ให้ทีม Dev ระบบลูกทุกทีม
   0. **[Sprint 69 Follow-up — Single Source of Truth & Edit Modal Cleanup]:**
      - Deploy โค้ด Sprint 69 (`d2bb774`) บน Production VPS (`/var/www/Ciam`) ทั้ง `api` และ `web` (หากยังไม่ได้ Deploy)
      - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจาก Edit Modal ใน `frontend/src/app/applications/page.tsx` (บรรทัด 1161–1180) หรือพัฒนา API สั่ง Push/Pull Policy ลง Spoke จริง เพื่อไม่ให้ขัดหลัก Single Source of Truth
