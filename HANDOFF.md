@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 05 ธันวาคม 2026 (Local Time: 22:50 ICT)  
+> **Date Updated:** 05 ธันวาคม 2026 (Local Time: 23:00 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -517,6 +517,7 @@
 
 ### 0.2 รายการ Git Commits ล่าสุดและแผนงานสำหรับการพัฒนาต่อในรอบหน้า (Next Session Roadmap)
 - **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `d130007`: `feat: add HR resignation watchtower with auto SSO/Spoke block and daily digest 24h activity report` (Sprint 77)
   - `501380b`: `feat(ui): make login, sso authorize, and sso portal responsive for mobile` (Sprint 76)
   - `b912227`: `fix(ad-sync): prevent null AD status overwrite, add mass-disable guard, and unify 04:00/manual sync pipeline` (Sprint 75)
   - `5153611`: `feat(starter-kit,blueprint): add enterprise dev starter kit templates and zip distribution` (Sprint 74)
@@ -542,6 +543,9 @@
   - `393efef`: `fix(security): log verified CIAM origin IP 157.173.219.153 on SSO/M2M events and honor X-CIAM-Origin-IP` (Sprint 62)
   - (`main` ปัจจุบันอยู่ที่ `4a92ab1` — รอเปิด/Merge PR จาก `Sec1` เข้า `main` หรือดึง `origin/Sec1` บน `/var/www/Apex`)
 - **แนวทางเมื่อกลับมาพัฒนาต่อรอบหน้า (Pending Issues & Next Session Roadmap):**
+  - **[Deploy Sprint 77 (`api` & `web`) + Humansoft Master Seed]:** Deploy ทั้ง `api` (มี `openpyxl` ใหม่ใน `requirements.txt`) และ `web` บน `/var/www/Ciam`, นำเข้าไฟล์รายชื่อพนักงานจาก Humansoft 1 ครั้งผ่านแท็บ **Master Seed** ใน `/offboarding?tab=hr` เพื่อเติม `employee_id` และ `full_name_th` ให้ครบ, จากนั้นทดสอบอัปโหลดไฟล์ลาออกจริงจาก Humansoft (ตรวจสอบ Column Auto-Map, 100% Auto-Block SSO + Force Spoke, Telegram/Web Push alert, และ Circuit Breaker)
+  - **[Verify Upgraded Daily Morning Digest (07:00 น.)]:** กดทดสอบส่ง Daily Email Digest หรือตรวจอีเมลรอบ 07:00 น. ว่าแสดงตารางความเคลื่อนไหว 24 ชม. (สร้างใหม่, ปิดใช้งาน/ลาออก, เปิดคืน, ควบคุมสิทธิ์) และแยก `HR_GHOST` vs `AD_GHOST` ครบถ้วน
+  - **[Phase 2 — Direct Humansoft API / Auto-Sync (Optional)]:** หากฝ่าย HR เปิดใช้งาน Humansoft Open API หรือ Auto-Export รายวัน สามารถเพิ่ม Connector ต่อเข้า `hr_offboarding_service.py` ได้ทันทีโดยใช้ Engine จับคู่และ Auto-Block ชุดเดิม
   - **[Deploy Sprint 76 (`web`) & Mobile QA]:** Deploy `web` บน `/var/www/Ciam` และทดสอบ `/login`, `/oauth/authorize`, `/portal` บนมือถือจริง (iOS Safari & Android Chrome)
   - **[Verify On-Prem DC AD Sync Agent Recovery & Hardening]:** ยืนยันการเอาติ๊ก `Do not store password` ออกจาก Task `NodeJS_Applicaiton`, ทดสอบ `localhost:3100/api/v1/ad/users` คืน `is_active: true` ครบทุก OU, กดซิงก์ AD บน CIAM ให้ยอดบัญชีผีลดกลับมาปกติ (~11), และแก้ `C:\ADSyncAgent\ciam-extension.js` เป็น `typeof u.Enabled === 'boolean' ? u.Enabled : null`
   - **[Distribute Enterprise Dev Starter Kit v2.16.0]:** แจกจ่าย `WindowAsia_Enterprise_Dev_Starter_Kit_v2.16.0.zip` จาก `/applications` หรือ `/settings/blueprint` ให้ทีม Dev ระบบลูกทุกทีม
