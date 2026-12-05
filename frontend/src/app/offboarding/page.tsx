@@ -18,13 +18,17 @@ import {
   RotateCcw,
   ShieldCheck,
   FileCheck2,
+  FileSpreadsheet,
 } from "lucide-react";
 import { ciamApi, OffboardPreview, OffboardExecuteResult, UserListItem } from "@/lib/api";
 import { formatDateTime, formatDate } from "@/lib/date";
+import HrResignationPanel from "@/components/offboarding/HrResignationPanel";
 
 function OffboardingHubContent() {
   const searchParams = useSearchParams();
   const initialUsername = searchParams.get("username") || "";
+  const initialTab = searchParams.get("tab") === "hr" ? "hr" : "single";
+  const [activeTab, setActiveTab] = useState<"single" | "hr">(initialTab);
 
   const [usernameInput, setUsernameInput] = useState(initialUsername);
   const [allUsers, setAllUsers] = useState<UserListItem[]>([]);
@@ -132,7 +136,7 @@ function OffboardingHubContent() {
           </p>
         </div>
 
-        {preview && (
+        {activeTab === "single" && preview && (
           <button
             onClick={handleReset}
             className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-md border border-slate-300 transition-colors w-fit"
@@ -142,6 +146,40 @@ function OffboardingHubContent() {
           </button>
         )}
       </div>
+
+      {/* Main Mode Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <button
+          onClick={() => setActiveTab("single")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold border transition-colors ${
+            activeTab === "single"
+              ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+          }`}
+        >
+          <UserX className="w-4 h-4" />
+          <span>1-Click Offboarding รายบุคคล</span>
+        </button>
+        <button
+          onClick={() => setActiveTab("hr")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold border transition-colors ${
+            activeTab === "hr"
+              ? "bg-rose-700 text-white border-rose-700 shadow-sm"
+              : "bg-white text-slate-700 border-slate-300 hover:bg-rose-50"
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4" />
+          <span>ตรวจสอบพนักงานลาออก (HR / Humansoft Excel)</span>
+        </button>
+      </div>
+
+      {activeTab === "hr" ? (
+        <HrResignationPanel
+          allUsers={allUsers}
+          onUsersRefresh={() => ciamApi.getUsers().then(setAllUsers).catch(console.error)}
+        />
+      ) : (
+        <>
 
       {/* Step 1: Search and Select Target Employee */}
       <div className="bg-white p-6 rounded-lg border-2 border-slate-300 shadow-sm space-y-4">
@@ -549,6 +587,8 @@ function OffboardingHubContent() {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

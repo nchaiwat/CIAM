@@ -9,6 +9,7 @@ from app.models.mapping import AppAccountMapping
 from app.models.audit import IamAuditLog
 from app.models.oauth import OAuthAuthorizationCode
 from app.models.setting import SystemSetting
+from app.models.hr_offboarding import HrResignationBatch, HrResignationRecord
 from sqlalchemy import func
 from app.core.config import settings
 
@@ -53,6 +54,19 @@ def init_db():
                 conn.execute(text("ALTER TABLE master_identities ADD COLUMN exception_approved_by VARCHAR(100);"))
             if "exception_approved_at" not in identity_columns:
                 conn.execute(text("ALTER TABLE master_identities ADD COLUMN exception_approved_at TIMESTAMP;"))
+            if "full_name_th" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN full_name_th VARCHAR(200);"))
+            if "hr_status" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_status VARCHAR(30) DEFAULT 'ACTIVE';"))
+                conn.execute(text("UPDATE master_identities SET hr_status = 'ACTIVE' WHERE hr_status IS NULL;"))
+            if "resignation_date" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN resignation_date DATE;"))
+            if "hr_blocked_at" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_blocked_at TIMESTAMP WITH TIME ZONE;"))
+            if "hr_source" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_source VARCHAR(50);"))
+            if "hr_notes" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_notes VARCHAR(255);"))
 
             # Safe auto-migration for app_account_mappings
             mapping_columns = [c["name"] for c in inspector.get_columns("app_account_mappings")]

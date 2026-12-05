@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 04 ธันวาคม 2026 (Local Time: 09:45 ICT)  
+> **Date Updated:** 05 ธันวาคม 2026 (Local Time: 22:50 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 125/125 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 76 (Mobile Responsive Login, OAuth Authorize/Logout & SSO App Portal)
+> **Test Integrity:** Backend Pytest: 129/129 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 77 (HR Resignation Watchtower & Yesterday/24h Daily Digest Upgrade)
 
 ---
 
@@ -17,6 +17,19 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0o. **HR Resignation Watchtower (Humansoft Excel / Auto SSO+Spoke Block) & Daily Morning Digest 24h Changes Upgrade (Sprint 77):**
+   - **1. HR Resignation Watchtower (`hr_offboarding.py`, `hr_offboarding_service.py`, `identity.py`, `initial_data.py`):**
+     - ขยายตาราง `master_identities` เพิ่ม `full_name_th`, `hr_status` (`ACTIVE`/`RESIGNED_PENDING`/`RESIGNED`), `resignation_date`, `hr_blocked_at`, `hr_source`, `hr_notes` และสร้างตาราง `hr_resignation_batches` กับ `hr_resignation_records` พร้อม Safe Auto-Migration
+     - สร้างตัวอ่านไฟล์ `.xlsx`/`.csv` จาก **Humansoft** (`openpyxl`) แบบ **ไม่สนลำดับคอลัมน์ (Order-Independent)** พร้อม Auto-Detect หัวตาราง, จำ Template คอลัมน์, ตัดคำนำหน้าไทย (`นาย`/`นาง`/`นางสาว`/`น.ส.`/`ว่าที่ ร.ต.`), และแปลงวันที่ พ.ศ.↔ค.ศ. อัตโนมัติ
+     - **4-Tier Confidence Matcher:** จับคู่ 100% จาก `employee_id` หรือ `full_name_th` (เท่านั้นจึงจะ Auto-Block), แนะนำ Top 3 ผู้ต้องสงสัยเมื่อ `<100%` (`NEEDS_REVIEW` + จำชื่อไทยถาวรเมื่อ Admin ผูกบัญชี), รองรับ Master Seed เติมชื่อไทย/รหัสพนักงานโดยไม่ปิดบัญชีใดๆ
+     - **Auto-Block SSO + Force Spoke + Safety Circuit Breaker:** เมื่อ Match 100% และถึง/เลยวันลาออก ระบบปิด `AdminUser.is_active`, เพิกถอน Web Push, ตั้ง `hr_status="RESIGNED"`, Force `deprovision()` ทุก Spoke ที่เกี่ยวข้อง (Mode A + Mode C `DISABLE_USER` Queue + CIAM Authority Lock `HR_OFFBOARDING`), ส่ง Telegram + Web Push Alert, และคิววันลาออกอนาคตให้ Scheduler ตรวจทุก 5 นาที พร้อม Mass-Block Circuit Breaker (≥ 10 คน และ ≥ 10%)
+     - **Hard Guards ข้ามจุดเข้าใช้งาน:** ปิดช่องโหว่ใน `auth.py`, `oidc_service.py`, `oauth.py` (ทั้ง session/launch/rdp พร้อมป้องกัน Bearer token ของผู้ลาออกตกเป็น anonymous), `deps.py`, และ `scheduler.py` (`_sync_admin_user_status_from_ad` ห้ามกู้คืนสิทธิ์ผู้ที่ `hr_status == "RESIGNED"` แม้ AD ยังเปิด), พร้อมตรวจจับ **`HR_GHOST`** ใน `reconciliation.py` และ `directory.py`
+   - **2. อัปเกรด Daily Morning Digest Email & Sync Audit Trail (`scheduler.py`, `daily_digest_service.py`):**
+     - เพิ่มการบันทึก Audit Log รายบัญชีระหว่างการซิงก์ AD และ Spoke (`AD_ACCOUNT_DISCOVERED`, `AD_ACCOUNT_ENABLED`, `AD_ACCOUNT_DISABLED`, `SPOKE_ACCOUNT_DISCOVERED`)
+     - อัปเกรด `collect_daily_digest_metrics` และ `render_daily_digest_html` ให้สรุปทุกการเปลี่ยนแปลงบัญชีในรอบ 24 ชม. (ตั้งแต่เมื่อวานจนถึงรอบซิงก์ 04:00 น.) แยก 4 กลุ่ม (`สร้างบัญชีใหม่`, `ปิดใช้งาน/ลาออก`, `เปิดใช้งานคืน`, `ควบคุมสิทธิ์`) พร้อมตารางรายละเอียดและแยก **`HR_GHOST` vs `AD_GHOST`**
+   - **3. Frontend HR Watchtower UI (`HrResignationPanel.tsx`, `offboarding/page.tsx`, `directory/page.tsx`, `lib/api.ts`):**
+     - เพิ่มแท็บ **"ตรวจสอบพนักงานลาออก (HR / Humansoft Excel)"** บน `/offboarding` (รองรับ Deep-Link `?tab=hr`) ครบทั้ง Preview + Override คอลัมน์, Inline Linker, Watchlist (`HR-Ghost`), Master Seed, ประวัติ Batch & ตั้งค่า Guardrail และแสดงชื่อไทย + ป้าย `🚨 HR ลาออก` / `⏳ รอลาออก` ใน `/directory`
+   - **4. การตรวจสอบ (Verification):** Backend Pytest **129/129 passed** (`test_hr_offboarding.py` + `test_daily_email_digest.py`), Frontend TypeScript `npx tsc --noEmit` **0 errors**, `npm run build` ผ่านเรียบร้อย
 0n. **Mobile Responsive Login, OIDC Authorize/Logout & SSO App Portal (Sprint 76):**
    - **1. Global Viewport & Mobile Scrollbar (`layout.tsx`, `globals.css`):**
      - กำหนด `viewport` export (`width: "device-width"`, `initialScale: 1`, `viewportFit: "cover"`) รองรับหน้าจอมือถือและ Safe Area (iPhone Notch / Home Indicator) พร้อมคลาส `.scrollbar-none` สำหรับแถบกรองหมวดหมู่แนวนอนบน `/portal`

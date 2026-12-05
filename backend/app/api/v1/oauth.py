@@ -188,6 +188,11 @@ def authorize_seamless(
         ident = db.query(MasterIdentity).filter(
             MasterIdentity.username.ilike(current_user.username)
         ).first()
+        if ident and getattr(ident, "hr_status", "ACTIVE") == "RESIGNED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"บัญชี '{current_user.username}' ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR"
+            )
         if ident and not ident.is_active_in_ad:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -361,6 +366,12 @@ def get_portal_apps(
         ConnectedApplication.sso_enabled == True
     ).order_by(ConnectedApplication.id.asc())
 
+    if not current_user and request.headers.get("authorization"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="เซสชันหมดอายุหรือบัญชีถูกระงับสิทธิ์การใช้งาน"
+        )
+
     if current_user and current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
         # Find employee's MasterIdentity
         ident = db.query(MasterIdentity).filter(
@@ -520,8 +531,22 @@ def launch_portal_app(
         )
 
     # Validate authorization for normal employees
+    if not current_user and request.headers.get("authorization"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="เซสชันหมดอายุหรือบัญชีถูกระงับสิทธิ์การใช้งาน"
+        )
     launch_username = "admin"
     if current_user:
+        if current_user.username.lower() not in {"admin", "superadmin"}:
+            hr_ident = db.query(MasterIdentity).filter(
+                func.lower(MasterIdentity.username) == current_user.username.lower()
+            ).first()
+            if hr_ident and getattr(hr_ident, "hr_status", "ACTIVE") == "RESIGNED":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"บัญชี '{current_user.username}' ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR"
+                )
         if current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
             ident = db.query(MasterIdentity).filter(
                 func.lower(MasterIdentity.username) == current_user.username.lower()
@@ -747,8 +772,22 @@ def download_rdp_file(
         )
 
     # Entitlement authorization check
+    if not current_user and request.headers.get("authorization"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="เซสชันหมดอายุหรือบัญชีถูกระงับสิทธิ์การใช้งาน"
+        )
     target_username = ""
     if current_user:
+        if current_user.username.lower() not in {"admin", "superadmin"}:
+            hr_ident = db.query(MasterIdentity).filter(
+                func.lower(MasterIdentity.username) == current_user.username.lower()
+            ).first()
+            if hr_ident and getattr(hr_ident, "hr_status", "ACTIVE") == "RESIGNED":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"บัญชี '{current_user.username}' ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR"
+                )
         if current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
             ident = db.query(MasterIdentity).filter(
                 func.lower(MasterIdentity.username) == current_user.username.lower()

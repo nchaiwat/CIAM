@@ -1,4 +1,5 @@
 import asyncio
+import html as html_lib
 import json
 import logging
 import re
@@ -392,22 +393,33 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         MasterIdentity.exception_type == "LOCAL_ACCOUNT"
     ).count()
 
-    # 2. Ghost Accounts / Discrepancies
+    # 2. Ghost Accounts / Discrepancies (separated into AD-Ghost vs HR-Ghost)
     discrepancies = find_account_discrepancies(db)
     ghost_accounts_data = []
-    for d in discrepancies[:25]:  # limit to top 25 for email
+    hr_ghost_accounts_data = []
+    ad_ghost_accounts_data = []
+    for d in discrepancies[:30]:  # limit to top 30 for email
         u_name = getattr(d, "username", None) or (d.get("username") if isinstance(d, dict) else "-")
         f_name = getattr(d, "full_name", None) or (d.get("full_name") if isinstance(d, dict) else "-")
         dept = getattr(d, "department", None) or (d.get("department") if isinstance(d, dict) else "-")
         app_n = getattr(d, "app_name", None) or (d.get("app_name") if isinstance(d, dict) else "ยังค้างในระบบลูก")
-        ghost_accounts_data.append({
+        g_type = getattr(d, "ghost_type", None) or (d.get("ghost_type") if isinstance(d, dict) else "AD_GHOST") or "AD_GHOST"
+        reason_txt = getattr(d, "reason", None) or (d.get("reason") if isinstance(d, dict) else "")
+        item = {
             "username": u_name,
             "full_name": f_name,
             "department": dept or "-",
-            "ad_status": "🔴 ปิดใช้งานใน AD",
+            "ad_status": "🟡 AD ยังเปิด (HR ลาออกแล้ว)" if g_type == "HR_GHOST" else "🔴 ปิดใช้งานใน AD",
             "active_spokes": [app_n],
-            "spokes_text": app_n
-        })
+            "spokes_text": app_n,
+            "ghost_type": g_type,
+            "reason": reason_txt,
+        }
+        ghost_accounts_data.append(item)
+        if g_type == "HR_GHOST":
+            hr_ghost_accounts_data.append(item)
+        else:
+            ad_ghost_accounts_data.append(item)
 
     # 3. Connected Spoke Applications
     apps = db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True).all()
@@ -453,26 +465,121 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         sync_status = sv.get("last_status", "IDLE")
         sync_last_run = sv.get("last_run_at")
 
-    # 6. Past 24-Hour Security Audit Events
-    recent_offboardings = (
+    # 6. Past 24-Hour Security & Account Change Audit Events (Yesterday + overnight 04:00 sync)
+    created_action_types = {
+        "PROVISION_USER",
+        "CREATE_LOCAL_PORTAL_ACCOUNT",
+        "AD_ACCOUNT_DISCOVERED",
+        "SPOKE_ACCOUNT_DISCOVERED",
+        "AGENT_CMD_PROVISION_USER",
+    }
+    disabled_action_types = {
+        "OFFBOARD_USER",
+        "DEPROVISION_USER",
+        "DISPATCH_DEPROVISION",
+        "HR_AUTO_BLOCK_RESIGNED",
+        "DISABLE_SPOKE_ACCESS",
+        "AD_ACCOUNT_DISABLED",
+        "AGENT_CMD_DISABLE_USER",
+    }
+    enabled_action_types = {
+        "ENABLE_USER",
+        "ENABLE_SPOKE_ACCESS",
+        "AD_ACCOUNT_ENABLED",
+        "AGENT_CMD_ENABLE_USER",
+    }
+    governance_action_types = {
+        "APPROVE_EXCEPTION",
+        "REVOKE_EXCEPTION",
+        "SPOKE_OVERRIDE_REJECTED",
+        "LOCK_SPOKE_ACCESS",
+        "UNLOCK_SPOKE_ACCESS",
+        "HR_MASS_BLOCK_GUARD_TRIGGERED",
+        "AD_SYNC_MASS_DISABLE_BLOCKED",
+        "HR_BLOCK_CLEARED",
+        "HR_RESIGNATION_SCHEDULED",
+        "HR_IDENTITY_LINKED",
+    }
+    all_relevant_types = (
+        created_action_types
+        | disabled_action_types
+        | enabled_action_types
+        | governance_action_types
+        | {"SPOKE_STATUS_CHANGED"}
+    )
+
+    recent_logs = (
         db.query(IamAuditLog)
         .filter(
-            IamAuditLog.action_type.in_(["DEPROVISION_USER", "DISPATCH_DEPROVISION"]),
-            IamAuditLog.created_at >= since_24h
+            IamAuditLog.action_type.in_(list(all_relevant_types)),
+            IamAuditLog.created_at >= since_24h,
         )
         .order_by(desc(IamAuditLog.created_at))
         .all()
     )
 
-    offboardings_data = []
-    for ob in recent_offboardings:
-        offboardings_data.append({
-            "target_username": ob.target_username or "-",
-            "actor": ob.actor_username or "System",
-            "reason": ob.reason or "-",
-            "status": ob.status or "SUCCESS",
-            "timestamp": ob.created_at.strftime("%H:%M") if ob.created_at else "-"
-        })
+    created_accounts: List[Dict[str, Any]] = []
+    disabled_accounts: List[Dict[str, Any]] = []
+    enabled_accounts: List[Dict[str, Any]] = []
+    governance_events: List[Dict[str, Any]] = []
+    all_changes: List[Dict[str, Any]] = []
+    offboardings_data: List[Dict[str, Any]] = []
+
+    def _fmt_bkk(dt: Optional[datetime]) -> str:
+        if not dt:
+            return "-"
+        aware = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        return aware.astimezone(BANGKOK_TZ).strftime("%d/%m %H:%M")
+
+    for log in recent_logs:
+        act = (log.action_type or "").upper()
+        new_st = (log.new_status or "").upper()
+
+        if act in created_action_types:
+            cat = "CREATED"
+            cat_label = "🟢 สร้างบัญชีใหม่"
+            cat_color = "#15803d"
+            cat_bg = "#dcfce7"
+        elif act in disabled_action_types or (act == "SPOKE_STATUS_CHANGED" and new_st == "DISABLED"):
+            cat = "DISABLED"
+            cat_label = "🔴 ปิดใช้งาน / ลาออก"
+            cat_color = "#b91c1c"
+            cat_bg = "#fee2e2"
+        elif act in enabled_action_types or (act == "SPOKE_STATUS_CHANGED" and new_st == "ACTIVE"):
+            cat = "ENABLED"
+            cat_label = "🔵 เปิดใช้งานคืน"
+            cat_color = "#1d4ed8"
+            cat_bg = "#dbeafe"
+        else:
+            cat = "GOVERNANCE"
+            cat_label = "🟠 ควบคุมสิทธิ์"
+            cat_color = "#b45309"
+            cat_bg = "#fef3c7"
+
+        item = {
+            "category": cat,
+            "category_label": cat_label,
+            "category_color": cat_color,
+            "category_bg": cat_bg,
+            "action_type": act,
+            "target_username": log.target_username or "-",
+            "affected_app_code": (log.affected_app_code or "-").upper(),
+            "actor": log.actor_username or "System",
+            "reason": log.reason or "-",
+            "status": log.status or "SUCCESS",
+            "timestamp": _fmt_bkk(log.created_at),
+        }
+        all_changes.append(item)
+        if cat == "CREATED":
+            created_accounts.append(item)
+        elif cat == "DISABLED":
+            disabled_accounts.append(item)
+            if act in {"OFFBOARD_USER", "DEPROVISION_USER", "DISPATCH_DEPROVISION", "HR_AUTO_BLOCK_RESIGNED"}:
+                offboardings_data.append(item)
+        elif cat == "ENABLED":
+            enabled_accounts.append(item)
+        else:
+            governance_events.append(item)
 
     # Recent Admin Setting modifications
     admin_actions_count = (
@@ -511,6 +618,7 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "inactive_ad": inactive_ad,
             "local_accounts": local_accounts_count,
             "ghost_accounts_count": len(discrepancies),
+            "hr_ghost_accounts_count": len([d for d in discrepancies if getattr(d, "ghost_type", "AD_GHOST") == "HR_GHOST"]),
             "connected_apps_total": len(apps),
             "connected_apps_online": online_count,
             "connected_apps_offline": offline_count,
@@ -522,6 +630,8 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "message": ad_health.message,
         },
         "ghost_accounts": ghost_accounts_data,
+        "hr_ghost_accounts": hr_ghost_accounts_data,
+        "ad_ghost_accounts": ad_ghost_accounts_data,
         "connected_apps": apps_data,
         "daily_sync": {
             "status": sync_status,
@@ -532,6 +642,16 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "offboardings_count": len(offboardings_data),
             "offboardings": offboardings_data,
             "admin_actions_count": admin_actions_count,
+            "total_changes_count": len(all_changes),
+            "created_count": len(created_accounts),
+            "created_accounts": created_accounts,
+            "disabled_count": len(disabled_accounts),
+            "disabled_accounts": disabled_accounts,
+            "enabled_count": len(enabled_accounts),
+            "enabled_accounts": enabled_accounts,
+            "governance_count": len(governance_events),
+            "governance_events": governance_events,
+            "all_changes": all_changes,
         }
     }
 
@@ -552,14 +672,18 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
     ghost_rows = ""
     if ghosts:
         for g in ghosts:
+            is_hr_g = g.get("ghost_type") == "HR_GHOST"
+            badge_bg = "#fef3c7" if is_hr_g else "#fee2e2"
+            badge_fg = "#b45309" if is_hr_g else "#b91c1c"
+            badge_label = f"HR-Ghost: {g['spokes_text']}" if is_hr_g else g['spokes_text']
             ghost_rows += f"""
             <tr style="border-bottom: 1px solid #f1f5f9;">
-              <td style="padding: 10px 12px; font-weight: 600; color: #1e293b;">{g['username']}</td>
-              <td style="padding: 10px 12px; color: #475569;">{g['full_name']}</td>
-              <td style="padding: 10px 12px; color: #475569;">{g['department']}</td>
+              <td style="padding: 10px 12px; font-weight: 600; color: #1e293b;">{html_lib.escape(str(g['username']))}</td>
+              <td style="padding: 10px 12px; color: #475569;">{html_lib.escape(str(g['full_name']))}</td>
+              <td style="padding: 10px 12px; color: #475569;">{html_lib.escape(str(g['department']))}</td>
               <td style="padding: 10px 12px;">
-                <span style="display: inline-block; background-color: #fee2e2; color: #b91c1c; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 9999px;">
-                  {g['spokes_text']}
+                <span style="display: inline-block; background-color: {badge_bg}; color: {badge_fg}; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 9999px;">
+                  {html_lib.escape(str(badge_label))}
                 </span>
               </td>
             </tr>
@@ -595,15 +719,98 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
         </tr>
         """
 
-    # Offboarding summary
-    offboard_text = ""
-    if past_24h["offboardings_count"] > 0:
-        offboard_text = f"<p style='margin: 0 0 8px 0; color: #1e293b; font-size: 13px;'>มีการตัดสิทธิ์พนักงานรวม <strong>{past_24h['offboardings_count']}</strong> ท่านในรอบ 24 ชั่วโมงที่ผ่านมา:</p><ul style='margin: 0; padding-left: 20px; font-size: 12px; color: #475569;'>"
-        for ob in past_24h["offboardings"][:5]:
-            offboard_text += f"<li><strong>{ob['target_username']}</strong> ({ob['reason']}) โดย {ob['actor']} เวลา {ob['timestamp']}</li>"
-        offboard_text += "</ul>"
+    # Past 24 hours account changes summary (Created / Disabled / Enabled / Governance)
+    created_cnt = past_24h.get("created_count", 0)
+    disabled_cnt = past_24h.get("disabled_count", 0)
+    enabled_cnt = past_24h.get("enabled_count", 0)
+    gov_cnt = past_24h.get("governance_count", 0)
+    all_changes = past_24h.get("all_changes") or []
+    total_changes_cnt = past_24h.get("total_changes_count", len(all_changes))
+
+    changes_rows = ""
+    if all_changes:
+        for ch in all_changes[:40]:
+            changes_rows += f"""
+            <tr style="border-bottom: 1px solid #f1f5f9;">
+              <td style="padding: 8px 10px;">
+                <span style="display: inline-block; background-color: {ch['category_bg']}; color: {ch['category_color']}; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 9999px; white-space: nowrap;">
+                  {html_lib.escape(str(ch['category_label']))}
+                </span>
+              </td>
+              <td style="padding: 8px 10px; font-weight: 600; color: #1e293b;">{html_lib.escape(str(ch['target_username']))}</td>
+              <td style="padding: 8px 10px; color: #475569; font-size: 11px;">{html_lib.escape(str(ch['affected_app_code']))}</td>
+              <td style="padding: 8px 10px; color: #475569; font-size: 11px;">{html_lib.escape(str(ch['actor']))}</td>
+              <td style="padding: 8px 10px; color: #64748b; font-size: 11px;">{html_lib.escape(str(ch['reason'])[:90])}</td>
+              <td style="padding: 8px 10px; color: #64748b; font-size: 11px; white-space: nowrap;">{html_lib.escape(str(ch['timestamp']))}</td>
+            </tr>
+            """
+        if len(all_changes) > 40:
+            changes_rows += f"""
+            <tr>
+              <td colspan="6" style="padding: 8px 12px; text-align: center; color: #64748b; font-size: 11px; background-color: #f8fafc;">
+                …และรายการเพิ่มเติมอีก {len(all_changes) - 40} รายการ (ดูทั้งหมดได้ที่หน้า Audit Trail)
+              </td>
+            </tr>
+            """
     else:
-        offboard_text = "<p style='margin: 0; color: #64748b; font-size: 13px;'>ไม่มีรายการตัดสิทธิ์พนักงานในรอบ 24 ชั่วโมงที่ผ่านมา</p>"
+        changes_rows = """
+        <tr>
+          <td colspan="6" style="padding: 14px; text-align: center; color: #64748b; font-size: 12px;">
+            ไม่มีรายการสร้าง ปิด หรือเปลี่ยนแปลงสถานะบัญชีในรอบ 24 ชั่วโมงที่ผ่านมา
+          </td>
+        </tr>
+        """
+
+    offboard_text = f"""
+      <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 10px;">
+        <tr>
+          <td width="25%" style="padding-right: 4px;">
+            <div style="background-color: #dcfce7; border: 1px solid #86efac; border-radius: 6px; padding: 8px; text-align: center;">
+              <div style="font-size: 16px; font-weight: 800; color: #15803d;">+{created_cnt}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #166534;">สร้างบัญชีใหม่</div>
+            </div>
+          </td>
+          <td width="25%" style="padding: 0 2px;">
+            <div style="background-color: #fee2e2; border: 1px solid #fca5a5; border-radius: 6px; padding: 8px; text-align: center;">
+              <div style="font-size: 16px; font-weight: 800; color: #b91c1c;">{disabled_cnt}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #991b1b;">ปิดใช้งาน / ลาออก</div>
+            </div>
+          </td>
+          <td width="25%" style="padding: 0 2px;">
+            <div style="background-color: #dbeafe; border: 1px solid #93c5fd; border-radius: 6px; padding: 8px; text-align: center;">
+              <div style="font-size: 16px; font-weight: 800; color: #1d4ed8;">{enabled_cnt}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #1e40af;">เปิดใช้งานคืน</div>
+            </div>
+          </td>
+          <td width="25%" style="padding-left: 4px;">
+            <div style="background-color: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; padding: 8px; text-align: center;">
+              <div style="font-size: 16px; font-weight: 800; color: #b45309;">{gov_cnt}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #92400e;">ควบคุมสิทธิ์</div>
+            </div>
+          </td>
+        </tr>
+      </table>
+      <div style="font-size: 12px; color: #475569; margin-bottom: 8px;">
+        รวมความเคลื่อนไหวทั้งหมด <strong>{total_changes_cnt}</strong> รายการ (ครอบคลุมตั้งแต่เมื่อวานจนถึงรอบซิงก์ 04:00 น.):
+      </div>
+      <div style="border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; background-color: #ffffff;">
+        <table width="100%" cellpadding="0" cellspacing="0" style="font-size: 11px; text-align: left; border-collapse: collapse;">
+          <thead>
+            <tr style="background-color: #f1f5f9; color: #475569; border-bottom: 1px solid #e2e8f0;">
+              <th style="padding: 7px 10px; font-weight: 700;">ประเภท</th>
+              <th style="padding: 7px 10px; font-weight: 700;">บัญชีผู้ใช้</th>
+              <th style="padding: 7px 10px; font-weight: 700;">ระบบ</th>
+              <th style="padding: 7px 10px; font-weight: 700;">ผู้ดำเนินการ</th>
+              <th style="padding: 7px 10px; font-weight: 700;">รายละเอียด</th>
+              <th style="padding: 7px 10px; font-weight: 700;">เวลา</th>
+            </tr>
+          </thead>
+          <tbody>
+            {changes_rows}
+          </tbody>
+        </table>
+      </div>
+    """
 
     html = f"""
     <!DOCTYPE html>
@@ -1172,10 +1379,12 @@ async def send_daily_digest_email(
         except Exception as wp_err:
             logger.debug("Web Push daily digest dispatch skipped: %s", wp_err)
 
+        p24 = metrics.get("past_24h_activity", {})
         text_fallback = (
             f"Central IAM Daily Security Digest - {metrics['report_date_thai']}\n"
             f"สถานะ: {metrics['risk_label']}\n"
-            f"ตัวตนทั้งหมด: {metrics['kpi']['total_identities']} | Active AD: {metrics['kpi']['active_ad']} | บัญชีผี: {ghost_count}\n"
+            f"ตัวตนทั้งหมด: {metrics['kpi']['total_identities']} | Active AD: {metrics['kpi']['active_ad']} | บัญชีผี: {ghost_count} (HR-Ghost: {metrics['kpi'].get('hr_ghost_accounts_count', 0)})\n"
+            f"ความเคลื่อนไหว 24 ชม.: สร้างใหม่ {p24.get('created_count', 0)} | ปิดใช้งาน/ลาออก {p24.get('disabled_count', 0)} | เปิดใช้งานคืน {p24.get('enabled_count', 0)} | ควบคุมสิทธิ์ {p24.get('governance_count', 0)}\n"
             f"ระบบลูกออนไลน์: {metrics['kpi']['connected_apps_online']}/{metrics['kpi']['connected_apps_total']}\n"
             f"เข้าใช้งานคอนโซล: https://ciam.windowasia.com\n"
         )

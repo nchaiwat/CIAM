@@ -19,6 +19,7 @@ export interface DiscrepancyItem {
   ad_status: string;
   app_status: string;
   reason: string;
+  ghost_type?: "AD_GHOST" | "HR_GHOST" | string;
 }
 
 export interface ActivityItem {
@@ -145,12 +146,17 @@ export interface UserListItem {
   employee_id: string | null;
   username: string;
   full_name: string;
+  full_name_th?: string | null;
   email: string | null;
   department: string | null;
   telephone: string | null;
   telegram_id?: string | null;
   is_active_in_ad: boolean;
   last_login_ad_at: string | null;
+  hr_status?: "ACTIVE" | "RESIGNED_PENDING" | "RESIGNED" | string;
+  resignation_date?: string | null;
+  hr_blocked_at?: string | null;
+  hr_source?: string | null;
   created_at?: string | null;
   last_access_at?: string | null;
   days_since_last_access?: number | null;
@@ -371,6 +377,30 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
   }
 }
 
+async function fetchMultipart<T>(endpoint: string, formData: FormData): Promise<T> {
+  const url = `${API_BASE_URL}${endpoint}`;
+  const token = typeof window !== "undefined" ? localStorage.getItem("ciam_token") : null;
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: formData,
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const errBody = await res.text();
+    let errorMsg = `API Error [${res.status}]: ${errBody}`;
+    try {
+      const parsed = JSON.parse(errBody);
+      if (parsed.detail) {
+        errorMsg = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail);
+      }
+    } catch {}
+    throw new Error(errorMsg);
+  }
+  return await res.json();
+}
+
 export const ciamApi = {
   // Dashboard
   getDashboardSummary: () => fetchApi<DashboardSummary>("/dashboard/summary"),
@@ -493,6 +523,68 @@ export const ciamApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  // HR Resignation Watchtower (Humansoft Excel / HRM)
+  getHrConfig: () => fetchApi<HrConfigOut>("/hr-offboarding/config"),
+
+  updateHrConfig: (payload: HrConfigUpdatePayload) =>
+    fetchApi<HrConfigOut>("/hr-offboarding/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  uploadHrResignationPreview: (file: File, columnOverrides?: Record<string, string | null>, sourceType = "HUMANSOFT_EXCEL") => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("source_type", sourceType);
+    if (columnOverrides) {
+      fd.append("column_overrides", JSON.stringify(columnOverrides));
+    }
+    return fetchMultipart<HrBatchDetailOut>("/hr-offboarding/upload-preview", fd);
+  },
+
+  commitHrBatch: (batchId: number, payload: HrBatchCommitPayload) =>
+    fetchApi<HrBatchCommitResult>(`/hr-offboarding/batches/${batchId}/commit`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  linkHrRecord: (recordId: number, payload: { identity_id: number; enforce_now?: boolean }) =>
+    fetchApi<HrRecordOut>(`/hr-offboarding/records/${recordId}/link`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  dismissHrRecord: (recordId: number) =>
+    fetchApi<HrRecordOut>(`/hr-offboarding/records/${recordId}/dismiss`, {
+      method: "POST",
+    }),
+
+  uploadHrMasterSeed: (file: File, columnOverrides?: Record<string, string | null>) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (columnOverrides) {
+      fd.append("column_overrides", JSON.stringify(columnOverrides));
+    }
+    return fetchMultipart<HrMasterSeedResult>("/hr-offboarding/master-seed", fd);
+  },
+
+  getHrBatches: (limit = 20) => fetchApi<HrBatchSummaryOut[]>(`/hr-offboarding/batches?limit=${limit}`),
+
+  getHrBatchDetail: (batchId: number) => fetchApi<HrBatchDetailOut>(`/hr-offboarding/batches/${batchId}`),
+
+  getHrWatchList: () => fetchApi<HrWatchListItem[]>("/hr-offboarding/watch-list"),
+
+  enforceHrIdentity: (identityId: number) =>
+    fetchApi<any>(`/hr-offboarding/identities/${identityId}/enforce`, {
+      method: "POST",
+    }),
+
+  clearHrBlock: (identityId: number) =>
+    fetchApi<{ identity_id: number; username: string; hr_status: string; message: string }>(
+      `/hr-offboarding/identities/${identityId}/clear-block`,
+      { method: "POST" }
+    ),
 
   // Applications
   getApplications: () => fetchApi<ConnectedApp[]>("/applications"),
@@ -1359,6 +1451,144 @@ export interface StarterKitManifestResponse {
   total_files: number;
   viewer_username: string;
   files: StarterKitFileItem[];
+}
+
+export interface HrConfigOut {
+  auto_block_on_100_match: boolean;
+  scheduled_cutoff_time: string;
+  circuit_breaker_min_count: number;
+  circuit_breaker_max_ratio: number;
+  notify_telegram: boolean;
+  notify_web_push: boolean;
+  saved_column_preset: Record<string, any>;
+  hrm_provider: string;
+}
+
+export interface HrConfigUpdatePayload {
+  auto_block_on_100_match?: boolean;
+  scheduled_cutoff_time?: string;
+  circuit_breaker_min_count?: number;
+  circuit_breaker_max_ratio?: number;
+  notify_telegram?: boolean;
+  notify_web_push?: boolean;
+  saved_column_preset?: Record<string, any>;
+  hrm_provider?: string;
+}
+
+export interface HrSuggestedCandidate {
+  identity_id: number;
+  username: string;
+  full_name: string;
+  full_name_th?: string | null;
+  employee_id?: string | null;
+  department?: string | null;
+  is_active_in_ad: boolean;
+  score: number;
+  reason?: string | null;
+}
+
+export interface HrRecordOut {
+  id: number;
+  batch_id: number;
+  row_number: number;
+  employee_id_raw?: string | null;
+  first_name_th?: string | null;
+  last_name_th?: string | null;
+  full_name_th?: string | null;
+  department_raw?: string | null;
+  resignation_date?: string | null;
+  resignation_date_raw?: string | null;
+  match_confidence: number;
+  match_method: string;
+  matched_identity_id?: number | null;
+  matched_username?: string | null;
+  matched_full_name?: string | null;
+  matched_department?: string | null;
+  matched_is_active_in_ad?: boolean | null;
+  matched_hr_status?: string | null;
+  suggested_candidates: HrSuggestedCandidate[];
+  enforcement_status: string;
+  sso_blocked: boolean;
+  spokes_disabled_count: number;
+  spokes_queued_count: number;
+  spokes_failed_count: number;
+  enforcement_details?: Record<string, any> | null;
+  enforced_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface HrBatchSummaryOut {
+  id: number;
+  batch_code: string;
+  source_type: string;
+  filename: string;
+  uploaded_by: string;
+  total_rows: number;
+  matched_exact_count: number;
+  needs_review_count: number;
+  unmatched_count: number;
+  auto_blocked_count: number;
+  scheduled_count: number;
+  circuit_breaker_triggered: boolean;
+  status: string;
+  column_mapping: Record<string, string | null>;
+  available_headers: string[];
+  created_at?: string | null;
+  committed_at?: string | null;
+}
+
+export interface HrBatchDetailOut {
+  batch: HrBatchSummaryOut;
+  records: HrRecordOut[];
+  circuit_breaker_warning?: string | null;
+}
+
+export interface HrBatchCommitPayload {
+  auto_enforce_exact: boolean;
+  force_override_circuit_breaker: boolean;
+  save_column_preset: boolean;
+  immediate_on_same_day: boolean;
+}
+
+export interface HrBatchCommitResult {
+  batch: HrBatchSummaryOut;
+  enforced_count: number;
+  scheduled_count: number;
+  already_inactive_count: number;
+  needs_review_count: number;
+  unmatched_count: number;
+  failed_count: number;
+  circuit_breaker_blocked: boolean;
+  circuit_breaker_message?: string | null;
+  notifications_sent: Record<string, any>;
+  records: HrRecordOut[];
+}
+
+export interface HrWatchListItem {
+  identity_id: number;
+  username: string;
+  full_name: string;
+  full_name_th?: string | null;
+  employee_id?: string | null;
+  department?: string | null;
+  hr_status: string;
+  resignation_date?: string | null;
+  hr_blocked_at?: string | null;
+  hr_source?: string | null;
+  is_active_in_ad: boolean;
+  active_spokes_count: number;
+  active_spokes: string[];
+  is_hr_ghost: boolean;
+}
+
+export interface HrMasterSeedResult {
+  total_rows: number;
+  matched_count: number;
+  updated_count: number;
+  unmatched_count: number;
+  detected_mapping: Record<string, string | null>;
+  available_headers: string[];
+  sample_updated: Array<{ username: string; employee_id?: string | null; full_name_th?: string | null }>;
 }
 
 

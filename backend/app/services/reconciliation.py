@@ -52,7 +52,16 @@ def find_account_discrepancies(db: Session) -> List[DiscrepancyItem]:
             continue
 
         # Ghost Account Rule: Employee is inactive/disabled in Active Directory
-        if not identity.is_active_in_ad:
+        # OR flagged RESIGNED by HR Watchtower while still active in Spoke
+        is_hr_resigned = getattr(identity, "hr_status", "ACTIVE") == "RESIGNED"
+        if not identity.is_active_in_ad or is_hr_resigned:
+            g_type = "HR_GHOST" if (is_hr_resigned and identity.is_active_in_ad) else "AD_GHOST"
+            ad_stat = "ACTIVE (HR RESIGNED)" if (is_hr_resigned and identity.is_active_in_ad) else "DISABLED"
+            rsn = (
+                f"HR แจ้งลาออกแล้ว ({identity.resignation_date}) แต่บัญชี {app.app_name} ยังเปิดใช้งานอยู่"
+                if g_type == "HR_GHOST"
+                else f"Account still active in {app.app_name} but employee is disabled in AD"
+            )
             results.append(
                 DiscrepancyItem(
                     identity_id=identity.id,
@@ -61,10 +70,44 @@ def find_account_discrepancies(db: Session) -> List[DiscrepancyItem]:
                     department=identity.department,
                     app_code=app.app_code,
                     app_name=app.app_name,
-                    ad_status="DISABLED",
+                    ad_status=ad_stat,
                     app_status="ACTIVE",
-                    reason=f"Account still active in {app.app_name} but employee is disabled in AD"
+                    reason=rsn,
+                    ghost_type=g_type,
                 )
             )
+
+    # Also detect HR-Ghost where employee is RESIGNED in HR and still ACTIVE in Active Directory
+    # (even if all Spoke apps are already disabled)
+    already_hr_ad_ids = {
+        r.identity_id for r in results if r.ghost_type == "HR_GHOST" and (r.app_code or "").lower() == "ad"
+    }
+    hr_resigned_active_ad = (
+        db.query(MasterIdentity)
+        .filter(
+            MasterIdentity.hr_status == "RESIGNED",
+            MasterIdentity.is_active_in_ad == True,
+        )
+        .all()
+    )
+    for ident in hr_resigned_active_ad:
+        if ident.id in already_hr_ad_ids:
+            continue
+        if getattr(ident, "is_approved_exception", False):
+            continue
+        results.append(
+            DiscrepancyItem(
+                identity_id=ident.id,
+                username=ident.username,
+                full_name=ident.full_name,
+                department=ident.department,
+                app_code="ad",
+                app_name="Active Directory (HR-Ghost)",
+                ad_status="ACTIVE (HR RESIGNED)",
+                app_status="ACTIVE",
+                reason=f"HR แจ้งลาออกแล้ว ({ident.resignation_date}) แต่บัญชียังเปิดใช้งานใน Active Directory",
+                ghost_type="HR_GHOST",
+            )
+        )
 
     return results

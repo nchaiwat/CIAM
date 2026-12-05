@@ -230,6 +230,7 @@ def list_users(
                 func.lower(MasterIdentity.username).like(st_low),
                 MasterIdentity.full_name.ilike(st),
                 func.lower(MasterIdentity.full_name).like(st_low),
+                MasterIdentity.full_name_th.ilike(st),
                 MasterIdentity.employee_id.ilike(st),
                 MasterIdentity.department.ilike(st),
                 func.lower(MasterIdentity.department).like(st_low),
@@ -376,7 +377,11 @@ def list_users(
             m.is_active_in_app and not getattr(m, "is_approved_exception", False)
             for m, _ in mappings
         )
-        has_disc = is_ad and (not effective_ad_active) and has_unapproved_active_spoke and not is_identity_exception
+        is_hr_resigned = getattr(identity, "hr_status", "ACTIVE") == "RESIGNED"
+        has_disc = (
+            (is_ad and (not effective_ad_active) and has_unapproved_active_spoke and not is_identity_exception)
+            or (is_hr_resigned and (effective_ad_active or has_unapproved_active_spoke) and not is_identity_exception)
+        )
 
         # Apply has_ghost filter if requested
         if has_ghost is not None:
@@ -394,12 +399,17 @@ def list_users(
             employee_id=identity.employee_id,
             username=identity.username,
             full_name=identity.full_name,
+            full_name_th=getattr(identity, "full_name_th", None),
             email=clean_email,
             department=clean_dept,
             telephone=identity.telephone,
             telegram_id=identity.telegram_id,
             is_active_in_ad=effective_ad_active if is_ad else False,
             last_login_ad_at=identity.last_login_ad_at if is_ad else None,
+            hr_status=getattr(identity, "hr_status", "ACTIVE") or "ACTIVE",
+            resignation_date=getattr(identity, "resignation_date", None),
+            hr_blocked_at=getattr(identity, "hr_blocked_at", None),
+            hr_source=getattr(identity, "hr_source", None),
             created_at=created_at,
             last_access_at=last_access,
             days_since_last_access=days_since_access,
@@ -483,7 +493,15 @@ def get_user_detail(
     is_identity_exception = bool(getattr(identity, "is_approved_exception", False))
     has_approved_mapping_exception = any(getattr(m, "is_approved_exception", False) for m, _ in mappings)
     is_exception = is_identity_exception or has_approved_mapping_exception
-    has_disc = is_ad and (not effective_ad_active) and has_active_spoke and not is_exception
+    has_unapproved_active_spoke = any(
+        m.is_active_in_app and not getattr(m, "is_approved_exception", False)
+        for m, _ in mappings
+    )
+    is_hr_resigned = getattr(identity, "hr_status", "ACTIVE") == "RESIGNED"
+    has_disc = (
+        (is_ad and (not effective_ad_active) and has_unapproved_active_spoke and not is_exception)
+        or (is_hr_resigned and (effective_ad_active or has_unapproved_active_spoke) and not is_exception)
+    )
     exc_type = getattr(identity, "exception_type", None) or next((getattr(m, "exception_type", None) for m, _ in mappings if getattr(m, "is_approved_exception", False)), None)
     exc_reason = getattr(identity, "exception_reason", None) or next((getattr(m, "exception_reason", None) for m, _ in mappings if getattr(m, "is_approved_exception", False)), None)
     exc_approved_by = getattr(identity, "exception_approved_by", None) or next((getattr(m, "exception_approved_by", None) for m, _ in mappings if getattr(m, "is_approved_exception", False)), None)
@@ -494,12 +512,17 @@ def get_user_detail(
         employee_id=identity.employee_id,
         username=identity.username,
         full_name=identity.full_name,
+        full_name_th=getattr(identity, "full_name_th", None),
         email=clean_email,
         department=clean_dept,
         telephone=identity.telephone,
         telegram_id=identity.telegram_id,
         is_active_in_ad=effective_ad_active if is_ad else False,
         last_login_ad_at=identity.last_login_ad_at if is_ad else None,
+        hr_status=getattr(identity, "hr_status", "ACTIVE") or "ACTIVE",
+        resignation_date=getattr(identity, "resignation_date", None),
+        hr_blocked_at=getattr(identity, "hr_blocked_at", None),
+        hr_source=getattr(identity, "hr_source", None),
         created_at=created_at,
         last_access_at=last_access,
         days_since_last_access=days_since_access,

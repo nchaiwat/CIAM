@@ -108,6 +108,11 @@ def _sync_admin_user_status_from_ad(db: Session, identity: MasterIdentity) -> No
     )
     if not linked_admin:
         return
+    if getattr(identity, "hr_status", "ACTIVE") == "RESIGNED":
+        if linked_admin.is_active:
+            linked_admin.is_active = False
+            logger.info("AD Sync: Kept AdminUser '%s' disabled due to HR RESIGNED status", linked_admin.username)
+        return
     if identity.is_active_in_ad is False and linked_admin.is_active:
         linked_admin.is_active = False
         logger.info("AD Sync: Deactivated AdminUser '%s' because AD identity is disabled", linked_admin.username)
@@ -192,7 +197,7 @@ def recalculate_all_mapping_discrepancies(db: Session) -> int:
             and not is_local
             and is_corp
             and mapping.is_active_in_app
-            and not identity.is_active_in_ad
+            and (not identity.is_active_in_ad or getattr(identity, "hr_status", "ACTIVE") == "RESIGNED")
         ):
             target_status = "DISCREPANCY"
         else:
@@ -257,6 +262,14 @@ def persist_spoke_inventory(
     synced_count = 0
     now = datetime.now(timezone.utc)
     is_ad_item = (app.app_code or "").lower() == "ad"
+    had_existing_ad = db.query(MasterIdentity.id).limit(1).count() > 0
+    had_existing_app_mappings = (
+        db.query(AppAccountMapping.id)
+        .filter(AppAccountMapping.application_id == app.id)
+        .limit(1)
+        .count()
+        > 0
+    )
 
     # Deduplicate incoming accounts by username to guard against duplicate entries
     # (e.g. pfSense accounts present in both FreeRADIUS and Local user database)
@@ -421,11 +434,38 @@ def persist_spoke_inventory(
             )
             db.add(identity)
             db.flush()
+            if is_ad_item and had_existing_ad:
+                db.add(IamAuditLog(
+                    actor_username=actor_username,
+                    action_type="AD_ACCOUNT_DISCOVERED",
+                    target_username=uname,
+                    affected_app_code="ad",
+                    previous_status="NONE",
+                    new_status="ACTIVE" if is_active else "DISABLED",
+                    execution_mode=app.connector_type,
+                    ip_address=client_ip,
+                    reason=f"ตรวจพบบัญชีพนักงานใหม่ใน Active Directory ({item.get('full_name') or uname})",
+                    status="SUCCESS",
+                ))
         else:
             if is_ad_item:
                 if not status_unknown:
+                    old_ad_active = bool(identity.is_active_in_ad)
                     identity.is_active_in_ad = is_active
                     _sync_admin_user_status_from_ad(db, identity)
+                    if old_ad_active != is_active:
+                        db.add(IamAuditLog(
+                            actor_username=actor_username,
+                            action_type="AD_ACCOUNT_ENABLED" if is_active else "AD_ACCOUNT_DISABLED",
+                            target_username=identity.username,
+                            affected_app_code="ad",
+                            previous_status="ACTIVE" if old_ad_active else "DISABLED",
+                            new_status="ACTIVE" if is_active else "DISABLED",
+                            execution_mode=app.connector_type,
+                            ip_address=client_ip,
+                            reason=f"Active Directory Sync ตรวจพบการ{'เปิดใช้งาน' if is_active else 'ปิดใช้งาน'}บัญชี",
+                            status="SUCCESS",
+                        ))
                 else:
                     # Unknown attribute from AD agent: preserve existing status rather than flipping to False
                     is_active = bool(identity.is_active_in_ad)
@@ -528,6 +568,19 @@ def persist_spoke_inventory(
                 created_at=now
             )
             db.add(mapping)
+            if not is_ad_item and had_existing_app_mappings:
+                db.add(IamAuditLog(
+                    actor_username=f"SYNC:{app.app_code.upper()}",
+                    action_type="SPOKE_ACCOUNT_DISCOVERED",
+                    target_username=uname,
+                    affected_app_code=app.app_code,
+                    previous_status="NONE",
+                    new_status="ACTIVE" if is_active else "DISABLED",
+                    execution_mode=app.connector_type,
+                    ip_address=client_ip,
+                    reason=f"ตรวจพบบัญชีใหม่ใน {app.app_name} ({act_desc})",
+                    status="SUCCESS",
+                ))
         else:
             mapping.spoke_status_updated_at = spoke_updated_dt
 
@@ -622,9 +675,23 @@ def persist_spoke_inventory(
         for stale in stale_mappings:
             if is_ad_item:
                 if stale.identity:
+                    was_active = bool(stale.identity.is_active_in_ad)
                     logger.info("AD Sync: User '%s' removed from AD. Setting is_active_in_ad = False", stale.app_username)
                     stale.identity.is_active_in_ad = False
                     _sync_admin_user_disabled_from_ad(db, stale.identity)
+                    if was_active:
+                        db.add(IamAuditLog(
+                            actor_username=actor_username,
+                            action_type="AD_ACCOUNT_DISABLED",
+                            target_username=stale.identity.username,
+                            affected_app_code="ad",
+                            previous_status="ACTIVE",
+                            new_status="DISABLED",
+                            execution_mode=app.connector_type,
+                            ip_address=client_ip,
+                            reason="ไม่พบบัญชีใน Active Directory ระหว่างการซิงก์ (ปรับสถานะเป็นปิดใช้งาน)",
+                            status="SUCCESS",
+                        ))
                 db.delete(stale)
             elif is_provisionable_sso:
                 # 🛡️ Protection against disappearing accounts (ONLY for Provisionable SSO Apps):
@@ -663,6 +730,18 @@ def persist_spoke_inventory(
                 logger.info("AD Sync: User '%s' is no longer in Active Directory. Setting is_active_in_ad = False", m_id.username)
                 m_id.is_active_in_ad = False
                 _sync_admin_user_disabled_from_ad(db, m_id)
+                db.add(IamAuditLog(
+                    actor_username=actor_username,
+                    action_type="AD_ACCOUNT_DISABLED",
+                    target_username=m_id.username,
+                    affected_app_code="ad",
+                    previous_status="ACTIVE",
+                    new_status="DISABLED",
+                    execution_mode=app.connector_type,
+                    ip_address=client_ip,
+                    reason="ไม่พบบัญชีใน Active Directory ระหว่างการซิงก์ (ปรับสถานะเป็นปิดใช้งาน)",
+                    status="SUCCESS",
+                ))
             db.flush()
 
         all_app_mappings = (
@@ -1146,6 +1225,7 @@ async def run_scheduler_worker():
     """
     logger.info("Central IAM Daily Scheduler worker initialized (Timezone: Asia/Bangkok)")
     last_pending_retry_at: Optional[datetime] = None
+    last_hr_due_check_at: Optional[datetime] = None
     while True:
         try:
             await asyncio.sleep(15)
@@ -1232,6 +1312,15 @@ async def run_scheduler_worker():
                         await retry_pending_provisions(db)
                 except Exception as retry_err:
                     logger.warning("Error retrying pending Mode A provisions: %s", retry_err)
+
+                # 7. Enforce scheduled HR resignations when resignation_date & cutoff time arrive (every 5 minutes)
+                try:
+                    if last_hr_due_check_at is None or (now_bkk - last_hr_due_check_at).total_seconds() >= 300:
+                        last_hr_due_check_at = now_bkk
+                        from app.services.hr_offboarding_service import process_due_hr_resignations
+                        await process_due_hr_resignations(db)
+                except Exception as hr_sched_err:
+                    logger.warning("Error processing scheduled HR resignations: %s", hr_sched_err)
             finally:
                 db.close()
         except asyncio.CancelledError:

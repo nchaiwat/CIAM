@@ -5,6 +5,7 @@ from app.models.mapping import AppAccountMapping
 from app.models.audit import IamAuditLog
 from app.models.setting import SystemSetting
 from app.models.web_push import WebPushSubscription, InAppNotification
+from app.models.hr_offboarding import HrResignationBatch, HrResignationRecord
 
 __all__ = [
     "AdminUser",
@@ -15,5 +16,7 @@ __all__ = [
     "SystemSetting",
     "WebPushSubscription",
     "InAppNotification",
+    "HrResignationBatch",
+    "HrResignationRecord",
 ]
 

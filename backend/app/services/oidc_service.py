@@ -102,6 +102,13 @@ def verify_employee_credentials(
     # 1. Check if it's an AdminUser logging in locally
     admin = db.query(AdminUser).filter(AdminUser.username.ilike(clean_username)).first()
     if admin and verify_password(password, admin.hashed_password):
+        if clean_username.lower() not in {"admin", "superadmin"}:
+            hr_ident = db.query(MasterIdentity).filter(MasterIdentity.username.ilike(clean_username)).first()
+            if hr_ident and getattr(hr_ident, "hr_status", "ACTIVE") == "RESIGNED":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="บัญชีนี้ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR กรุณาติดต่อฝ่ายเทคโนโลยีสารสนเทศหรือฝ่ายบุคคล"
+                )
         if not admin.is_active:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -119,6 +126,11 @@ def verify_employee_credentials(
 
     # 2. Check MasterIdentity
     identity = db.query(MasterIdentity).filter(MasterIdentity.username.ilike(clean_username)).first()
+    if identity and getattr(identity, "hr_status", "ACTIVE") == "RESIGNED":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="บัญชีนี้ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR กรุณาติดต่อฝ่ายเทคโนโลยีสารสนเทศหรือฝ่ายบุคคล"
+        )
     if identity and not identity.is_active_in_ad:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

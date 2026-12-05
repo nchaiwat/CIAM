@@ -426,12 +426,31 @@ def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_d
             is_default_admin = clean_username.lower() in ["admin", "superadmin", "chaiwat.n"]
 
             # Ensure AdminUser record exists for access token & profile resolution
+            ident = db.query(MasterIdentity).filter(MasterIdentity.username.ilike(clean_username)).first()
+            if ident and getattr(ident, "hr_status", "ACTIVE") == "RESIGNED" and clean_username.lower() not in {"admin", "superadmin"}:
+                if user and user.is_active:
+                    user.is_active = False
+                db.add(IamAuditLog(
+                    actor_username=f"user:{clean_username}",
+                    action_type="HR_RESIGNED_LOGIN_BLOCKED",
+                    target_username=clean_username,
+                    affected_app_code="SSO",
+                    execution_mode="PASSWORD_AUTH",
+                    ip_address=client_ip,
+                    status="FAILED",
+                    reason=f"Blocked AD login for HR-resigned employee (resignation_date={ident.resignation_date})",
+                    details=f"User-Agent: {user_agent}"
+                ))
+                db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="บัญชีนี้ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR กรุณาติดต่อฝ่ายเทคโนโลยีสารสนเทศหรือฝ่ายบุคคล"
+                )
             try:
                 if not user:
                     from app.core.security import hash_password
                     import secrets
 
-                    ident = db.query(MasterIdentity).filter(MasterIdentity.username.ilike(clean_username)).first()
                     full_name = ident.full_name if ident else clean_username
                     email = ident.email if ident else f"{clean_username.lower()}@windowasia.com"
                     user_role = "SUPER_ADMIN" if is_default_admin else "PORTAL_USER"
@@ -514,7 +533,29 @@ def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_d
             detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
         )
 
-    # 4. Account Inactive Check
+    # 4. Account Inactive Check & HR Resignation Guard
+    if clean_username.lower() not in {"admin", "superadmin"}:
+        hr_ident = db.query(MasterIdentity).filter(MasterIdentity.username.ilike(clean_username)).first()
+        if hr_ident and getattr(hr_ident, "hr_status", "ACTIVE") == "RESIGNED":
+            if user and user.is_active:
+                user.is_active = False
+            db.add(IamAuditLog(
+                actor_username=f"user:{clean_username}",
+                action_type="HR_RESIGNED_LOGIN_BLOCKED",
+                target_username=clean_username,
+                affected_app_code="SSO",
+                execution_mode="PASSWORD_AUTH",
+                ip_address=client_ip,
+                status="FAILED",
+                reason=f"Blocked login for HR-resigned employee (resignation_date={hr_ident.resignation_date})",
+                details=f"User-Agent: {user_agent}"
+            ))
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="บัญชีนี้ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR กรุณาติดต่อฝ่ายเทคโนโลยีสารสนเทศหรือฝ่ายบุคคล"
+            )
+
     if not user.is_active:
         db.add(IamAuditLog(
             actor_username=f"user:{user.username}",

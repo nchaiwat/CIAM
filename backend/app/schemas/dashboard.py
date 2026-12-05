@@ -17,9 +17,10 @@ class DiscrepancyItem(BaseModel):
     department: Optional[str] = None
     app_code: str
     app_name: str
-    ad_status: str # 'DISABLED' or 'NOT_IN_AD'
+    ad_status: str # 'DISABLED', 'NOT_IN_AD', or 'ACTIVE (HR RESIGNED)'
     app_status: str # 'ACTIVE'
     reason: str
+    ghost_type: Optional[str] = "AD_GHOST" # 'AD_GHOST' | 'HR_GHOST'
 
 class ActivityItem(BaseModel):
     id: int

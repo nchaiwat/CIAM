@@ -1394,9 +1394,28 @@ function DirectoryPageContent() {
                           {user.full_name.charAt(0)}
                         </div>
                         <div>
-                          <div className="font-bold text-slate-900 flex items-center space-x-1.5">
+                          <div className="font-bold text-slate-900 flex items-center space-x-1.5 flex-wrap">
                             <span>{user.full_name}</span>
+                            {user.full_name_th && (
+                              <span className="text-xs font-medium text-slate-600">({user.full_name_th})</span>
+                            )}
                             {renderRoleBadge(user.username)}
+                            {user.hr_status === "RESIGNED" && (
+                              <span
+                                title={`HR แจ้งลาออกแล้ว (วันที่มีผล: ${user.resignation_date || "-"})`}
+                                className="bg-rose-100 text-rose-900 border border-rose-300 px-1.5 py-0.2 rounded text-[10px] font-black"
+                              >
+                                🚨 HR ลาออก
+                              </span>
+                            )}
+                            {user.hr_status === "RESIGNED_PENDING" && (
+                              <span
+                                title={`รอวันที่มีผลลาออก: ${user.resignation_date || "-"}`}
+                                className="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[10px] font-bold"
+                              >
+                                ⏳ รอลาออก
+                              </span>
+                            )}
                             {user.is_ad_account === false && (
                               <span
                                 className="bg-slate-200 text-slate-700 border border-slate-300 px-1.5 py-0.2 rounded text-[10px] font-bold"

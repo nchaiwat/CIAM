@@ -754,5 +754,126 @@ def test_offboard_deactivates_admin_user():
         db.close()
 
 
+def test_daily_digest_includes_yesterday_account_changes_and_hr_ghost():
+    """Verify morning digest collects yesterday/24h created, disabled, re-enabled, governance, and HR-Ghost items."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import func
+    from app.models.identity import MasterIdentity
+
+    db = SessionLocal()
+    test_u = "digest.changes.test"
+    now_utc = datetime.now(timezone.utc)
+    yesterday_utc = now_utc - timedelta(hours=12)
+
+    try:
+        db.query(IamAuditLog).filter(func.lower(IamAuditLog.target_username) == test_u).delete()
+        db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == test_u).delete()
+        db.commit()
+
+        # HR-Ghost identity (RESIGNED in HR while AD still active)
+        db.add(MasterIdentity(
+            username=test_u,
+            full_name="Digest Changes Test",
+            department="IT",
+            is_active_in_ad=True,
+            hr_status="RESIGNED",
+        ))
+
+        # Audit logs simulating yesterday's changes across all 4 categories
+        db.add_all([
+            IamAuditLog(
+                actor_username="admin",
+                action_type="PROVISION_USER",
+                target_username=test_u,
+                affected_app_code="irm",
+                previous_status="NONE",
+                new_status="ACTIVE",
+                execution_mode="REST_API",
+                reason="Created new account for onboarding",
+                ip_address="127.0.0.1",
+                status="SUCCESS",
+                created_at=yesterday_utc,
+            ),
+            IamAuditLog(
+                actor_username="HR-Watchtower",
+                action_type="HR_AUTO_BLOCK_RESIGNED",
+                target_username=test_u,
+                affected_app_code="SSO_ALL",
+                previous_status="ACTIVE",
+                new_status="DISABLED",
+                execution_mode="HR_WATCHTOWER",
+                reason="HR resigned auto block",
+                ip_address="127.0.0.1",
+                status="SUCCESS",
+                created_at=yesterday_utc,
+            ),
+            IamAuditLog(
+                actor_username="Auto-Scheduler-04:00",
+                action_type="AD_ACCOUNT_DISABLED",
+                target_username=test_u,
+                affected_app_code="ad",
+                previous_status="ACTIVE",
+                new_status="DISABLED",
+                execution_mode="AD_PROXY",
+                reason="Disabled in AD during sync",
+                ip_address="127.0.0.1",
+                status="SUCCESS",
+                created_at=yesterday_utc,
+            ),
+            IamAuditLog(
+                actor_username="admin",
+                action_type="ENABLE_USER",
+                target_username=test_u,
+                affected_app_code="ad",
+                previous_status="DISABLED",
+                new_status="ACTIVE",
+                execution_mode="AD_PROXY",
+                reason="Re-enabled after leave",
+                ip_address="127.0.0.1",
+                status="SUCCESS",
+                created_at=yesterday_utc,
+            ),
+            IamAuditLog(
+                actor_username="admin",
+                action_type="APPROVE_EXCEPTION",
+                target_username=test_u,
+                affected_app_code="qms",
+                previous_status="DISCREPANCY",
+                new_status="APPROVED_EXCEPTION",
+                execution_mode="MANUAL_ACTION",
+                reason="Approved temporary exception",
+                ip_address="127.0.0.1",
+                status="SUCCESS",
+                created_at=yesterday_utc,
+            ),
+        ])
+        db.commit()
+
+        metrics = asyncio.run(collect_daily_digest_metrics(db))
+        p24 = metrics["past_24h_activity"]
+        assert p24["created_count"] >= 1
+        assert p24["disabled_count"] >= 2
+        assert p24["enabled_count"] >= 1
+        assert p24["governance_count"] >= 1
+        assert any(c["target_username"] == test_u and c["action_type"] == "PROVISION_USER" for c in p24["created_accounts"])
+        assert any(c["target_username"] == test_u and c["action_type"] == "HR_AUTO_BLOCK_RESIGNED" for c in p24["disabled_accounts"])
+        assert any(c["target_username"] == test_u and c["action_type"] == "AD_ACCOUNT_DISABLED" for c in p24["disabled_accounts"])
+        assert any(c["target_username"] == test_u and c["action_type"] == "ENABLE_USER" for c in p24["enabled_accounts"])
+        assert metrics["kpi"]["hr_ghost_accounts_count"] >= 1
+        assert any(g["username"] == test_u and g.get("ghost_type") == "HR_GHOST" for g in metrics["hr_ghost_accounts"])
+
+        html_out = render_daily_digest_html(metrics)
+        assert "สร้างบัญชีใหม่" in html_out
+        assert "ปิดใช้งาน / ลาออก" in html_out
+        assert "เปิดใช้งานคืน" in html_out
+        assert test_u in html_out
+        assert "HR-Ghost" in html_out
+    finally:
+        db.query(IamAuditLog).filter(func.lower(IamAuditLog.target_username) == test_u).delete()
+        db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == test_u).delete()
+        db.commit()
+        db.close()
+
+
 
 

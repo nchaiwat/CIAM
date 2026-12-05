@@ -29,6 +29,12 @@ def get_current_user_optional(
     if not user or not user.is_active:
         return None
 
+    if username.lower() not in {"admin", "superadmin"}:
+        from app.models.identity import MasterIdentity
+        ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == username.lower()).first()
+        if ident and getattr(ident, "hr_status", "ACTIVE") == "RESIGNED":
+            return None
+
     return user
 
 def get_current_user(

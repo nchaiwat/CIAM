@@ -16,6 +16,7 @@ from app.api.v1.agent import router as agent_router
 from app.api.v1.ai import router as ai_router
 from app.api.v1.web_push import router as notifications_router
 from app.api.v1.blueprint import router as blueprint_router
+from app.api.v1.hr_offboarding import router as hr_offboarding_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -65,6 +66,7 @@ app.include_router(agent_router, prefix=settings.API_V1_PREFIX)
 app.include_router(ai_router, prefix=settings.API_V1_PREFIX)
 app.include_router(notifications_router, prefix=settings.API_V1_PREFIX)
 app.include_router(blueprint_router, prefix=settings.API_V1_PREFIX)
+app.include_router(hr_offboarding_router, prefix=settings.API_V1_PREFIX)
 
 # Register Model Context Protocol (MCP) Router & Remote Transport
 from app.mcp import create_remote_mcp_app, mcp_router

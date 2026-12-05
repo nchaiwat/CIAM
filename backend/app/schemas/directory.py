@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Optional
 from pydantic import BaseModel
 
@@ -32,12 +32,17 @@ class UserListItem(BaseModel):
     employee_id: Optional[str] = None
     username: str
     full_name: str
+    full_name_th: Optional[str] = None
     email: Optional[str] = None
     department: Optional[str] = None
     telephone: Optional[str] = None
     telegram_id: Optional[str] = None
     is_active_in_ad: bool
     last_login_ad_at: Optional[datetime] = None
+    hr_status: Optional[str] = "ACTIVE"
+    resignation_date: Optional[date] = None
+    hr_blocked_at: Optional[datetime] = None
+    hr_source: Optional[str] = None
     created_at: Optional[datetime] = None
     last_access_at: Optional[datetime] = None
     days_since_last_access: Optional[int] = None

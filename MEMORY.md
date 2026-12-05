@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-04  
+**Last Updated:** 2026-12-05  
 
-**Version:** 2.16.0 (Sprint 76: Mobile Responsive Login, OAuth Authorize/Logout & SSO Portal + Sprint 75 AD Sync Safety + Sprint 74 Starter Kit)  
+**Version:** 2.17.0 (Sprint 77: HR Resignation Watchtower + Daily Digest 24h Changes Upgrade | Sprint 76 Mobile Portal | Sprint 75 AD Sync Safety)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
