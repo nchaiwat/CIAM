@@ -285,6 +285,12 @@ def persist_spoke_inventory(
         seen_batch_usernames.add(u_lower)
         deduped_accounts.append(item)
 
+    live_usernames = {
+        (item.get("username") or "").strip().lower()
+        for item in deduped_accounts
+        if (item.get("username") or "").strip()
+    }
+
     # Mass-Disable Safety Circuit Breaker for Active Directory:
     # Prevents a misconfigured AD Agent (e.g. unreadable Enabled/userAccountControl attributes)
     # from wiping is_active_in_ad across the company and spawning hundreds of false ghost accounts.
@@ -499,16 +505,14 @@ def persist_spoke_inventory(
             if (not identity.full_name or identity.full_name == identity.username) and item.get("full_name"):
                 identity.full_name = item.get("full_name")
 
-        # Check existing mapping (by app_username or already linked identity_id)
-        from sqlalchemy import or_
+        # Check existing mapping strictly by app_username first so multiple live accounts
+        # belonging to the same MasterIdentity (e.g. Tanasit.C disabled + Tanasit.Ch active in SAP B1)
+        # remain separate rows and never overwrite each other during sync.
         existing_mappings = (
             db.query(AppAccountMapping)
             .filter(
                 AppAccountMapping.application_id == app.id,
-                or_(
-                    func.lower(AppAccountMapping.app_username) == uname.lower(),
-                    AppAccountMapping.identity_id == identity.id
-                )
+                func.lower(AppAccountMapping.app_username) == uname.lower(),
             )
             .all()
         )
@@ -521,7 +525,20 @@ def persist_spoke_inventory(
                         db.delete(dup)
                 db.flush()
         else:
-            mapping = None
+            # Fallback to identity_id ONLY for non-live/placeholder mappings not present in this live batch
+            identity_mappings = (
+                db.query(AppAccountMapping)
+                .filter(
+                    AppAccountMapping.application_id == app.id,
+                    AppAccountMapping.identity_id == identity.id,
+                )
+                .all()
+            )
+            reusable_mappings = [
+                m for m in identity_mappings
+                if (m.app_username or "").strip().lower() not in live_usernames
+            ]
+            mapping = reusable_mappings[0] if reusable_mappings else None
 
         is_exception = bool(
             getattr(mapping, "is_approved_exception", False) or getattr(identity, "is_approved_exception", False)
@@ -568,6 +585,7 @@ def persist_spoke_inventory(
                 created_at=now
             )
             db.add(mapping)
+            db.flush()
             if not is_ad_item and had_existing_app_mappings:
                 db.add(IamAuditLog(
                     actor_username=f"SYNC:{app.app_code.upper()}",
@@ -650,12 +668,6 @@ def persist_spoke_inventory(
         synced_count += 1
 
     # Prune stale/orphaned mappings
-    live_usernames = {
-        (item.get("username") or "").strip().lower()
-        for item in raw_accounts
-        if (item.get("username") or "").strip()
-    }
-
     if live_usernames:
         stale_mappings = (
             db.query(AppAccountMapping)
@@ -1197,15 +1209,31 @@ async def execute_sync_all(
         status="SUCCESS" if fail_count == 0 else ("WARNING" if success_count > 0 else "FAILED")
     ))
 
-    # Update system_settings last run
+    # Update system_settings last run (create if missing + flag_modified for JSON persistence)
+    from sqlalchemy.orm.attributes import flag_modified
+    today_bkk_str = get_current_bangkok_time().strftime("%Y-%m-%d")
     setting = db.query(SystemSetting).filter_by(setting_key="sync_schedule").first()
     if setting:
-        val = setting.setting_value.copy()
+        val = dict(setting.setting_value) if isinstance(setting.setting_value, dict) else DEFAULT_SCHEDULE.copy()
         val["last_run_at"] = now_utc.isoformat()
         val["last_status"] = "SUCCESS" if fail_count == 0 else "PARTIAL_ERROR"
         val["last_summary"] = summary_text
-        val["last_run_date"] = get_current_bangkok_time().strftime("%Y-%m-%d")
+        val["last_run_date"] = today_bkk_str
         setting.setting_value = val
+        flag_modified(setting, "setting_value")
+    else:
+        val = {
+            **DEFAULT_SCHEDULE,
+            "last_run_at": now_utc.isoformat(),
+            "last_status": "SUCCESS" if fail_count == 0 else "PARTIAL_ERROR",
+            "last_summary": summary_text,
+            "last_run_date": today_bkk_str,
+        }
+        db.add(SystemSetting(
+            setting_key="sync_schedule",
+            setting_value=val,
+            description="Daily automated synchronization schedule for all connected spoke applications",
+        ))
     db.commit()
 
     return {
@@ -1226,6 +1254,7 @@ async def run_scheduler_worker():
     logger.info("Central IAM Daily Scheduler worker initialized (Timezone: Asia/Bangkok)")
     last_pending_retry_at: Optional[datetime] = None
     last_hr_due_check_at: Optional[datetime] = None
+    last_sync_run_date: Optional[str] = None
     while True:
         try:
             await asyncio.sleep(15)
@@ -1241,7 +1270,8 @@ async def run_scheduler_worker():
                     if schedule.get("enabled", True):
                         target_time = schedule.get("time", "04:00")
                         last_run_date = schedule.get("last_run_date")
-                        if current_hm == target_time and last_run_date != today_str:
+                        if current_hm == target_time and last_run_date != today_str and last_sync_run_date != today_str:
+                            last_sync_run_date = today_str
                             logger.info("Executing scheduled sync at %s (Asia/Bangkok)", current_hm)
                             await execute_sync_all(db, actor_username="Auto-Scheduler-04:00")
                 except Exception as sync_err:

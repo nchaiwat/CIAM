@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-05  
+**Last Updated:** 2026-12-07  
 
-**Version:** 2.17.0 (Sprint 77: HR Resignation Watchtower + Daily Digest 24h Changes Upgrade | Sprint 76 Mobile Portal | Sprint 75 AD Sync Safety)  
+**Version:** 2.17.1 (Sprint 78: Fix Multi-Account Spoke Sync Flapping & 04:00 Duplicate Run | Sprint 77 HR Watchtower & Daily Digest 24h)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

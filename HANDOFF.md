@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 05 ธันวาคม 2026 (Local Time: 23:00 ICT)  
+> **Date Updated:** 07 ธันวาคม 2026 (Local Time: 09:05 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 129/129 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 77 (HR Resignation Watchtower & Yesterday/24h Daily Digest Upgrade)
+> **Test Integrity:** Backend Pytest: 131/131 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 78 (Fix Multi-Account Spoke Sync Flapping & 04:00 Duplicate Run)
 
 ---
 
@@ -17,6 +17,14 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0p. **Multi-Account Spoke Sync Flapping Fix & 04:00 Scheduler Duplicate Guard (Sprint 78):**
+   - **1. แก้บั๊ก 2 บัญชีภายใต้คนเดียวกันใน Spoke เดียวกันเขียนทับสถานะสลับไปมา (`scheduler.py`, `agent.py`):**
+     - **สาเหตุ:** เช่นกรณี SAP B1 มีทั้ง `Tanasit.C` (Disabled) และ `Tanasit.Ch` (Active) ซึ่งแชร์ Email/Full Name ของ `MasterIdentity` เดียวกัน โค้ดเดิมใน `persist_spoke_inventory` และ `handle_agent_heartbeat` ค้นหา `AppAccountMapping` ด้วย `or_(app_username, identity_id)` และยุบเหลือแถวเดียว ทำให้ในรอบซิงก์เดียว `Tanasit.C` ทับเป็น `DISABLED` แล้ว `Tanasit.Ch` ทับกลับเป็น `ACTIVE` เกิด Log `SPOKE_STATUS_CHANGED` สลับกันทุกวัน
+     - **การแก้ไข:** จับคู่ `AppAccountMapping` ด้วย `(application_id, lower(app_username))` ก่อนเสมอ และอนุญาตให้ตกมาหา `identity_id` เฉพาะกรณี Mapping เดิมไม่อยู่ใน `live_usernames` ของรอบซิงก์เดียวกัน (รวมถึงไม่ลบ Mapping อื่นของคนเดียวกันที่ยังมีตัวตนอยู่ใน `live_usernames`) พร้อมเรียก `db.flush()` ทันทีเมื่อสร้าง Mapping ใหม่
+   - **2. แก้บั๊กรอบซิงก์ 04:00 น. รันซ้ำ 2 ครั้งภายในนาทีเดียวกัน (`scheduler.py`):**
+     - **สาเหตุ:** `execute_sync_all` ไม่ได้สร้าง `sync_schedule` หากยังไม่มีใน `system_settings` และไม่ได้เรียก `flag_modified(setting, "setting_value")` หลังอัปเดต `last_run_date` ทำให้ Worker loop (15s) ตรวจไม่พบ `last_run_date == today_str` และรันซ้ำ
+     - **การแก้ไข:** สร้าง/อัปเดต `sync_schedule` พร้อม `flag_modified` และเพิ่ม `last_sync_run_date` Guard ใน `run_scheduler_worker`
+   - **3. การทดสอบ & เอกสาร:** เพิ่ม `test_multi_account_same_identity_in_same_spoke_does_not_flap` และ `test_execute_sync_all_creates_and_persists_last_run_date` ใน `backend/tests/test_ad_sync_safety.py`, อัปเดต `docs/blueprint/05-decisions-and-gotchas.md` (พร้อม mirror) — Backend Pytest **131/131 passed**
 0o. **HR Resignation Watchtower (Humansoft Excel / Auto SSO+Spoke Block) & Daily Morning Digest 24h Changes Upgrade (Sprint 77):**
    - **1. HR Resignation Watchtower (`hr_offboarding.py`, `hr_offboarding_service.py`, `identity.py`, `initial_data.py`):**
      - ขยายตาราง `master_identities` เพิ่ม `full_name_th`, `hr_status` (`ACTIVE`/`RESIGNED_PENDING`/`RESIGNED`), `resignation_date`, `hr_blocked_at`, `hr_source`, `hr_notes` และสร้างตาราง `hr_resignation_batches` กับ `hr_resignation_records` พร้อม Safe Auto-Migration
@@ -517,6 +525,7 @@
 
 ### 0.2 รายการ Git Commits ล่าสุดและแผนงานสำหรับการพัฒนาต่อในรอบหน้า (Next Session Roadmap)
 - **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `28cb707`: `docs(handoff): record Sprint 77 commit d130007 and next session roadmap` (Sprint 77)
   - `d130007`: `feat: add HR resignation watchtower with auto SSO/Spoke block and daily digest 24h activity report` (Sprint 77)
   - `501380b`: `feat(ui): make login, sso authorize, and sso portal responsive for mobile` (Sprint 76)
   - `b912227`: `fix(ad-sync): prevent null AD status overwrite, add mass-disable guard, and unify 04:00/manual sync pipeline` (Sprint 75)

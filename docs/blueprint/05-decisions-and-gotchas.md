@@ -24,7 +24,10 @@
    - ต้องรัน `pytest` จากโฟลเดอร์ `backend/` เพื่อให้ `pyproject.toml` (`pythonpath = ["."]`) ทำงาน และ `tests/conftest.py` มี `autouse` fixture บล็อกการยิง HTTP ออกไปยัง Production Spokes อัตโนมัติ
 3. **Next.js Build Lock:**
    - หลีกเลี่ยงการรัน `npm run build` ซ้อนกับ `npm run dev` บนเครื่องเดียวกัน ให้ใช้ `npx tsc --noEmit` ตรวจ TypeScript ระหว่างพัฒนา
-4. **Docker Compose Service Names (Production VPS):**
+4. **Multi-Account per Identity in Same Spoke (`scheduler.py`, `agent.py`):**
+   - ห้ามยุบ `AppAccountMapping` ด้วย `identity_id` หากทั้งสอง `app_username` ยังอยู่ใน `live_usernames` ของรอบซิงก์เดียวกัน (เช่น `Tanasit.C` ปิดใช้งาน + `Tanasit.Ch` เปิดใช้งานใน SAP B1) เพื่อป้องกันการเขียนทับสถานะสลับกันทุกวัน
+   - การอัปเดต JSON ใน `system_settings` (เช่น `sync_schedule.last_run_date`) ต้องเรียก `flag_modified(setting, "setting_value")` และสร้างแถวหากยังไม่มี เพื่อป้องกันรอบ 04:00 น. รันซ้ำในนาทีเดียวกัน
+5. **Docker Compose Service Names (Production VPS):**
    - Frontend Service ใน `docker-compose.yml` ชื่อ **`web`** (ไม่ใช่ `frontend`) และ Backend ชื่อ **`api`**
    - ต้องอัปเดตและ Mount ทั้ง `docs/` และสำเนา `backend/docs/blueprint/` ให้ตรงกันเสมอ
 

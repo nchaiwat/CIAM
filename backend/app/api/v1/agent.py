@@ -154,6 +154,11 @@ def handle_agent_heartbeat(
 
     # 4. Process Directory Push (Full Sync)
     if payload.accounts is not None and len(payload.accounts) > 0:
+        live_usernames = {
+            acc.username.strip().lower()
+            for acc in payload.accounts
+            if acc.username and acc.username.strip()
+        }
         synced_count = 0
         for acc in payload.accounts:
             username_clean = acc.username.strip()
@@ -171,12 +176,22 @@ def handle_agent_heartbeat(
                 db.add(ident)
                 db.flush()
 
-            # Find existing mapping by (application_id, identity_id) OR case-insensitive username
+            # Find existing mapping strictly by app_username first; fallback to identity_id
+            # only for non-live/placeholder mappings not present in this batch.
             mapping = db.query(AppAccountMapping).filter(
                 AppAccountMapping.application_id == app.id,
-                (AppAccountMapping.identity_id == ident.id) |
-                (func.lower(AppAccountMapping.app_username) == username_clean.lower())
+                func.lower(AppAccountMapping.app_username) == username_clean.lower()
             ).first()
+            if not mapping:
+                ident_mappings = db.query(AppAccountMapping).filter(
+                    AppAccountMapping.application_id == app.id,
+                    AppAccountMapping.identity_id == ident.id
+                ).all()
+                reusable = [
+                    m for m in ident_mappings
+                    if (m.app_username or "").strip().lower() not in live_usernames
+                ]
+                mapping = reusable[0] if reusable else None
 
             if not mapping:
                 act_str = "เปิดใช้งาน" if (acc.is_active if acc.is_active is not None else True) else "ระงับสิทธิ์"
@@ -221,26 +236,21 @@ def handle_agent_heartbeat(
                 mapping.app_group_name = acc.role or mapping.app_group_name
                 mapping.last_sync_status = "IN_SYNC"
 
-            # Prune any redundant duplicate mappings for this identity and application
+            # Prune redundant non-live duplicate mappings for this identity and application
             redundant_mappings = db.query(AppAccountMapping).filter(
                 AppAccountMapping.application_id == app.id,
                 AppAccountMapping.identity_id == ident.id,
                 AppAccountMapping.id != mapping.id
             ).all()
             for r in redundant_mappings:
-                db.delete(r)
+                if (r.app_username or "").strip().lower() not in live_usernames:
+                    db.delete(r)
 
             synced_count += 1
 
         # -------------------------------------------------------------------------
         # [เพิ่มใหม่] Prune Stale Mappings for Mode C Full Sync (เหมือนใน scheduler.py)
         # -------------------------------------------------------------------------
-        live_usernames = {
-            acc.username.strip().lower() 
-            for acc in payload.accounts 
-            if acc.username
-        }
-        
         if live_usernames:
             stale_mappings = (
                 db.query(AppAccountMapping)

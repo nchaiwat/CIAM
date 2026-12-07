@@ -319,3 +319,144 @@ async def test_execute_sync_all_orders_ad_first_and_unifies_mode_c():
             db.delete(mc)
         db.commit()
         db.close()
+
+
+def test_multi_account_same_identity_in_same_spoke_does_not_flap():
+    """
+    Two accounts in the same Spoke (e.g. Tanasit.C disabled + Tanasit.Ch active in SAP B1)
+    sharing email/full_name under the same MasterIdentity must remain separate rows and
+    never overwrite each other's status across repeated sync runs.
+    """
+    from sqlalchemy import func
+    from app.models.audit import IamAuditLog
+
+    db = SessionLocal()
+    uname_main = "tanasit.ch"
+    uname_old = "tanasit.c"
+    app_code = "sap_b1_flap_test"
+    try:
+        db.query(IamAuditLog).filter(IamAuditLog.affected_app_code == app_code).delete(synchronize_session=False)
+        old_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == app_code).first()
+        if old_app:
+            db.query(AppAccountMapping).filter(AppAccountMapping.application_id == old_app.id).delete(synchronize_session=False)
+            db.delete(old_app)
+        old_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == uname_main).first()
+        if old_ident:
+            db.delete(old_ident)
+        db.commit()
+
+        ident = MasterIdentity(
+            username="Tanasit.Ch",
+            full_name="Tanasit Chai",
+            email="tanasit.flap.test@windowasia.com",
+            department="Sales",
+            is_active_in_ad=True,
+        )
+        sap_app = ConnectedApplication(
+            app_code=app_code,
+            app_name="SAP B1 Flap Test",
+            connector_type="SAP_B1",
+            is_active=True,
+            sso_enabled=False,
+        )
+        db.add_all([ident, sap_app])
+        db.commit()
+        db.refresh(ident)
+        db.refresh(sap_app)
+
+        sap_payload = [
+            {
+                "username": "Tanasit.C",
+                "full_name": "Tanasit Chai",
+                "email": "tanasit.flap.test@windowasia.com",
+                "is_active": False,
+            },
+            {
+                "username": "Tanasit.Ch",
+                "full_name": "Tanasit Chai",
+                "email": "tanasit.flap.test@windowasia.com",
+                "is_active": True,
+            },
+        ]
+
+        # Run inventory sync twice (simulating 2 consecutive 04:00 runs)
+        persist_spoke_inventory(sap_app, sap_payload, db, actor_username="Test-Sync-1")
+        db.commit()
+        persist_spoke_inventory(sap_app, sap_payload, db, actor_username="Test-Sync-2")
+        db.commit()
+        db.expire_all()
+
+        mappings = (
+            db.query(AppAccountMapping)
+            .filter(AppAccountMapping.application_id == sap_app.id)
+            .order_by(AppAccountMapping.app_username.asc())
+            .all()
+        )
+        assert len(mappings) == 2
+        by_uname = {m.app_username.lower(): m for m in mappings}
+        assert by_uname[uname_old].is_active_in_app is False
+        assert by_uname[uname_main].is_active_in_app is True
+
+        flap_logs = (
+            db.query(IamAuditLog)
+            .filter(
+                IamAuditLog.affected_app_code == app_code,
+                IamAuditLog.action_type == "SPOKE_STATUS_CHANGED",
+            )
+            .all()
+        )
+        assert len(flap_logs) == 0
+    finally:
+        db.rollback()
+        db.query(IamAuditLog).filter(IamAuditLog.affected_app_code == app_code).delete(synchronize_session=False)
+        old_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == app_code).first()
+        if old_app:
+            db.query(AppAccountMapping).filter(AppAccountMapping.application_id == old_app.id).delete(synchronize_session=False)
+            db.delete(old_app)
+        old_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == uname_main).first()
+        if old_ident:
+            db.delete(old_ident)
+        db.commit()
+        db.close()
+
+
+@pytest.mark.anyio
+async def test_execute_sync_all_creates_and_persists_last_run_date():
+    """Verify execute_sync_all creates sync_schedule if missing and persists last_run_date so 04:00 runs once."""
+    from app.models.setting import SystemSetting
+    from app.services.scheduler import get_current_bangkok_time
+    from sqlalchemy.orm.attributes import flag_modified
+
+    db = SessionLocal()
+    prev_val = None
+    try:
+        existing = db.query(SystemSetting).filter_by(setting_key="sync_schedule").first()
+        if existing:
+            prev_val = dict(existing.setting_value) if isinstance(existing.setting_value, dict) else None
+            db.delete(existing)
+            db.commit()
+
+        async def _noop_sync(app, session, actor_username="System-Scheduler", client_ip="127.0.0.1 (SYSTEM)", allow_mass_disable=False):
+            return {"success": True, "accounts_synced": 0, "spoke_framework_version": None}
+
+        with patch("app.services.scheduler.sync_single_application", side_effect=_noop_sync):
+            res = await execute_sync_all(db, actor_username="Auto-Scheduler-04:00")
+            assert res["success"] is True
+
+        db.expire_all()
+        saved = db.query(SystemSetting).filter_by(setting_key="sync_schedule").first()
+        assert saved is not None
+        assert saved.setting_value.get("last_run_date") == get_current_bangkok_time().strftime("%Y-%m-%d")
+    finally:
+        db.rollback()
+        cur = db.query(SystemSetting).filter_by(setting_key="sync_schedule").first()
+        if prev_val is not None:
+            if cur:
+                cur.setting_value = prev_val
+                flag_modified(cur, "setting_value")
+            else:
+                db.add(SystemSetting(setting_key="sync_schedule", setting_value=prev_val))
+        elif cur:
+            db.delete(cur)
+        db.commit()
+        db.close()
