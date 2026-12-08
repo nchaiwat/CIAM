@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 08 ธันวาคม 2026 (Local Time: 13:50 ICT)  
+> **Date Updated:** 08 ธันวาคม 2026 (Local Time: 13:57 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -530,6 +530,7 @@
 
 ### 0.2 รายการ Git Commits ล่าสุดและแผนงานสำหรับการพัฒนาต่อในรอบหน้า (Next Session Roadmap)
 - **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `e412714`: `fix(oauth): allow approved local accounts in seamless SSO authorize` (Sprint 79)
   - `a267dda`: `fix(sync): prevent multi-account status flapping per identity and duplicate 04:00 sync runs` (Sprint 78)
   - `28cb707`: `docs(handoff): record Sprint 77 commit d130007 and next session roadmap` (Sprint 77)
   - `d130007`: `feat: add HR resignation watchtower with auto SSO/Spoke block and daily digest 24h activity report` (Sprint 77)
@@ -558,6 +559,7 @@
   - `393efef`: `fix(security): log verified CIAM origin IP 157.173.219.153 on SSO/M2M events and honor X-CIAM-Origin-IP` (Sprint 62)
   - (`main` ปัจจุบันอยู่ที่ `4a92ab1` — รอเปิด/Merge PR จาก `Sec1` เข้า `main` หรือดึง `origin/Sec1` บน `/var/www/Apex`)
 - **แนวทางเมื่อกลับมาพัฒนาต่อรอบหน้า (Pending Issues & Next Session Roadmap):**
+  - **[Deploy Sprint 78–79 (`api`) & QA]:** Deploy `api` บน `/var/www/Ciam` (หรือ `api web` หากยังไม่ได้ Deploy Sprint 77) แล้วทดสอบ: (1) รอบซิงก์ 04:00 น. และอีเมลตอนเช้า 07:00 น. ว่า `Tanasit.C` / `Tanasit.Ch` บน SAP B1 หยุดสลับสถานะและไม่รันซ้ำ 2 รอบ, และ (2) ทดสอบ Local Account ล็อกอินผ่าน `/login` → `/portal` → เปิดแอปแบบ Seamless SSO ว่าผ่านปกติไม่ติด 403
   - **[Deploy Sprint 77 (`api` & `web`) + Humansoft Master Seed]:** Deploy ทั้ง `api` (มี `openpyxl` ใหม่ใน `requirements.txt`) และ `web` บน `/var/www/Ciam`, นำเข้าไฟล์รายชื่อพนักงานจาก Humansoft 1 ครั้งผ่านแท็บ **Master Seed** ใน `/offboarding?tab=hr` เพื่อเติม `employee_id` และ `full_name_th` ให้ครบ, จากนั้นทดสอบอัปโหลดไฟล์ลาออกจริงจาก Humansoft (ตรวจสอบ Column Auto-Map, 100% Auto-Block SSO + Force Spoke, Telegram/Web Push alert, และ Circuit Breaker)
   - **[Verify Upgraded Daily Morning Digest (07:00 น.)]:** กดทดสอบส่ง Daily Email Digest หรือตรวจอีเมลรอบ 07:00 น. ว่าแสดงตารางความเคลื่อนไหว 24 ชม. (สร้างใหม่, ปิดใช้งาน/ลาออก, เปิดคืน, ควบคุมสิทธิ์) และแยก `HR_GHOST` vs `AD_GHOST` ครบถ้วน
   - **[Phase 2 — Direct Humansoft API / Auto-Sync (Optional)]:** หากฝ่าย HR เปิดใช้งาน Humansoft Open API หรือ Auto-Export รายวัน สามารถเพิ่ม Connector ต่อเข้า `hr_offboarding_service.py` ได้ทันทีโดยใช้ Engine จับคู่และ Auto-Block ชุดเดิม
