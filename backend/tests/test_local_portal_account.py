@@ -564,3 +564,128 @@ def test_auto_heal_reverts_false_exceptions_for_former_ad_corporate_accounts():
             db.delete(ident_row)
         db.commit()
         db.close()
+
+
+def test_local_account_seamless_sso_authorize_allowed_while_disabled_ad_blocked():
+    """
+    Verify approved LOCAL_ACCOUNT (is_active_in_ad=False) can complete /oauth/authorize/seamless
+    for assigned apps, is rejected (403) for unassigned apps, and disabled regular AD users
+    remain blocked (403).
+    """
+    from sqlalchemy import func
+    from app.core.security import create_access_token, hash_password
+
+    db = SessionLocal()
+    local_u = "local.sso.seamless"
+    disabled_ad_u = "disabled.ad.seamless"
+    try:
+        for u in (local_u, disabled_ad_u):
+            db.query(AppAccountMapping).filter(func.lower(AppAccountMapping.app_username) == u).delete(synchronize_session=False)
+            db.query(AdminUser).filter(func.lower(AdminUser.username) == u).delete(synchronize_session=False)
+            db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == u).delete(synchronize_session=False)
+        db.commit()
+
+        irm_app = db.query(ConnectedApplication).filter_by(app_code="irm").first()
+        qms_app = db.query(ConnectedApplication).filter_by(app_code="qms").first()
+        assert irm_app is not None and qms_app is not None
+
+        local_ident = MasterIdentity(
+            username=local_u,
+            full_name="Local Seamless Tester",
+            is_active_in_ad=False,
+            is_approved_exception=True,
+            exception_type="LOCAL_ACCOUNT",
+            exception_reason="Approved local account test",
+        )
+        local_admin = AdminUser(
+            username=local_u,
+            full_name="Local Seamless Tester",
+            hashed_password=hash_password("Wa@Local2026!"),
+            role="PORTAL_USER",
+            is_active=True,
+        )
+        disabled_ident = MasterIdentity(
+            username=disabled_ad_u,
+            full_name="Disabled AD Tester",
+            is_active_in_ad=False,
+            is_approved_exception=False,
+        )
+        disabled_admin = AdminUser(
+            username=disabled_ad_u,
+            full_name="Disabled AD Tester",
+            hashed_password=hash_password("Wa@Local2026!"),
+            role="PORTAL_USER",
+            is_active=True,
+        )
+        db.add_all([local_ident, local_admin, disabled_ident, disabled_admin])
+        db.flush()
+
+        db.add_all([
+            AppAccountMapping(
+                identity_id=local_ident.id,
+                application_id=irm_app.id,
+                app_username=local_u,
+                is_active_in_app=True,
+                is_approved_exception=True,
+                exception_type="LOCAL_ACCOUNT",
+                last_sync_status="APPROVED_EXCEPTION",
+            ),
+            AppAccountMapping(
+                identity_id=disabled_ident.id,
+                application_id=irm_app.id,
+                app_username=disabled_ad_u,
+                is_active_in_app=True,
+                last_sync_status="DISCREPANCY",
+            ),
+        ])
+        db.commit()
+
+        local_token = create_access_token(subject=local_u)
+        disabled_token = create_access_token(subject=disabled_ad_u)
+
+        # 1. Local Account on assigned app (irm) -> HTTP 200 with code & redirect_to
+        res_ok = client.post(
+            "/api/v1/oauth/authorize/seamless",
+            json={
+                "client_id": irm_app.client_id or "irm-spoke-client",
+                "redirect_uri": "https://irm.windowasia.com/auth/callback",
+                "state": "test_local_ok",
+            },
+            headers={"Authorization": f"Bearer {local_token}"},
+        )
+        assert res_ok.status_code == 200, res_ok.text
+        data_ok = res_ok.json()
+        assert data_ok.get("code")
+        assert "code=" in (data_ok.get("redirect_to") or "")
+
+        # 2. Local Account on unassigned app (qms) -> HTTP 403
+        res_unassigned = client.post(
+            "/api/v1/oauth/authorize/seamless",
+            json={
+                "client_id": qms_app.client_id or "qms-spoke-client",
+                "redirect_uri": "https://qms.windowasia.com/auth/callback",
+                "state": "test_local_denied",
+            },
+            headers={"Authorization": f"Bearer {local_token}"},
+        )
+        assert res_unassigned.status_code == 403
+
+        # 3. Disabled regular AD user -> still HTTP 403
+        res_ad_disabled = client.post(
+            "/api/v1/oauth/authorize/seamless",
+            json={
+                "client_id": irm_app.client_id or "irm-spoke-client",
+                "redirect_uri": "https://irm.windowasia.com/auth/callback",
+                "state": "test_ad_disabled",
+            },
+            headers={"Authorization": f"Bearer {disabled_token}"},
+        )
+        assert res_ad_disabled.status_code == 403
+    finally:
+        db.rollback()
+        for u in (local_u, disabled_ad_u):
+            db.query(AppAccountMapping).filter(func.lower(AppAccountMapping.app_username) == u).delete(synchronize_session=False)
+            db.query(AdminUser).filter(func.lower(AdminUser.username) == u).delete(synchronize_session=False)
+            db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == u).delete(synchronize_session=False)
+        db.commit()
+        db.close()

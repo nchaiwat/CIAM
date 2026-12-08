@@ -193,7 +193,18 @@ def authorize_seamless(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"บัญชี '{current_user.username}' ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR"
             )
-        if ident and not ident.is_active_in_ad:
+        is_approved_non_ad = bool(
+            ident
+            and (
+                (ident.exception_type or "").upper() == "LOCAL_ACCOUNT"
+                or (
+                    ident.is_approved_exception
+                    and (ident.exception_type or "").upper()
+                    in {"LOCAL_ACCOUNT", "SERVICE_ACCOUNT", "EXTERNAL_VENDOR", "SYSTEM_ACCOUNT"}
+                )
+            )
+        )
+        if ident and not ident.is_active_in_ad and not is_approved_non_ad:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"บัญชี '{current_user.username}' ถูกระงับการใช้งานใน Active Directory"

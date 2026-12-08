@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-07  
+**Last Updated:** 2026-12-08  
 
-**Version:** 2.17.1 (Sprint 78: Fix Multi-Account Spoke Sync Flapping & 04:00 Duplicate Run | Sprint 77 HR Watchtower & Daily Digest 24h)  
+**Version:** 2.17.2 (Sprint 79: Allow Approved Local Accounts in Seamless SSO | Sprint 78 Spoke Sync Flapping Fix | Sprint 77 HR Watchtower & Daily Digest 24h)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

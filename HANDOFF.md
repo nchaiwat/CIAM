@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 07 ธันวาคม 2026 (Local Time: 09:05 ICT)  
+> **Date Updated:** 08 ธันวาคม 2026 (Local Time: 13:50 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 131/131 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 78 (Fix Multi-Account Spoke Sync Flapping & 04:00 Duplicate Run)
+> **Test Integrity:** Backend Pytest: 132/132 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 79 (Allow Approved Local Accounts in Seamless SSO Authorize)
 
 ---
 
@@ -17,6 +17,11 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0q. **Allow Approved Local Accounts in Seamless SSO Authorize (Sprint 79):**
+   - **แก้ไขบั๊ก `authorize_seamless` บล็อกบัญชี Local Account (`backend/app/api/v1/oauth.py`):**
+     - เดิม `POST /api/v1/oauth/authorize/seamless` ตรวจสอบ `if ident and not ident.is_active_in_ad:` โดยไม่ได้ยกเว้นบัญชี `LOCAL_ACCOUNT` ทำให้ผู้ใช้ที่ไม่ใช่ AD (`is_active_in_ad = False`, `exception_type = "LOCAL_ACCOUNT"`) ถูกล็อกด้วย HTTP 403 เมื่อกดเปิดแอปแบบ Seamless SSO จาก `/portal`
+     - แก้ไขให้ยกเว้น `LOCAL_ACCOUNT` / approved non-AD accounts (`SERVICE_ACCOUNT`, `EXTERNAL_VENDOR`, `SYSTEM_ACCOUNT`) โดยยังคงบังคับ `hr_status == "RESIGNED"` Guard (403) และ `AppAccountMapping.is_active_in_app == True` Guard (403) อย่างเคร่งครัด
+   - **การทดสอบ:** เพิ่ม `test_local_account_seamless_sso_authorize_allowed_while_disabled_ad_blocked` ใน `backend/tests/test_local_portal_account.py` — Backend Pytest **132/132 passed**
 0p. **Multi-Account Spoke Sync Flapping Fix & 04:00 Scheduler Duplicate Guard (Sprint 78):**
    - **1. แก้บั๊ก 2 บัญชีภายใต้คนเดียวกันใน Spoke เดียวกันเขียนทับสถานะสลับไปมา (`scheduler.py`, `agent.py`):**
      - **สาเหตุ:** เช่นกรณี SAP B1 มีทั้ง `Tanasit.C` (Disabled) และ `Tanasit.Ch` (Active) ซึ่งแชร์ Email/Full Name ของ `MasterIdentity` เดียวกัน โค้ดเดิมใน `persist_spoke_inventory` และ `handle_agent_heartbeat` ค้นหา `AppAccountMapping` ด้วย `or_(app_username, identity_id)` และยุบเหลือแถวเดียว ทำให้ในรอบซิงก์เดียว `Tanasit.C` ทับเป็น `DISABLED` แล้ว `Tanasit.Ch` ทับกลับเป็น `ACTIVE` เกิด Log `SPOKE_STATUS_CHANGED` สลับกันทุกวัน
@@ -525,6 +530,7 @@
 
 ### 0.2 รายการ Git Commits ล่าสุดและแผนงานสำหรับการพัฒนาต่อในรอบหน้า (Next Session Roadmap)
 - **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `a267dda`: `fix(sync): prevent multi-account status flapping per identity and duplicate 04:00 sync runs` (Sprint 78)
   - `28cb707`: `docs(handoff): record Sprint 77 commit d130007 and next session roadmap` (Sprint 77)
   - `d130007`: `feat: add HR resignation watchtower with auto SSO/Spoke block and daily digest 24h activity report` (Sprint 77)
   - `501380b`: `feat(ui): make login, sso authorize, and sso portal responsive for mobile` (Sprint 76)
