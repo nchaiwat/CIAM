@@ -20,9 +20,11 @@ import {
 } from "lucide-react";
 import { api, AuthorizeMeta } from "@/lib/api";
 import {
-  checkTokenValidOnReturn,
+  checkSessionExpiration,
   clearSessionStorage,
-  markNavigatingToSpokeApp,
+  getJwtIssuedAtMs,
+  markSessionActivity,
+  revokeServerSessionBestEffort,
 } from "@/lib/session";
 
 function AuthorizeContent() {
@@ -36,8 +38,12 @@ function AuthorizeContent() {
   const codeChallenge = searchParams.get("code_challenge") || "";
   const codeChallengeMethod = searchParams.get("code_challenge_method") || "S256";
   const nonce = searchParams.get("nonce") || "";
+  const prompt = searchParams.get("prompt") || "";
+  const maxAgeParam = searchParams.get("max_age") || "";
+  const reasonParam = searchParams.get("reason") || "";
 
   const [meta, setMeta] = useState<AuthorizeMeta | null>(null);
+  const [reauthNotice, setReauthNotice] = useState<string | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -72,7 +78,7 @@ function AuthorizeContent() {
 
       let fetchedMeta: AuthorizeMeta | null = null;
       try {
-        fetchedMeta = await api.getAuthorizeMeta({
+        const metaQuery: Record<string, string> = {
           response_type: responseType,
           client_id: clientId,
           redirect_uri: redirectUri,
@@ -81,7 +87,11 @@ function AuthorizeContent() {
           nonce,
           code_challenge: codeChallenge,
           code_challenge_method: codeChallengeMethod,
-        });
+        };
+        if (prompt) metaQuery.prompt = prompt;
+        if (maxAgeParam) metaQuery.max_age = maxAgeParam;
+        if (reasonParam) metaQuery.reason = reasonParam;
+        fetchedMeta = await api.getAuthorizeMeta(metaQuery);
         setMeta(fetchedMeta);
       } catch (err: any) {
         console.error("Authorize check error:", err);
@@ -92,16 +102,49 @@ function AuthorizeContent() {
         return;
       }
 
-      // Check if user already has a valid, non-expired CIAM JWT token
+      // Check if user already has a valid, non-expired, non-idle CIAM JWT token
       const savedToken = typeof window !== "undefined" ? localStorage.getItem("ciam_token") : null;
       const savedUserStr = typeof window !== "undefined" ? localStorage.getItem("ciam_user") : null;
-      const tokenCheck = checkTokenValidOnReturn();
+      const sessionCheck = checkSessionExpiration();
+      const parsedMaxAge = maxAgeParam !== "" && !Number.isNaN(Number(maxAgeParam)) ? Number(maxAgeParam) : undefined;
+      const issuedAtMs = getJwtIssuedAtMs(savedToken);
+      const maxAgeExceeded =
+        parsedMaxAge !== undefined &&
+        (parsedMaxAge <= 0 ||
+          !issuedAtMs ||
+          (Date.now() - issuedAtMs) / 1000 > parsedMaxAge);
 
-      if (savedToken && !tokenCheck.valid) {
-        clearSessionStorage();
+      const forceReauth =
+        prompt.trim().toLowerCase() === "login" ||
+        reasonParam.trim().toLowerCase() === "idle_timeout" ||
+        maxAgeExceeded;
+
+      if (forceReauth || sessionCheck.expired) {
+        const isIdleReason =
+          reasonParam.trim().toLowerCase() === "idle_timeout" ||
+          sessionCheck.reason === "idle_timeout";
+        if (savedToken) {
+          revokeServerSessionBestEffort(isIdleReason ? "idle_timeout" : "reauth");
+          clearSessionStorage();
+        }
+        if (isIdleReason) {
+          setReauthNotice(
+            "เซสชันหมดเวลาเนื่องจากไม่มีการใช้งานเกินกำหนด (Idle Timeout) กรุณายืนยันตัวตนด้วยรหัสผ่านใหม่อีกครั้งเพื่อความปลอดภัย"
+          );
+        } else if (prompt.trim().toLowerCase() === "login" || maxAgeExceeded) {
+          setReauthNotice(
+            "ระบบลูกต้องการให้ยืนยันตัวตนใหม่อีกครั้ง กรุณากรอกชื่อผู้ใช้และรหัสผ่าน"
+          );
+        } else {
+          setReauthNotice(null);
+        }
+        setCheckingSeamless(false);
+        setSeamlessUser(null);
+        setLoadingMeta(false);
+        return;
       }
 
-      if (savedToken && tokenCheck.valid && !switchAccount) {
+      if (savedToken && !sessionCheck.expired && !switchAccount) {
         let cachedUser = null;
         try {
           if (savedUserStr) cachedUser = JSON.parse(savedUserStr);
@@ -124,10 +167,13 @@ function AuthorizeContent() {
             nonce: nonce || undefined,
             code_challenge: codeChallenge || undefined,
             code_challenge_method: codeChallengeMethod || undefined,
+            prompt: prompt || undefined,
+            max_age: parsedMaxAge,
+            reason: reasonParam || undefined,
           });
 
           if (ssoRes.status === "SUCCESS" && ssoRes.redirect_to) {
-            markNavigatingToSpokeApp();
+            markSessionActivity();
             if (ssoRes.user) {
               setSeamlessUser(ssoRes.user);
             }
@@ -161,7 +207,7 @@ function AuthorizeContent() {
     };
 
     checkMetaAndSession();
-  }, [clientId, redirectUri, responseType, scope, state, codeChallenge, codeChallengeMethod, switchAccount]);
+  }, [clientId, redirectUri, responseType, scope, state, nonce, codeChallenge, codeChallengeMethod, prompt, maxAgeParam, reasonParam, switchAccount]);
 
   const handleSwitchAccount = () => {
     clearSessionStorage();
@@ -203,7 +249,7 @@ function AuthorizeContent() {
           if (res.user) {
             localStorage.setItem("ciam_user", JSON.stringify(res.user));
           }
-          markNavigatingToSpokeApp();
+          markSessionActivity();
         }
 
         if (res.user) {
@@ -364,6 +410,14 @@ function AuthorizeContent() {
                   <span className="break-words min-w-0">{meta.app_name}</span>
                 </div>
               </div>
+
+              {/* Re-auth / Idle Timeout Notice */}
+              {reauthNotice && !loginError && (
+                <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                  <span>{reauthNotice}</span>
+                </div>
+              )}
 
               {/* Login Error Alert */}
               {loginError && (

@@ -534,6 +534,8 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
     for log in recent_logs:
         act = (log.action_type or "").upper()
         new_st = (log.new_status or "").upper()
+        if act in {"SPOKE_ACCOUNT_DISCOVERED", "AD_ACCOUNT_DISCOVERED"} and new_st == "DISABLED":
+            continue
 
         if act in created_action_types:
             cat = "CREATED"

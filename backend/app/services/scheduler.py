@@ -440,7 +440,7 @@ def persist_spoke_inventory(
             )
             db.add(identity)
             db.flush()
-            if is_ad_item and had_existing_ad:
+            if is_ad_item and had_existing_ad and is_active:
                 db.add(IamAuditLog(
                     actor_username=actor_username,
                     action_type="AD_ACCOUNT_DISCOVERED",
@@ -586,7 +586,7 @@ def persist_spoke_inventory(
             )
             db.add(mapping)
             db.flush()
-            if not is_ad_item and had_existing_app_mappings:
+            if not is_ad_item and had_existing_app_mappings and is_active:
                 db.add(IamAuditLog(
                     actor_username=f"SYNC:{app.app_code.upper()}",
                     action_type="SPOKE_ACCOUNT_DISCOVERED",

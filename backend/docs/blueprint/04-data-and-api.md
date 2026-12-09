@@ -96,6 +96,8 @@ erDiagram
         boolean is_active
         boolean must_change_password
         datetime password_changed_at
+        datetime last_activity_at
+        datetime session_revoked_before
         int failed_login_attempts
         datetime locked_until
     }
@@ -154,7 +156,7 @@ erDiagram
 
 | กลุ่ม Endpoint | เส้นทางหลัก | วัตถุประสงค์ |
 | :--- | :--- | :--- |
-| **Authentication** | `/api/v1/auth/login-challenge`, `/api/v1/auth/login`, `/api/v1/auth/me`, `/api/v1/auth/profile` | ล็อกอินกลาง, ออก HMAC Challenge, จัดการโปรไฟล์ |
+| **Authentication** | `/api/v1/auth/login-challenge`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/me`, `/api/v1/auth/profile` | ล็อกอินกลาง, ออก HMAC Challenge, เพิกถอนเซสชัน, จัดการโปรไฟล์ |
 | **OIDC / Portal** | `/.well-known/*`, `/api/v1/oauth/authorize*`, `/token`, `/userinfo`, `/portal/*` | มาตรฐาน SSO OIDC PKCE + App Portal Launcher |
 | **Governance & Directory** | `/api/v1/directory/*`, `/api/v1/offboarding/*`, `/api/v1/hr-offboarding/*`, `/api/v1/applications/*` | ทะเบียนผู้ใช้ ข้อยกเว้น ล็อคสิทธิ์ Offboarding, HR Watchtower และจัดการ Spoke |
 | **Mode C Agent** | `/api/v1/agent/heartbeat` | รับ Inventory และจ่าย Command Queue ให้ระบบ On-Premise |

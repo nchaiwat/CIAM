@@ -5,10 +5,9 @@ import { API_BASE_URL } from "./api";
 
 /**
  * Default SSO Portal Idle Session Timeout: 30 minutes (1,800,000 ms)
- * Note: Idle time is ONLY counted while the user is staying on the CIAM SSO Portal / Admin Console.
- * When the user navigates to a Spoke App Client (e.g., IRM, MTPulse, QMS), Portal Idle Time is NOT counted,
- * so when the user logs out from the App Client, they return directly to the CIAM SSO Portal (/portal)
- * with a fresh 30-minute Portal idle timer (provided the 8-hour JWT token itself has not expired).
+ * Zero-Trust Enforcement: Idle timeout is strictly enforced across both CIAM Portal and
+ * cross-app SSO returns (no indefinite 8-hour bypass when navigating to Spoke Apps),
+ * matching server-side `last_activity_at` and token revocation enforcement.
  */
 export const DEFAULT_IDLE_TIMEOUT_MINUTES = 30;
 export const DEFAULT_IDLE_TIMEOUT_MS = DEFAULT_IDLE_TIMEOUT_MINUTES * 60 * 1000;
@@ -24,9 +23,8 @@ let isManualLogoutInProgress = false;
 
 /**
  * Decode JWT payload safely on the client without external libraries.
- * Returns the expiration timestamp in milliseconds, or null if unavailable.
  */
-export function getJwtExpirationMs(token: string | null): number | null {
+function parseJwtPayload(token: string | null): Record<string, any> | null {
   if (!token) return null;
   try {
     const parts = token.split(".");
@@ -41,13 +39,56 @@ export function getJwtExpirationMs(token: string | null): number | null {
         .join("")
     );
     const parsed = JSON.parse(jsonPayload);
-    if (typeof parsed.exp === "number" && parsed.exp > 0) {
-      return parsed.exp * 1000;
-    }
-    return null;
+    return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Return the JWT expiration timestamp (`exp`) in milliseconds, or null if unavailable.
+ */
+export function getJwtExpirationMs(token: string | null): number | null {
+  const parsed = parseJwtPayload(token);
+  if (parsed && typeof parsed.exp === "number" && parsed.exp > 0) {
+    return parsed.exp * 1000;
+  }
+  return null;
+}
+
+/**
+ * Return the JWT issuance timestamp (`auth_ts_ms` or `iat`) in milliseconds, or null if unavailable.
+ */
+export function getJwtIssuedAtMs(token: string | null): number | null {
+  const parsed = parseJwtPayload(token);
+  if (!parsed) return null;
+  if (typeof parsed.auth_ts_ms === "number" && parsed.auth_ts_ms > 0) {
+    return parsed.auth_ts_ms;
+  }
+  if (typeof parsed.iat === "number" && parsed.iat > 0) {
+    return parsed.iat * 1000;
+  }
+  return null;
+}
+
+/**
+ * Best-effort server-side session revocation before clearing local storage.
+ */
+export function revokeServerSessionBestEffort(reason: string = "manual"): void {
+  if (typeof window === "undefined") return;
+  try {
+    const token = localStorage.getItem(STORAGE_TOKEN_KEY);
+    if (!token) return;
+    fetch(`${API_BASE_URL}/auth/logout`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ reason }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
 }
 
 /**
@@ -64,13 +105,12 @@ export function markSessionActivity(): void {
 }
 
 /**
- * Mark that the user has launched / navigated to a Spoke App Client.
- * While in a Spoke App Client, SSO Portal Idle Time is paused and NOT counted.
+ * Legacy-compatible helper: records navigation timestamp without disabling idle timeout.
  */
 export function markNavigatingToSpokeApp(): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.setItem(STORAGE_IN_SPOKE_APP_KEY, "1");
+    localStorage.removeItem(STORAGE_IN_SPOKE_APP_KEY);
     localStorage.setItem(STORAGE_LAST_ACTIVITY_KEY, String(Date.now()));
   } catch {}
 }
@@ -97,6 +137,7 @@ export function performManualLogout(targetUrl: string = "/login"): void {
     isManualLogoutInProgress = true;
     sessionStorage.setItem(SESSION_MANUAL_LOGOUT_KEY, "1");
   } catch {}
+  revokeServerSessionBestEffort("manual");
   clearSessionStorage();
   window.location.replace(targetUrl);
 }
@@ -149,22 +190,20 @@ export function checkSessionExpiration(
     return { expired: true, reason: "token_expired", remainingMs: 0 };
   }
 
-  // 2. If user is currently inside a Spoke App Client, do NOT count Portal Idle Time
-  const inSpokeApp = localStorage.getItem(STORAGE_IN_SPOKE_APP_KEY) === "1";
-  if (inSpokeApp) {
-    const remaining = jwtExpMs !== null ? Math.max(0, jwtExpMs - now) : idleTimeoutMs;
-    return {
-      expired: false,
-      reason: null,
-      remainingMs: Math.min(remaining, idleTimeoutMs),
-    };
-  }
+  // Clean up any legacy pause flag so idle timeout is always enforced
+  try {
+    if (localStorage.getItem(STORAGE_IN_SPOKE_APP_KEY)) {
+      localStorage.removeItem(STORAGE_IN_SPOKE_APP_KEY);
+    }
+  } catch {}
 
-  // 3. Check Portal Idle Timeout (30 minutes of inactivity while on SSO Portal)
+  // 2. Strictly enforce 30-minute sliding idle timeout across Portal and Spoke returns
   let lastActivityMs = Number(localStorage.getItem(STORAGE_LAST_ACTIVITY_KEY) || "0");
   if (!lastActivityMs || Number.isNaN(lastActivityMs) || lastActivityMs > now) {
-    lastActivityMs = now;
-    markSessionActivity();
+    lastActivityMs = getJwtIssuedAtMs(token) ?? now;
+    try {
+      localStorage.setItem(STORAGE_LAST_ACTIVITY_KEY, String(lastActivityMs));
+    } catch {}
   }
 
   const idleDeadlineMs = lastActivityMs + idleTimeoutMs;
@@ -195,6 +234,7 @@ export function triggerImmediateLogoff(
     }
   } catch {}
 
+  revokeServerSessionBestEffort(reason);
   clearSessionStorage();
 
   const currentPath = window.location.pathname || "/portal";
@@ -238,15 +278,14 @@ export function useSessionWatchdog(options?: {
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return;
 
-    // When entering/returning to SSO Portal (e.g. after logging out from a Spoke App Client),
-    // verify the JWT token is valid and start a fresh 30-minute Portal Idle Timer!
-    const tokenCheck = checkTokenValidOnReturn();
-    if (!tokenCheck.valid) {
-      triggerImmediateLogoff(tokenCheck.reason || "token_expired");
+    // On arrival/return to SSO Portal, strictly verify both JWT exp and 30-minute idle timeout
+    const initialStatus = checkSessionExpiration(idleTimeoutMs);
+    if (initialStatus.expired) {
+      triggerImmediateLogoff(initialStatus.reason || "idle_timeout");
       return;
     }
 
-    // Reset Portal Idle Timer to full 30 minutes upon entering/returning to Portal
+    // Session is valid within the 30-min window: slide activity on explicit arrival
     markSessionActivity();
 
     let exactTimeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -344,23 +383,12 @@ export function useSessionWatchdog(options?: {
     };
     window.addEventListener("storage", handleStorageChange);
 
-    // When returning to the Portal tab after being in a Spoke App, reset idle timer if coming back from spoke
+    // Strictly verify session expiration whenever tab becomes visible/focused
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
-        const wasInSpoke = localStorage.getItem(STORAGE_IN_SPOKE_APP_KEY) === "1";
-        if (wasInSpoke) {
-          const validCheck = checkTokenValidOnReturn();
-          if (!validCheck.valid) {
-            triggerImmediateLogoff(validCheck.reason || "token_expired");
-            return;
-          }
-          markSessionActivity();
-          scheduleExactDeadlineTimer();
-          return;
-        }
         const status = checkSessionExpiration(idleTimeoutMs);
         if (status.expired) {
-          triggerImmediateLogoff(status.reason || "token_expired");
+          triggerImmediateLogoff(status.reason || "idle_timeout");
         } else {
           setRemainingSeconds(Math.ceil(status.remainingMs / 1000));
         }

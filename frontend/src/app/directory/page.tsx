@@ -677,6 +677,18 @@ function DirectoryPageContent() {
     }
   };
 
+  const handleInspectUser = async (user: UserListItem) => {
+    setSelectedUser(user);
+    try {
+      const detail = await ciamApi.getUserDetail(user.id);
+      if (detail?.user) {
+        setSelectedUser((prev) => (prev && prev.id === user.id ? detail.user : prev));
+      }
+    } catch {
+      // Keep list summary fallback if detail fetch fails
+    }
+  };
+
   // Link & Exception Handlers
   const handleOpenLinkModalForAccount = (app: AppAccountSummary, user: UserListItem) => {
     setLinkTargetAccount({
@@ -1586,7 +1598,7 @@ function DirectoryPageContent() {
                                   : isPendingProvision
                                   ? "bg-sky-50 text-sky-900 border-sky-300"
                                   : isSpokeDisabled
-                                  ? "bg-amber-50 text-amber-900 border-amber-300"
+                                  ? "bg-slate-100 text-slate-400 border-slate-300"
                                   : isSsoGroup
                                   ? isEffectiveActive
                                     ? "bg-sky-50 text-sky-900 border-sky-300"
@@ -1603,7 +1615,7 @@ function DirectoryPageContent() {
                                     : isPendingProvision
                                     ? "bg-sky-500 animate-pulse"
                                     : isSpokeDisabled
-                                    ? "bg-amber-500"
+                                    ? "bg-rose-400"
                                     : isEffectiveActive
                                     ? isSsoGroup
                                       ? "bg-sky-500"
@@ -1611,15 +1623,23 @@ function DirectoryPageContent() {
                                     : "bg-rose-500"
                                 }`}
                               ></span>
-                              <span className="uppercase">{app.app_code}</span>
+                              <span
+                                className={`uppercase ${
+                                  !isEffectiveActive && !isPendingProvision && !app.is_approved_exception
+                                    ? "line-through"
+                                    : ""
+                                }`}
+                              >
+                                {app.app_code}
+                              </span>
                               {isLocked && (
                                 <span className="text-[9px]" title="ล็อคสิทธิ์เด็ดขาด">
                                   🔒
                                 </span>
                               )}
                               {isSpokeDisabled && (
-                                <span className="text-[8px] bg-amber-200 text-amber-950 px-0.5 rounded font-black">
-                                  SPOKE
+                                <span className="text-[8px] bg-slate-200 text-slate-600 px-1 rounded font-bold">
+                                  ปิดแล้ว
                                 </span>
                               )}
                               {isPendingProvision && (
@@ -1672,7 +1692,7 @@ function DirectoryPageContent() {
                     {/* Actions: Icon-only button as requested by user */}
                     <td className="py-2.5 px-4 text-center">
                       <button
-                        onClick={() => setSelectedUser(user)}
+                        onClick={() => handleInspectUser(user)}
                         className="p-1.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 hover:text-blue-900 border border-blue-200 hover:border-blue-300 transition-all shadow-2xs hover:shadow-xs cursor-pointer inline-flex items-center justify-center hover:scale-110 active:scale-95"
                         title={`จัดการสิทธิ์ / กำหนดค่า: ${user.full_name} (${user.username})`}
                       >
@@ -2112,7 +2132,7 @@ function DirectoryPageContent() {
 
                       return (
                         <div
-                          key={`${app.application_id}-${app.app_username}`}
+                          key={app.mapping_id || `${app.application_id}-${app.app_username}`}
                           className={`p-3 rounded-lg border-2 ${
                             app.is_approved_exception
                               ? "bg-purple-50/60 border-purple-200"

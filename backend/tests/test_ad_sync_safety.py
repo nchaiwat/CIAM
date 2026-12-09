@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func
 
 from app.connectors.ad_proxy import AdProxyConnector
 from app.core.database import SessionLocal
@@ -458,5 +459,127 @@ async def test_execute_sync_all_creates_and_persists_last_run_date():
                 db.add(SystemSetting(setting_key="sync_schedule", setting_value=prev_val))
         elif cur:
             db.delete(cur)
+        db.commit()
+        db.close()
+
+
+def test_disabled_spoke_discovery_no_audit_log_and_detail_shows_all_multi_accounts():
+    """
+    1. persist_spoke_inventory skips SPOKE_ACCOUNT_DISCOVERED for disabled accounts.
+    2. GET /api/v1/directory/users/{id} returns all multi-account mappings while /users deduplicates.
+    """
+    db = SessionLocal()
+    app_code = "sap_b1_disc_test"
+    uname_main = "ois.test"
+    uname_old = "oisa.test"
+    # Pre-clean any leftover state from interrupted test runs
+    old_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == app_code).first()
+    if old_app:
+        db.query(AppAccountMapping).filter(AppAccountMapping.application_id == old_app.id).delete(synchronize_session=False)
+        db.delete(old_app)
+    for u in (uname_main, uname_old, "existing_seed_u"):
+        old_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == u).first()
+        if old_ident:
+            db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == old_ident.id).delete(synchronize_session=False)
+            db.delete(old_ident)
+    db.query(IamAuditLog).filter(IamAuditLog.affected_app_code == app_code).delete(synchronize_session=False)
+    db.commit()
+
+    try:
+        sap_app = ConnectedApplication(
+            app_code=app_code,
+            app_name="SAP B1 Disc Test",
+            connector_type="SAP_B1",
+            base_url="https://sapb1-disc.example.local",
+            is_active=True,
+            sso_enabled=False,
+        )
+        db.add(sap_app)
+        db.flush()
+
+        ident = MasterIdentity(
+            username=uname_main,
+            full_name="Oi Disc Test",
+            email="ois.test@windowasia.com",
+            is_active_in_ad=False,
+        )
+        seed_ident = MasterIdentity(
+            username="existing_seed_u",
+            full_name="Existing Seed",
+            is_active_in_ad=False,
+        )
+        db.add_all([ident, seed_ident])
+        db.flush()
+
+        # Seed one existing mapping on seed_ident so had_existing_app_mappings == True
+        db.add(AppAccountMapping(
+            identity_id=seed_ident.id,
+            application_id=sap_app.id,
+            app_username="existing_seed_u",
+            is_active_in_app=True,
+            status_origin="SPOKE_APP",
+            last_sync_status="IN_SYNC",
+        ))
+        db.commit()
+
+        payload = [
+            {
+                "username": "existing_seed_u",
+                "full_name": "Existing Seed",
+                "is_active": True,
+            },
+            {
+                "username": uname_old,
+                "full_name": "Oi Disc Test",
+                "email": "ois.test@windowasia.com",
+                "is_active": False,
+            },
+            {
+                "username": uname_main,
+                "full_name": "Oi Disc Test",
+                "email": "ois.test@windowasia.com",
+                "is_active": True,
+            },
+        ]
+        persist_spoke_inventory(sap_app, payload, db, actor_username="Test-Disc")
+        db.commit()
+
+        disc_logs = (
+            db.query(IamAuditLog)
+            .filter(
+                IamAuditLog.affected_app_code == app_code,
+                IamAuditLog.action_type == "SPOKE_ACCOUNT_DISCOVERED",
+            )
+            .all()
+        )
+        disc_targets = {l.target_username.lower() for l in disc_logs}
+        assert uname_main in disc_targets
+        assert uname_old not in disc_targets
+
+        headers = _get_admin_headers()
+        list_res = client.get(f"/api/v1/directory/users?search={uname_main}", headers=headers)
+        assert list_res.status_code == 200
+        list_items = [u for u in list_res.json() if u["id"] == ident.id]
+        assert len(list_items) == 1
+        list_sap_apps = [a for a in list_items[0]["connected_apps"] if a["app_code"] == app_code]
+        assert len(list_sap_apps) == 1
+
+        detail_res = client.get(f"/api/v1/directory/users/{ident.id}", headers=headers)
+        assert detail_res.status_code == 200
+        detail_data = detail_res.json()
+        detail_sap_apps = [a for a in detail_data["accounts"] if a["app_code"] == app_code]
+        assert len(detail_sap_apps) == 2
+        assert {a["app_username"].lower() for a in detail_sap_apps} == {uname_main, uname_old}
+    finally:
+        db.rollback()
+        db.query(IamAuditLog).filter(IamAuditLog.affected_app_code == app_code).delete(synchronize_session=False)
+        old_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == app_code).first()
+        if old_app:
+            db.query(AppAccountMapping).filter(AppAccountMapping.application_id == old_app.id).delete(synchronize_session=False)
+            db.delete(old_app)
+        for u in (uname_main, "existing_seed_u"):
+            old_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == u).first()
+            if old_ident:
+                db.delete(old_ident)
         db.commit()
         db.close()

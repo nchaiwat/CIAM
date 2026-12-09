@@ -347,15 +347,23 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
     });
     if (!res.ok) {
       if (res.status === 401 && typeof window !== "undefined") {
-        localStorage.removeItem("ciam_token");
-        localStorage.removeItem("ciam_user");
+        const expiredHeader = (res.headers.get("X-Session-Expired") || "").trim().toLowerCase();
+        const reasonParam =
+          expiredHeader === "idle_timeout"
+            ? "idle_timeout"
+            : expiredHeader === "reauth_required" || expiredHeader === "max_age_exceeded"
+            ? "idle_timeout"
+            : "revoked";
         const currentPath = window.location.pathname;
         if (
           !currentPath.includes("/login") &&
           !currentPath.includes("/portal/callback") &&
-          !currentPath.includes("/oauth/authorize")
+          !currentPath.includes("/oauth/authorize") &&
+          !currentPath.includes("/oauth/logout")
         ) {
-          window.location.href = `/login?expired=1&reason=revoked&redirect=${encodeURIComponent(currentPath + window.location.search)}`;
+          localStorage.removeItem("ciam_token");
+          localStorage.removeItem("ciam_user");
+          window.location.href = `/login?expired=1&reason=${reasonParam}&redirect=${encodeURIComponent(currentPath + window.location.search)}`;
           return Promise.reject(new Error("เซสชันการใช้งานของคุณหมดอายุแล้ว กำลังนำทางไปหน้าเข้าสู่ระบบ...")) as any;
         }
       }
@@ -758,10 +766,19 @@ export const ciamApi = {
     code_challenge?: string;
     code_challenge_method?: string;
     nonce?: string;
+    prompt?: string;
+    max_age?: number;
+    reason?: string;
   }) =>
     fetchApi<PortalLoginResponse>("/oauth/authorize/seamless", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  logoutSession: (reason: string = "manual") =>
+    fetchApi<{ status: string; reason: string; revoked_username?: string | null }>("/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({ reason }),
     }),
 
   getLoginChallenge: () => fetchApi<LoginChallengeResponse>("/auth/login-challenge"),
@@ -1097,6 +1114,9 @@ export interface AuthorizeMeta {
   nonce?: string;
   code_challenge?: string;
   code_challenge_method?: string;
+  prompt?: string | null;
+  max_age?: number | null;
+  reason?: string | null;
   status: string;
 }
 

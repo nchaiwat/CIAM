@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-08  
+**Last Updated:** 2026-12-09  
 
-**Version:** 2.17.2 (Sprint 79: Allow Approved Local Accounts in Seamless SSO | Sprint 78 Spoke Sync Flapping Fix | Sprint 77 HR Watchtower & Daily Digest 24h)  
+**Version:** 2.17.3 (Sprint 80: Zero-Trust Cross-App SSO Idle Timeout, SAP B1 Digest/Directory Fix & Spoke Spec v2.17.0 | Sprint 79 Seamless SSO Local Account)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

@@ -20,4 +20,6 @@ class AdminUser(Base):
     must_change_password = Column(Boolean, default=False, nullable=False)
     password_changed_at = Column(DateTime(timezone=True), nullable=True)
     portal_preferences = Column(Text, nullable=True) # JSON string: {"app_order": [...], "theme": "light"|"dark"}
+    last_activity_at = Column(DateTime(timezone=True), nullable=True)
+    session_revoked_before = Column(DateTime(timezone=True), nullable=True)
 

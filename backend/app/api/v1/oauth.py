@@ -1,5 +1,6 @@
 import logging
 import secrets
+from datetime import datetime, timezone
 from typing import Optional, List
 from urllib.parse import urlencode, urlparse, parse_qs, urlunparse
 
@@ -27,9 +28,9 @@ from app.models.oauth import OAuthAuthorizationCode
 from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
 from app.models.user import AdminUser
-from app.api.deps import get_current_user_optional, get_current_user
+from app.api.deps import get_current_user_optional, get_current_user, extract_token_issued_ms
 from sqlalchemy import func
-from app.core.security import get_public_base_url, create_access_token
+from app.core.security import get_public_base_url, create_access_token, decode_access_token
 from app.services.oidc_service import (
     validate_client_and_redirect_uri,
     verify_employee_credentials,
@@ -56,6 +57,9 @@ def authorize_get(
     code_challenge: Optional[str] = Query(None, description="PKCE code challenge (SHA256)"),
     code_challenge_method: Optional[str] = Query("S256", description="'S256' or 'plain'"),
     nonce: Optional[str] = Query(None, description="Client OIDC nonce"),
+    prompt: Optional[str] = Query(None, description="OIDC prompt (e.g. 'login')"),
+    max_age: Optional[int] = Query(None, description="OIDC max_age in seconds"),
+    reason: Optional[str] = Query(None, description="Optional re-authentication reason (e.g. 'idle_timeout')"),
     db: Session = Depends(get_db)
 ):
     """
@@ -94,6 +98,9 @@ def authorize_get(
         "nonce": nonce,
         "code_challenge": code_challenge,
         "code_challenge_method": code_challenge_method,
+        "prompt": prompt,
+        "max_age": max_age,
+        "reason": reason,
         "status": "READY_FOR_AUTHENTICATION"
     }
 
@@ -151,6 +158,13 @@ def authorize_post(
 
     logger.info("Issued authorization code for user '%s' to client '%s'", user["username"], app.app_code)
 
+    matching_admin = db.query(AdminUser).filter(
+        func.lower(AdminUser.username) == user["username"].lower()
+    ).first()
+    if matching_admin:
+        matching_admin.last_activity_at = datetime.now(timezone.utc)
+        db.commit()
+
     session_token = create_access_token(subject=user["username"])
 
     return {
@@ -177,8 +191,30 @@ def authorize_seamless(
 ):
     """
     Seamless Single Sign-On (True SSO) for already authenticated employees.
-    Validates client and grants authorization code without requiring credentials again.
+    Validates client and grants authorization code without requiring credentials again,
+    unless OIDC prompt=login / max_age / idle_timeout requires fresh re-authentication.
     """
+    prompt_norm = (payload.prompt or "").strip().lower()
+    reason_norm = (payload.reason or "").strip().lower()
+    if prompt_norm == "login" or reason_norm == "idle_timeout" or (payload.max_age is not None and payload.max_age <= 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="จำเป็นต้องยืนยันตัวตนใหม่ (กรุณากรอกชื่อผู้ใช้และรหัสผ่านอีกครั้ง)",
+            headers={"WWW-Authenticate": "Bearer", "X-Session-Expired": "reauth_required"},
+        )
+
+    if payload.max_age is not None and payload.max_age > 0:
+        auth_header = request.headers.get("authorization", "")
+        raw_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
+        token_payload = decode_access_token(raw_token) if raw_token else None
+        issued_ms = extract_token_issued_ms(token_payload) if token_payload else None
+        if issued_ms is None or ((datetime.now(timezone.utc).timestamp() * 1000 - issued_ms) / 1000.0) > payload.max_age:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="อายุการยืนยันตัวตนเกิน max_age ที่ระบบกำหนด กรุณาเข้าสู่ระบบใหม่อีกครั้ง",
+                headers={"WWW-Authenticate": "Bearer", "X-Session-Expired": "max_age_exceeded"},
+            )
+
     app = validate_client_and_redirect_uri(
         db=db, client_id=payload.client_id, redirect_uri=payload.redirect_uri
     )
@@ -734,6 +770,8 @@ def oidc_end_session_logout(
     post_logout_redirect_uri: Optional[str] = Query(None, description="Optional URI to redirect after logout"),
     client_id: Optional[str] = Query(None, description="Optional OIDC client_id"),
     state: Optional[str] = Query(None, description="Optional state parameter"),
+    full_logout: Optional[str] = Query(None, description="Set '1' to force full CIAM logout"),
+    reason: Optional[str] = Query(None, description="Logout reason e.g. 'idle_timeout'"),
 ):
     """
     OIDC RP-Initiated Logout (End-Session) Endpoint.
@@ -747,6 +785,10 @@ def oidc_end_session_logout(
         params["client_id"] = client_id
     if state:
         params["state"] = state
+    if full_logout:
+        params["full_logout"] = full_logout
+    if reason:
+        params["reason"] = reason
 
     qs = urlencode(params)
     target = f"/oauth/logout?{qs}" if qs else "/oauth/logout"

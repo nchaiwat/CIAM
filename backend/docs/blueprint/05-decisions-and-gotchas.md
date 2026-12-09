@@ -13,6 +13,7 @@
 | **ADR-05** | **Push-Only Service Worker (`sw.js`)** | ใช้ Service Worker เฉพาะ Web Push เท่านั้น ห้ามแคช `/api/*`, `/oauth/*`, `/login` เพื่อไม่ให้ OIDC Authorization Code หรือ Session Cookie ค้างใน Cache |
 | **ADR-06** | **Direct Infrastructure Isolation** | แยก Connector กลุ่มโครงสร้างพื้นฐาน (`ad`, `sap_b1`, `m365`, `pfsense_*`, `wa_rdt2`) ออกจาก Provisionable SSO Apps และห้ามค้างสถานะ `PENDING_PROVISION` (`WAIT`) |
 | **ADR-07** | **Docs-as-Code + Admin-Only Blueprint Viewer** | เก็บพิมพ์เขียวระบบเป็น Markdown + Mermaid ใน `docs/blueprint/` ภายใต้ Git แล้วเสิร์ฟตรงใน `/settings/blueprint` (Admin/Auditor Only) เพื่อให้เอกสารตรงกับโค้ดจริงเสมอ |
+| **ADR-08** | **Zero-Trust Cross-App Idle Timeout & Coordinated SSO Logout (v2.17.0)** | ยกเลิกการ Pause Idle Timeout เมื่อออกจาก Portal ไปยัง Spoke App บังคับตรวจ `last_activity_at` + `session_revoked_before` ฝั่ง Server และรองรับ `prompt=login` / `max_age` / `full_logout=1&reason=idle_timeout` |
 
 ---
 
@@ -27,7 +28,9 @@
 4. **Multi-Account per Identity in Same Spoke (`scheduler.py`, `agent.py`):**
    - ห้ามยุบ `AppAccountMapping` ด้วย `identity_id` หากทั้งสอง `app_username` ยังอยู่ใน `live_usernames` ของรอบซิงก์เดียวกัน (เช่น `Tanasit.C` ปิดใช้งาน + `Tanasit.Ch` เปิดใช้งานใน SAP B1) เพื่อป้องกันการเขียนทับสถานะสลับกันทุกวัน
    - การอัปเดต JSON ใน `system_settings` (เช่น `sync_schedule.last_run_date`) ต้องเรียก `flag_modified(setting, "setting_value")` และสร้างแถวหากยังไม่มี เพื่อป้องกันรอบ 04:00 น. รันซ้ำในนาทีเดียวกัน
-5. **Docker Compose Service Names (Production VPS):**
+5. **Disabled-on-Discovery & Daily Digest (`scheduler.py`, `daily_digest_service.py`):**
+   - ไม่บันทึก `SPOKE_ACCOUNT_DISCOVERED` / `AD_ACCOUNT_DISCOVERED` เมื่อพบบัญชีที่ `is_active = False` อยู่แล้ว และคัดกรอง `new_status == "DISABLED"` ออกจากกลุ่ม `🟢 สร้างบัญชีใหม่` ใน Daily Digest เพื่อไม่ให้รายงานสับสนกับบัญชีเก่าที่ปิดใช้งานอยู่ก่อนแล้ว
+6. **Docker Compose Service Names (Production VPS):**
    - Frontend Service ใน `docker-compose.yml` ชื่อ **`web`** (ไม่ใช่ `frontend`) และ Backend ชื่อ **`api`**
    - ต้องอัปเดตและ Mount ทั้ง `docs/` และสำเนา `backend/docs/blueprint/` ให้ตรงกันเสมอ
 

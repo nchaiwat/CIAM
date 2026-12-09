@@ -49,8 +49,12 @@ sequenceDiagram
     PORTAL->>SPOKE: Redirect ไป Spoke /auth/start
     SPOKE->>SPOKE: สร้าง PKCE (code_verifier, code_challenge S256) + state
     SPOKE->>CIAM: Redirect ไป /oauth/authorize?client_id=...&code_challenge=...
-    CIAM->>CIAM: ตรวจ Active CIAM Session -> Auto-Approve (< 400ms)
-    CIAM-->>SPOKE: Redirect กลับ Spoke Callback พร้อม ?code=...&state=...
+    CIAM->>CIAM: ตรวจ Active CIAM Session (ไม่หมดอายุ 8h, ไม่ Idle > 30m, ไม่ติด prompt=login/idle_timeout)
+    alt Session ปกติภายใน 30 นาที
+        CIAM-->>SPOKE: Auto-Approve (< 400ms) Redirect กลับ Callback พร้อม ?code=...&state=...
+    else Idle Timeout > 30 นาที / ถูกล้าง Session / prompt=login
+        CIAM-->>U: แสดงฟอร์มกรอกชื่อผู้ใช้ + รหัสผ่านใหม่เสมอ
+    end
     Note over SPOKE: Step 0 Guard: หาก Spoke ปิด SSO/Break-Glass ต้อง Reject HTTP 503
     SPOKE->>CIAM: POST /api/v1/oauth/token (code + code_verifier + client_secret)
     CIAM-->>SPOKE: RS256 id_token + access_token (พร้อม claim ciam_origin_ip)

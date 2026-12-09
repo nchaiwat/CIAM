@@ -2,11 +2,11 @@ import json
 import logging
 from typing import Optional
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.config import settings
-from app.core.security import verify_password, create_access_token, hash_password
+from app.core.security import verify_password, create_access_token, hash_password, decode_access_token
 from app.models.user import AdminUser
 from app.models.audit import IamAuditLog
 from app.schemas.auth import (
@@ -573,10 +573,11 @@ def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_d
             detail="บัญชีผู้ดูแลระบบนี้ถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบสูงสุด"
         )
 
-    # 5. Success: Reset failed attempts & Update last login
+    # 5. Success: Reset failed attempts & Update last login + sliding activity timestamp
     user.failed_login_attempts = 0
     user.locked_until = None
     user.last_login_at = now
+    user.last_activity_at = now
     success_details_obj = {
         "role": user.role,
         "ip": client_ip,
@@ -615,6 +616,70 @@ def get_current_user_profile(
     out = AdminUserOut.model_validate(current_user)
     ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == current_user.username.lower()).first()
     return _enrich_user_out(out, current_user, db, ident)
+
+
+@router.post("/logout")
+async def logout_session(
+    request: Request,
+    reason: Optional[str] = Query(None, description="Logout reason e.g. manual, idle_timeout, reauth"),
+    db: Session = Depends(get_db),
+):
+    """
+    Revoke active Central IAM JWT sessions for the caller so idle-timed-out or logged-out
+    tokens can no longer be reused for Portal access or Seamless SSO.
+    """
+    logout_reason = (reason or "").strip().lower()
+    try:
+        raw_body = await request.body()
+        if raw_body:
+            parsed = json.loads(raw_body.decode("utf-8"))
+            if isinstance(parsed, dict) and parsed.get("reason"):
+                logout_reason = str(parsed.get("reason")).strip().lower()
+    except Exception:
+        pass
+
+    final_reason = logout_reason or "manual"
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
+
+    revoked_username = None
+    if token:
+        payload = decode_access_token(token)
+        sub = payload.get("sub") if payload else None
+        if sub:
+            user = db.query(AdminUser).filter(func.lower(AdminUser.username) == str(sub).lower()).first()
+            if user:
+                now = datetime.now(timezone.utc)
+                user.session_revoked_before = now
+                user.last_activity_at = None
+                revoked_username = user.username
+                client_ip = extract_client_ip(request)
+                action_type = (
+                    "SESSION_IDLE_TIMEOUT_LOGOUT"
+                    if final_reason == "idle_timeout"
+                    else "USER_LOGOUT"
+                )
+                db.add(IamAuditLog(
+                    actor_username=f"user:{user.username}",
+                    action_type=action_type,
+                    target_username=user.username,
+                    affected_app_code="CIAM",
+                    execution_mode="SESSION_GOVERNANCE",
+                    ip_address=client_ip,
+                    status="SUCCESS",
+                    reason=(
+                        "เพิกถอนเซสชันอัตโนมัติเนื่องจาก Idle Timeout เกินกำหนด"
+                        if final_reason == "idle_timeout"
+                        else f"ผู้ใช้งานออกจากระบบและเพิกถอน Token (reason={final_reason})"
+                    ),
+                ))
+                db.commit()
+
+    return {
+        "status": "LOGGED_OUT",
+        "reason": final_reason,
+        "revoked_username": revoked_username,
+    }
 
 
 @router.put("/portal-preferences", response_model=AdminUserOut)

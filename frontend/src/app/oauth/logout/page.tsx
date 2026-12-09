@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useEffect, Suspense } from "react";
+import React, { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ShieldCheck, RefreshCw } from "lucide-react";
 import {
-  checkTokenValidOnReturn,
+  checkSessionExpiration,
   clearSessionStorage,
-  markSessionActivity,
+  revokeServerSessionBestEffort,
 } from "@/lib/session";
 
 function OAuthLogoutContent() {
@@ -17,12 +17,17 @@ function OAuthLogoutContent() {
     searchParams.get("redirect_uri") ||
     "";
   const fullLogout = searchParams.get("full_logout") === "1";
+  const reason = (searchParams.get("reason") || "").trim().toLowerCase();
+  const [statusMode, setStatusMode] = useState<"portal" | "full_logout" | "idle_timeout">("portal");
 
   useEffect(() => {
-    const tokenCheck = checkTokenValidOnReturn();
+    const sessionCheck = checkSessionExpiration();
+    const isIdleTimeout = reason === "idle_timeout" || sessionCheck.reason === "idle_timeout";
 
-    // If full_logout=1 is explicitly requested or CIAM JWT token is missing/expired, perform full sign-out to /login
-    if (fullLogout || !tokenCheck.valid) {
+    // Full sign-out if explicitly requested, idle-timed out, or CIAM session is expired/missing
+    if (fullLogout || isIdleTimeout || sessionCheck.expired) {
+      setStatusMode(isIdleTimeout ? "idle_timeout" : "full_logout");
+      revokeServerSessionBestEffort(isIdleTimeout ? "idle_timeout" : "manual");
       clearSessionStorage();
       const timer = setTimeout(() => {
         if (
@@ -32,6 +37,8 @@ function OAuthLogoutContent() {
             postLogoutRedirectUri.startsWith("/"))
         ) {
           window.location.replace(postLogoutRedirectUri);
+        } else if (isIdleTimeout) {
+          router.replace("/login?expired=1&reason=idle_timeout");
         } else {
           router.replace("/login");
         }
@@ -39,10 +46,9 @@ function OAuthLogoutContent() {
       return () => clearTimeout(timer);
     }
 
-    // Standard Logout from a Spoke App Client:
-    // Keep CIAM SSO Portal session active, reset the 30-minute Portal Idle Timer, and return directly to /portal!
-    markSessionActivity();
-
+    // Standard manual logout from a Spoke App within active 30-min CIAM window:
+    // Keep CIAM session without extending an expired one and return to /portal or post_logout_redirect_uri
+    setStatusMode("portal");
     const timer = setTimeout(() => {
       if (
         postLogoutRedirectUri &&
@@ -57,7 +63,7 @@ function OAuthLogoutContent() {
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [postLogoutRedirectUri, fullLogout, router]);
+  }, [postLogoutRedirectUri, fullLogout, reason, router]);
 
   return (
     <div className="min-h-[100dvh] bg-gradient-to-br from-[#070d1e] via-[#0b1426] to-[#0f2347] flex flex-col items-center justify-center px-4 py-6 text-slate-100">
@@ -66,10 +72,18 @@ function OAuthLogoutContent() {
           <ShieldCheck className="w-6 h-6 text-white" />
         </div>
         <h1 className="text-lg font-extrabold text-white">
-          กำลังกลับสู่หน้า SSO App Portal...
+          {statusMode === "idle_timeout"
+            ? "ออกจากระบบเพื่อความปลอดภัย (Idle Timeout)..."
+            : statusMode === "full_logout"
+            ? "กำลังออกจากระบบ Single Sign-On..."
+            : "กำลังกลับสู่หน้า SSO App Portal..."}
         </h1>
         <p className="text-xs text-slate-400">
-          ออกจากระบบลูกเรียบร้อยแล้ว กำลังนำท่านกลับไปยังหน้า Central IAM SSO Portal
+          {statusMode === "idle_timeout"
+            ? "เซสชันหมดเวลาเนื่องจากไม่มีการใช้งาน ระบบได้เพิกถอนสิทธิ์กลางเรียบร้อยแล้ว กรุณาเข้าสู่ระบบใหม่อีกครั้ง"
+            : statusMode === "full_logout"
+            ? "ล้างข้อมูลเซสชันกลางเรียบร้อยแล้ว กำลังนำท่านไปยังหน้าเข้าสู่ระบบ"
+            : "ออกจากระบบลูกเรียบร้อยแล้ว กำลังนำท่านกลับไปยังหน้า Central IAM SSO Portal"}
         </p>
         <RefreshCw className="w-5 h-5 text-sky-400 animate-spin mx-auto" />
       </div>

@@ -2,7 +2,7 @@
 
 > **ชื่อระบบ:** `[ระบุชื่อระบบและ App Code]`  
 > **โหมดเชื่อมต่อ Central IAM:** `[Mode A / Mode B / Mode C]`  
-> **Framework Spec Version:** `2.16.0`
+> **Framework Spec Version:** `2.17.0`
 
 ---
 

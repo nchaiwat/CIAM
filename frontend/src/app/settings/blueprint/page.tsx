@@ -458,7 +458,7 @@ export default function SystemBlueprintPage() {
                   <Sparkles className="w-5 h-5 text-violet-400 shrink-0" />
                   <div>
                     <h2 className="text-sm font-extrabold">
-                      Window Asia Enterprise Dev Starter Kit (Spec v{starterKit?.version || "2.16.0"})
+                      Window Asia Enterprise Dev Starter Kit (Spec v{starterKit?.version || "2.17.0"})
                     </h2>
                     <p className="text-[11px] text-slate-300">
                       ชุดมาตรฐานกลางสำหรับทุกทีม Dev (ทั้งโปรเจกต์ใหม่ Greenfield และโปรเจกต์เดิม Brownfield)

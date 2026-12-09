@@ -1,7 +1,7 @@
 # AI Agent & Engineering Workspace Rules (AGENTS.md — Window Asia Standard)
 
 > **คำแนะนำการติดตั้ง:** คัดลอกไฟล์นี้ไปวางที่ Root ของ Repository โดยตั้งชื่อเป็น `AGENTS.md` (และแนะนำให้คัดลอกหรืออ้างอิงใน `.cursorrules`, `CLAUDE.md`, หรือ `.github/copilot-instructions.md` เพื่อให้ AI ทุกตัวของทีมปฏิบัติตามกฎเดียวกัน)  
-> **อ้างอิงมาตรฐานกลาง:** `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` (`v2.16.0`)
+> **อ้างอิงมาตรฐานกลาง:** `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` (`v2.17.0`)
 
 ---
 

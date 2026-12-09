@@ -11,6 +11,9 @@ class AuthorizeParams(BaseModel):
     code_challenge: Optional[str] = None
     code_challenge_method: Optional[str] = "S256"
     nonce: Optional[str] = None
+    prompt: Optional[str] = None
+    max_age: Optional[int] = None
+    reason: Optional[str] = None
 
 
 class PortalLoginRequest(BaseModel):
@@ -33,6 +36,9 @@ class SeamlessAuthorizeRequest(BaseModel):
     code_challenge: Optional[str] = None
     code_challenge_method: Optional[str] = "S256"
     nonce: Optional[str] = None
+    prompt: Optional[str] = None
+    max_age: Optional[int] = None
+    reason: Optional[str] = None
 
 
 class TokenRequest(BaseModel):

@@ -58,32 +58,40 @@ def _get_identity_activity(identity: MasterIdentity, mappings: list, now=None):
 
     return created_at, last_access, days_since_access
 
-def _build_app_summaries(mappings: list, identity_is_active_in_ad: Optional[bool] = None, now=None):
+def _build_app_summaries(mappings: list, identity_is_active_in_ad: Optional[bool] = None, now=None, deduplicate: bool = True):
     if now is None:
         now = datetime.now(timezone.utc)
 
-    # Deduplicate mappings by app_code so each spoke application appears at most once
-    # Preference: active mapping > exception approved > latest login/update
-    best_mappings_by_code = {}
-    for m, app in mappings:
-        code_key = (app.app_code or "").strip().upper()
-        if not code_key:
-            continue
-        if code_key not in best_mappings_by_code:
-            best_mappings_by_code[code_key] = (m, app)
-        else:
-            prev_m, prev_app = best_mappings_by_code[code_key]
-            # Preference ranking: active in app beats inactive
-            if m.is_active_in_app and not prev_m.is_active_in_app:
+    if deduplicate:
+        # Deduplicate mappings by app_code so each spoke application appears at most once
+        # Preference: active mapping > exception approved > latest login/update
+        best_mappings_by_code = {}
+        for m, app in mappings:
+            code_key = (app.app_code or "").strip().upper()
+            if not code_key:
+                continue
+            if code_key not in best_mappings_by_code:
                 best_mappings_by_code[code_key] = (m, app)
-            elif m.is_active_in_app == prev_m.is_active_in_app:
-                m_t = m.last_app_login_at or getattr(m, "updated_at", None) or getattr(m, "created_at", None)
-                prev_t = prev_m.last_app_login_at or getattr(prev_m, "updated_at", None) or getattr(prev_m, "created_at", None)
-                if m_t and (not prev_t or m_t > prev_t):
+            else:
+                prev_m, prev_app = best_mappings_by_code[code_key]
+                # Preference ranking: active in app beats inactive
+                if m.is_active_in_app and not prev_m.is_active_in_app:
                     best_mappings_by_code[code_key] = (m, app)
+                elif m.is_active_in_app == prev_m.is_active_in_app:
+                    m_t = m.last_app_login_at or getattr(m, "updated_at", None) or getattr(m, "created_at", None)
+                    prev_t = prev_m.last_app_login_at or getattr(prev_m, "updated_at", None) or getattr(prev_m, "created_at", None)
+                    if m_t and (not prev_t or m_t > prev_t):
+                        best_mappings_by_code[code_key] = (m, app)
+        selected_pairs = list(best_mappings_by_code.values())
+    else:
+        selected_pairs = [
+            (m, app)
+            for m, app in mappings
+            if (app.app_code or "").strip()
+        ]
 
     summaries = []
-    for code_key, (m, app) in best_mappings_by_code.items():
+    for m, app in selected_pairs:
         days_login = None
         if m.last_app_login_at:
             t = m.last_app_login_at
@@ -126,8 +134,8 @@ def _build_app_summaries(mappings: list, identity_is_active_in_ad: Optional[bool
                 spoke_status_updated_at=getattr(m, "spoke_status_updated_at", None),
             )
         )
-    # Sort alphabetically by app_code so everyone has consistent sequence
-    summaries.sort(key=lambda x: x.app_code.upper())
+    # Sort alphabetically by app_code (and active/username when multi-account) for consistent sequence
+    summaries.sort(key=lambda x: (x.app_code.upper(), not x.is_active_in_app, (x.app_username or "").lower()))
     return summaries
 
 def _clean_directory_attributes(identity: MasterIdentity, mappings: list, is_ad: bool) -> tuple[Optional[str], Optional[str]]:
@@ -487,7 +495,7 @@ def get_user_detail(
         identity.is_active_in_ad = False
         effective_ad_active = False
 
-    app_summaries = _build_app_summaries(mappings, identity_is_active_in_ad=effective_ad_active)
+    app_summaries = _build_app_summaries(mappings, identity_is_active_in_ad=effective_ad_active, deduplicate=False)
     created_at, last_access, days_since_access = _get_identity_activity(identity, mappings)
     has_active_spoke = any(m.is_active_in_app for m, _ in mappings)
     is_identity_exception = bool(getattr(identity, "is_approved_exception", False))

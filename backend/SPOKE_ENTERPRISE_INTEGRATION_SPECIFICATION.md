@@ -1,7 +1,7 @@
 # ข้อกำหนดมาตรฐานกลาง: การเชื่อมต่อระบบลูกกับ Central IAM ผ่าน System Settings & Transaction Logs
 **Standard Specification:** Enterprise Central IAM Integration for Spoke Applications  
-**Current Version:** 2.16.0 (Clock-Skew-Proof HMAC Login Challenge & Mandatory In-App System Blueprint Standard)  
-**Effective Date:** 02 ธันวาคม 2026 (02/12/2026)  
+**Current Version:** 2.17.0 (Zero-Trust Cross-App Idle Timeout Enforcement, OIDC `prompt=login` & Coordinated SSO Logout)  
+**Effective Date:** 09 ธันวาคม 2026 (09/12/2026)  
 **Organization:** บริษัท วินโดว์ เอเชีย จำกัด (มหาชน) (Window Asia Public Company Limited)  
 **Target Systems:** IRM, QMS, QOL (QT-Online), PettyCash, APEX, SAP B1 Service, MTPulse, ระบบงาน On-Premise ในโรงงาน และระบบงานทั้งหมดที่จะพัฒนาขึ้นใหม่  
 **Compliance:** ISO 27001 (A.9.4.2) / NIST SP 800-63B / OWASP Session Management / OpenID Connect (OIDC) / OAuth 2.0 with PKCE (RFC 7636) / OAuth 2.0 Security BCP (RFC 9700) / Model Context Protocol (MCP)
@@ -14,7 +14,8 @@
 
 | เวอร์ชัน (Version) | วันที่มีผล (Date) | สถานะ (Status) | สรุปรายการปรับปรุงจากเวอร์ชันก่อนหน้า (Change Summary & Key Differences) |
 | :---: | :---: | :---: | :--- |
-| **v2.16.0** | 02/12/2026 | **Current Active** | • **Clock-Skew-Proof Bot Timing Guard & Password Manager Compatibility (หมวด F.4, F.5):** อัปเกรด Layer 3 Submission Velocity Guard จากการนำเวลา `Date.now()` ฝั่ง Client มาลบเวลากับ Server โดยตรง มาใช้ **Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`)** ที่เปรียบเทียบเฉพาะเวลาฝั่ง Server (`server_now - signed_server_ts >= 350ms`) ตัดปัญหา Clock Skew และเปิดแท็บค้างเกิน 24 ชม. พร้อมกำหนด `autoComplete="username"` / `autoComplete="current-password"` ให้รองรับ Google Password Manager สมบูรณ์<br/>• **Mandatory In-App System Blueprint & AI Docs-as-Code Standard (หมวด I ข้อ 15):** กำหนดให้ทุกระบบงานมีชุดเอกสาร `docs/blueprint/*.md` (5 หมวด + Mermaid Diagrams + Zero Secrets) พร้อม Admin-Only API `GET /api/v1/system/blueprint`, หน้า **System Blueprint** ในหน้า System Settings และไฟล์กฎ `AGENTS.md` บังคับให้ AI ของทีม Dev สร้าง/อัปเดตเอกสารอัตโนมัติทุกครั้งที่แก้โค้ด |
+| **v2.17.0** | 09/12/2026 | **Current Active** | • **Zero-Trust Cross-App Idle Timeout Enforcement & Coordinated SSO Logout (หมวด H ข้อ 14.3, 14.6.1, 14.7):** ปิดช่องโหว่กรณีผู้ใช้งานปล่อย Spoke App จนครบ Idle Timeout แล้วกดปุ่ม SSO หรือย้อนกลับ CIAM Portal แล้วกลับเข้าใช้งานต่อได้โดยไม่ต้องกรอกรหัสผ่านใหม่ โดยกำหนดให้:<br/>1) **Coordinated SSO Logout on Idle Timeout:** เมื่อ Spoke App ตัดเซสชันจาก Idle Timeout ต้องล้าง Session/Token ภายในแอป **และ** นำทางผ่าน `GET {ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url>` เพื่อล้าง/เพิกถอน Session กลางที่ Central IAM ทันที<br/>2) **Mandatory `prompt=login` on Idle Re-Login:** หน้า Login ของ Spoke App ที่มี `?reason=idle_timeout` เมื่อผู้ใช้กดปุ่ม **เข้าสู่ระบบด้วย Window Asia SSO** ต้องแนบ `&prompt=login&reason=idle_timeout` ไปที่ `/oauth/authorize` เพื่อให้ CIAM บังคับกรอกรหัสผ่านใหม่เสมอ (ห้ามทำ Seamless SSO อัตโนมัติ)<br/>3) **CIAM Strict 30-Min Idle & Server-Side Revocation:** Central IAM บังคับตรวจ Idle Timeout ทั้งฝั่ง Client และ Server (`last_activity_at`, `POST /api/v1/auth/logout`) โดยไม่หยุดนับเวลาข้ามแอป และรองรับ `prompt=login` / `max_age` ตามมาตรฐาน OIDC Core<br/>4) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.17.0"` |
+| **v2.16.0** | 02/12/2026 | Superseded | • **Clock-Skew-Proof Bot Timing Guard & Password Manager Compatibility (หมวด F.4, F.5):** อัปเกรด Layer 3 Submission Velocity Guard จากการนำเวลา `Date.now()` ฝั่ง Client มาลบเวลากับ Server โดยตรง มาใช้ **Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`)** ที่เปรียบเทียบเฉพาะเวลาฝั่ง Server (`server_now - signed_server_ts >= 350ms`) ตัดปัญหา Clock Skew และเปิดแท็บค้างเกิน 24 ชม. พร้อมกำหนด `autoComplete="username"` / `autoComplete="current-password"` ให้รองรับ Google Password Manager สมบูรณ์<br/>• **Mandatory In-App System Blueprint & AI Docs-as-Code Standard (หมวด I ข้อ 15):** กำหนดให้ทุกระบบงานมีชุดเอกสาร `docs/blueprint/*.md` (5 หมวด + Mermaid Diagrams + Zero Secrets) พร้อม Admin-Only API `GET /api/v1/system/blueprint`, หน้า **System Blueprint** ในหน้า System Settings และไฟล์กฎ `AGENTS.md` บังคับให้ AI ของทีม Dev สร้าง/อัปเดตเอกสารอัตโนมัติทุกครั้งที่แก้โค้ด |
 | **v2.15.0** | 19/11/2026 | Superseded | • **Configurable Per-Application Idle Timeout (หมวด H, 14.1, 14.2):** ปรับปรุงมาตรฐานการตัดเซสชันเมื่อไม่มีการใช้งาน (Inactivity / Idle Timeout) ให้แต่ละระบบลูกสามารถกำหนดระยะเวลาได้อย่างอิสระตามความเหมาะสมของลักษณะงานและความเสี่ยง (Risk Profile) เช่น 30, 60, 120 นาที (ระบุหน่วยเป็น "นาที" เสมอ) โดยสามารถกำหนดค่าผ่านหน้า Setting ของ Spoke App (ตาราง `system_settings` คีย์ `ciam_idle_timeout_minutes`) หรือกำหนดจากศูนย์กลางผ่านหน้า Application Management บน Central IAM (ฟิลด์ `idle_timeout_minutes`) พร้อมระบบแจ้งเตือน Warning Countdown Modal ล่วงหน้า 60 วินาทีก่อนตัดเซสชัน<br/>• **Mandatory Audit Trail Transaction IP Logging (Section 2.2, Section 4):** บังคับให้ตาราง `transaction_logs` ของระบบลูกทุกระบบต้องมีคอลัมน์ `ip_address VARCHAR(50) NOT NULL` พร้อม Index `idx_trans_logs_ip` และใน Log Matrix ทุก Event ต้องบันทึก IP Address จริงของ Client (สกัดจาก Header `X-Forwarded-For` ตัวแรกสุด หรือ `X-Real-IP`) เสมอ สำหรับการทำงานอัตโนมัติของระบบ (System Background Job) ให้บันทึกเป็น `127.0.0.1 (SYSTEM)` ห้ามปล่อยเป็น NULL หรือเว้นว่าง เพื่อให้สอดคล้องตามข้อกำหนด ISO 27001 และ พ.ร.บ. คอมพิวเตอร์ฯ |
 | **v2.14.0** | 19/11/2026 | Superseded | • **หมวด H (ข้อกำหนดที่ 14): Enterprise 30-Minute Idle Session Timeout & Invalidation Framework Standard (มาตรฐานความปลอดภัยการจัดการเซสชันและการตัดเซสชันเมื่อไม่มีการใช้งาน 30 นาที สำหรับระบบลูก):**<br/>1) **Mandatory 30-Minute Inactivity Limit:** ตามมาตรฐาน ISO 27001 Control A.9.4.2 และ NIST SP 800-63B กำหนดให้ทุกระบบลูกต้องมีกลไกตรวจจับการไม่มีการใช้งาน (Idle / Inactivity Timeout) ไม่เกิน 30 นาที (1,800 วินาที) หากผู้ใช้งานเปิดหน้าจอทิ้งไว้เกิน 30 นาที ระบบต้องตัดเซสชัน (Invalidate Session / Clear Token & Cookie) และบังคับออกจากระบบไปยังหน้า Login ทันที<br/>2) **Dual-Timer Session Architecture:** แยกการจัดการเวลาเซสชันเป็น 2 รูปแบบควบคู่กัน: Hard Limit สูงสุด 8 ชั่วโมง (`ciam_session_ttl_minutes = 480`) และ Sliding Inactivity Limit 30 นาที (`ciam_idle_timeout_minutes = 30`)<br/>3) **Dynamic Settings Configuration:** บันทึกค่า `ciam_idle_timeout_minutes: 30` และ `ciam_idle_warning_seconds: 60` ลงตาราง `system_settings` (Zero `.env` Dependency)<br/>4) **Full-Stack Execution & Warning Modal:** ฝั่ง Frontend มี Event Listener ดักจับ User Activity พร้อมแสดง Warning Modal นับถอยหลัง 60 วินาทีที่นาทีที่ 29 และฝั่ง Backend มี Session Middleware ตรวจสอบ `last_activity_at` ทุกคำขอ ป้องกันการปิดฝาเครื่องหรือทิ้งแท็บเบราว์เซอร์ไว้<br/>5) **Ready-to-Use Framework Implementation:** โค้ดตัวอย่างสำเร็จรูป React Hook (`useIdleTimeout`), Python FastAPI Middleware (`IdleTimeoutMiddleware`), Node.js Express Guard (`idleTimeoutGuard`) และการบันทึก `transaction_logs` หมวด `session_idle_timeout` |
 | **v2.13.0** | 18/11/2026 | Superseded | • **One-Way Active Directory, Local Account Initial Password, Real DB Persistence & Framework Version Handshake (หมวด B.1, C.1, C.2, C.4, D.2, D.5, 10.1, 10.2):**<br/>1) **One-Way AD Enforcement:** Central IAM ไม่สร้างบัญชีขึ้นบน Active Directory (AD เป็นแหล่งข้อมูลหลักแบบทางเดียว) พนักงาน AD ต้องสร้างบน AD ก่อน แล้ว CIAM จึงนำบัญชีมาจ่ายสิทธิ์เข้า Spoke App หรือหากสร้างที่หน้า Spoke App และติ๊ก `use_ad_auth: true` ระบบจะจับคู่เข้ากับตัวตน AD ให้อัตโนมัติตอน Sync<br/>2) **Local Account Password Provisioning (`password`, `must_change_password`):** เมื่อ CIAM สร้างบัญชี Local Account (`use_ad_auth: false`) พร้อมมอบสิทธิ์ให้ Spoke App CIAM จะแนบฟิลด์ `password` และ `must_change_password` ไปใน Payload `POST /api/v1/directory/accounts` เพื่อให้ Spoke App นำไป Hash ด้วย `bcrypt` ลงฐานข้อมูล (รองรับการ Login ตรงที่ Spoke App คู่กับ SSO)<br/>3) **Strict Real DB Persistence (ห้ามใช้ Mock/Stub Response):** ระบบลูก Mode A ต้องทำการ `INSERT`/`UPSERT` ลงตาราง `users` และ `COMMIT` จริงก่อนตอบ `201 Created` (รองรับ Endpoint `/api/v1/directory/accounts` และ Fallback `/api/directory/accounts`) รวมถึงปรับ `ciam_agent.py` (Mode C) ให้ประมวลผล `PROVISION_USER` และ `assigned_accounts` (พร้อม `use_ad_auth`) สำหรับทั้งบัญชี AD และ Local Account ครบถ้วน<br/>4) **Framework Version Compliance Handshake (`framework_version`):** ทุกระบบลูกต้องส่งฟิลด์ `"framework_version": "2.13.0"` กลับมายัง CIAM ใน `GET /api/v1/directory/accounts` (หรือ Header `X-CIAM-Framework-Version`), `GET /api/auth/sso/config`, และ `POST /api/v1/agent/heartbeat` เพื่อให้ CIAM ตรวจสอบและแสดงเวอร์ชันปัจจุบันของแต่ละแอปบนหน้า `/applications` ได้แบบเรียลไทม์<br/>5) **Complete 4-Case Login Matrix (หมวด C.4):** ระบุแนวทาง Login ผ่าน SSO และ Login ตรงบน Spoke App สำหรับทั้งบัญชีที่สร้างจาก CIAM และบัญชีที่สร้างจาก Spoke App โดยตรง |
@@ -3080,13 +3081,17 @@ export function ForcedPasswordChangeModal({ username, isExpired, onSuccess }: Pa
    - แสดง Modal ป๊อปอัปแจ้งเตือนพร้อมเวลานับถอยหลัง:
      *"⚠️ คุณไม่มีการใช้งานระบบมาระยะหนึ่ง ระบบจะออกจากระบบอัตโนมัติเพื่อความปลอดภัยในอีก {seconds} วินาที [ขยายเวลาใช้งาน]"*
    - หากผู้ใช้คลิกปุ่ม **"ขยายเวลาใช้งาน"** ให้ส่งคำขอ Heartbeat/Ping ไปยัง Backend เพื่อรีเซ็ตตัวนับทั้งฝั่ง Frontend และ Backend
-3. **การตัดเซสชันเมื่อครบกำหนด (Auto-Logout Execution):**
+3. **การตัดเซสชันเมื่อครบกำหนด (Auto-Logout Execution — Coordinated SSO Termination v2.17.0):**
    - หากนับถอยหลังจนครบกำหนดเวลาโดยไม่มีการโต้ตอบ:
-   - ลบ Access Token / In-Memory Session / SessionStorage / LocalStorage
-   - เรียก Backend API `/api/auth/logout` หรือ `/api/auth/sso/logout`
-   - นำทาง (Redirect) ผู้ใช้กลับหน้า Login:
-     `window.location.href = '/login?reason=idle_timeout&redirect_uri=' + encodeURIComponent(window.location.pathname);`
-   - หน้า Login แสดงแบนเนอร์สีเหลืองแจ้งเตือน: *"เซสชันของคุณหมดอายุเนื่องจากไม่มีการใช้งานระบบเกินระยะเวลาที่กำหนด (Idle Timeout) กรุณาเข้าสู่ระบบใหม่อีกครั้ง"*
+   - ลบ Access Token / In-Memory Session / SessionStorage / LocalStorage และ Cookie เซสชันของ Spoke App
+   - เรียก Backend API `/api/auth/logout` ของระบบลูกเพื่อทำลาย Server-Side Session และบันทึก Log `session_idle_timeout`
+   - **Coordinated SSO Logout (ข้อบังคับ v2.17.0):** นำทางผ่าน Central IAM End-Session Endpoint พร้อมแนบ `full_logout=1&reason=idle_timeout`:
+     ```ts
+     const spokeLoginUrl = `${window.location.origin}/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(window.location.pathname)}`;
+     window.location.href = `${ciamBaseUrl}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+     ```
+   - *(หมายเหตุ: หากอ่าน `ciam_base_url` ยังไม่ได้ ให้ fallback ไปยัง `/login?reason=idle_timeout&redirect_uri=...` ของ Spoke App)*
+   - หน้า Login แสดงแบนเนอร์สีเหลืองแจ้งเตือน: *"เซสชันของคุณหมดอายุเนื่องจากไม่มีการใช้งานระบบเกินระยะเวลาที่กำหนด (Idle Timeout) กรุณาเข้าสู่ระบบใหม่อีกครั้ง"* และเมื่อผู้ใช้กดปุ่ม **เข้าสู่ระบบด้วย Window Asia SSO** ต้องส่ง `&prompt=login&reason=idle_timeout` เพื่อบังคับยืนยันตัวตนใหม่ที่ CIAM (ดูรายละเอียดข้อ 14.7)
 
 ---
 
@@ -3132,6 +3137,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 interface IdleTimeoutOptions {
   idleTimeoutMinutes?: number; // ค่าเริ่มต้น 30 นาที
   warningSeconds?: number;     // ค่าเริ่มต้น 60 วินาที
+  ciamBaseUrl?: string;        // เช่น https://ciam.windowasia.com (จาก system_settings)
   onTimeout?: () => void;
   onExtend?: () => void;
 }
@@ -3139,6 +3145,7 @@ interface IdleTimeoutOptions {
 export function useIdleTimeout({
   idleTimeoutMinutes = 30,
   warningSeconds = 60,
+  ciamBaseUrl,
   onTimeout,
   onExtend
 }: IdleTimeoutOptions = {}) {
@@ -3191,10 +3198,15 @@ export function useIdleTimeout({
         if (onTimeout) {
           onTimeout();
         } else {
-          // Default behavior: Clear session and redirect to login
+          // Default behavior: Clear local session and trigger Coordinated CIAM SSO Logout (v2.17.0)
           localStorage.removeItem('access_token');
           sessionStorage.clear();
-          window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(window.location.pathname)}`;
+          const spokeLoginUrl = `${window.location.origin}/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(window.location.pathname)}`;
+          if (ciamBaseUrl) {
+            window.location.href = `${ciamBaseUrl.replace(/\/+$/, '')}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+          } else {
+            window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(window.location.pathname)}`;
+          }
         }
       } else if (elapsed >= warningThresholdMs) {
         // Within warning countdown window (e.g. last 60 seconds)
@@ -3313,6 +3325,31 @@ function idleTimeoutGuard(req, res, next) {
   next();
 }
 ```
+
+---
+
+### 14.7 มาตรฐาน Coordinated SSO Idle Timeout และการบังคับ Re-Authentication (`v2.17.0`)
+
+เพื่อปิดช่องโหว่กรณีผู้ใช้งานเปิด Spoke App ทิ้งไว้จนเกิด Idle Timeout แล้วมีผู้อื่นมากดปุ่ม **"เข้าสู่ระบบด้วย Window Asia SSO"** หรือย้อนกลับหน้า Central IAM Portal (`/portal`) เพื่อเข้าต่อโดยไม่ต้องกรอกรหัสผ่านใหม่ ระบบลูกทุกระบบต้องปฏิบัติตามกฎ 4 ข้อต่อไปนี้:
+
+1. **Coordinated SSO Logout เมื่อ Spoke เกิด Idle Timeout:**
+   - เมื่อ Spoke App ตัดเซสชันเนื่องจาก Idle Timeout (ทั้งจาก Frontend Countdown หรือ Backend `401 X-Session-Expired: idle_timeout`) ห้ามทำแค่ลบ Token ฝั่ง Spoke แล้วหยุดอยู่ที่หน้า Login ของตนเอง
+   - ให้ล้าง Session ภายใน Spoke แล้วส่งเบราว์เซอร์ผ่าน Central IAM End-Session Endpoint:
+     ```text
+     GET {ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url>
+     ```
+   - Central IAM จะเพิกถอน JWT Session บนเซิร์ฟเวอร์ (`POST /api/v1/auth/logout`), ล้าง `localStorage` ของ CIAM แล้ว Redirect กลับมายังหน้า Login ของ Spoke อย่างสมบูรณ์
+2. **บังคับแนบ `prompt=login&reason=idle_timeout` เมื่อกดปุ่ม SSO หลัง Idle Timeout:**
+   - ในหน้า Login / `/auth/start` ของ Spoke App หากตรวจพบ Query `?reason=idle_timeout` (หรือบันทึก flag ชั่วคราวใน `sessionStorage`) เมื่อผู้ใช้กดปุ่ม **เข้าสู่ระบบด้วย Window Asia SSO** ให้แนบพารามิเตอร์ OIDC:
+     ```text
+     &prompt=login&reason=idle_timeout
+     ```
+     ไปยัง `/oauth/authorize` ของ Central IAM
+   - เมื่อ Central IAM ได้รับ `prompt=login`, `reason=idle_timeout`, หรือ `max_age=0` จะปฏิเสธ Seamless SSO (`HTTP 401 X-Session-Expired: reauth_required`) และบังคับแสดงฟอร์มกรอกชื่อผู้ใช้ + รหัสผ่านใหม่เสมอ
+3. **CIAM Strict 30-Minute Idle & Server-Side Token Revocation:**
+   - Central IAM บังคับนับเวลา Idle Timeout (30 นาที) ต่อเนื่องทั้งฝั่ง Client และ Server (`last_activity_at` + `session_revoked_before`) โดยไม่ Pause เมื่อออกไปใช้งานระบบลูก และรองรับการเพิกถอน Token ผ่าน `POST /api/v1/auth/logout`
+4. **Framework Compliance Handshake (`v2.17.0`):**
+   - เมื่อ Spoke App อัปเดตกลไกข้อ 1–2 เรียบร้อยแล้ว ให้ปรับค่า `"framework_version": "2.17.0"` ใน Endpoint Ping / Directory / Heartbeat ของตนเองเพื่อให้ CIAM แสดงสถานะ Compliance สีเขียวบนหน้า `/applications`
 
 ---
 

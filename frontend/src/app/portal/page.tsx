@@ -41,11 +41,11 @@ import {
 import { api, PortalAppItem, AdminUserOut } from "@/lib/api";
 import {
   useSessionWatchdog,
-  checkTokenValidOnReturn,
+  checkSessionExpiration,
   clearSessionStorage,
   markSessionActivity,
-  markNavigatingToSpokeApp,
   performManualLogout,
+  revokeServerSessionBestEffort,
 } from "@/lib/session";
 
 export default function PortalPage() {
@@ -170,18 +170,21 @@ export default function PortalPage() {
 
   // Load user profile & authorized apps
   useEffect(() => {
-    const tokenCheck = checkTokenValidOnReturn();
-    if (!tokenCheck.valid) {
+    const sessionCheck = checkSessionExpiration();
+    if (sessionCheck.expired) {
+      if (sessionCheck.reason !== "missing") {
+        revokeServerSessionBestEffort(sessionCheck.reason || "idle_timeout");
+      }
       clearSessionStorage();
-      if (tokenCheck.reason === "token_expired") {
-        router.replace(`/login?expired=1&reason=token_expired&redirect=/portal`);
+      if (sessionCheck.reason === "idle_timeout" || sessionCheck.reason === "token_expired") {
+        router.replace(`/login?expired=1&reason=${sessionCheck.reason}&redirect=/portal`);
       } else {
         router.replace(`/login?redirect=/portal`);
       }
       return;
     }
 
-    // Returning to /portal (e.g. after logging out from a Spoke App Client) starts a fresh 30-min Portal Idle Timer
+    // Active session within 30-min window: slide activity on Portal visit
     markSessionActivity();
 
     const storedTheme = localStorage.getItem("ciam_portal_theme");
@@ -332,9 +335,8 @@ export default function PortalPage() {
           return;
         }
 
-        // Pause SSO Portal 30-min Idle Timer while the user is working in the Spoke App Client
-        markNavigatingToSpokeApp();
-        // Navigate directly in the same tab to save RAM and avoid spawning duplicate browser tabs
+        // Keep sliding activity timestamp updated and navigate directly in the same tab
+        markSessionActivity();
         window.location.href = res.launch_url;
         return;
       }

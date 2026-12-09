@@ -39,6 +39,10 @@ def init_db():
                 conn.execute(text("UPDATE central_iam_admins SET password_changed_at = COALESCE(created_at, CURRENT_TIMESTAMP) WHERE password_changed_at IS NULL;"))
             if "portal_preferences" not in columns:
                 conn.execute(text("ALTER TABLE central_iam_admins ADD COLUMN portal_preferences TEXT;"))
+            if "last_activity_at" not in columns:
+                conn.execute(text("ALTER TABLE central_iam_admins ADD COLUMN last_activity_at TIMESTAMP WITH TIME ZONE;"))
+            if "session_revoked_before" not in columns:
+                conn.execute(text("ALTER TABLE central_iam_admins ADD COLUMN session_revoked_before TIMESTAMP WITH TIME ZONE;"))
 
             # Safe auto-migration for master_identities
             identity_columns = [c["name"] for c in inspector.get_columns("master_identities")]

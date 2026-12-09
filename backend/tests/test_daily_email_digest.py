@@ -875,5 +875,39 @@ def test_daily_digest_includes_yesterday_account_changes_and_hr_ghost():
         db.close()
 
 
+def test_daily_digest_excludes_disabled_on_discovery_from_created_accounts():
+    """Pre-existing disabled accounts discovered during sync must NOT appear as newly created."""
+    from datetime import datetime, timezone
+    from app.services.daily_digest_service import collect_daily_digest_metrics
+
+    db = SessionLocal()
+    test_u = "digest_disabled_disc_u"
+    try:
+        db.add(IamAuditLog(
+            actor_username="SYNC:SAP_B1",
+            action_type="SPOKE_ACCOUNT_DISCOVERED",
+            target_username=test_u,
+            affected_app_code="sap_b1",
+            previous_status="NONE",
+            new_status="DISABLED",
+            execution_mode="SAP_B1",
+            reason="ตรวจพบบัญชีครั้งแรกจาก SAP Business One (ERP) (ระงับสิทธิ์)",
+            ip_address="127.0.0.1 (SYSTEM)",
+            status="SUCCESS",
+            created_at=datetime.now(timezone.utc),
+        ))
+        db.commit()
+
+        metrics = asyncio.run(collect_daily_digest_metrics(db))
+        p24 = metrics["past_24h_activity"]
+        assert not any(c["target_username"] == test_u for c in p24["created_accounts"])
+        assert not any(c["target_username"] == test_u for c in p24["all_changes"])
+    finally:
+        from sqlalchemy import func
+        db.query(IamAuditLog).filter(func.lower(IamAuditLog.target_username) == test_u).delete()
+        db.commit()
+        db.close()
+
+
 
 

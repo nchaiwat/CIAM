@@ -8,9 +8,9 @@ import CiamCopilotWidget from "@/components/ai/CiamCopilotWidget";
 import {
   useSessionWatchdog,
   checkSessionExpiration,
-  checkTokenValidOnReturn,
   clearSessionStorage,
   markSessionActivity,
+  revokeServerSessionBestEffort,
 } from "@/lib/session";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -32,7 +32,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const token = localStorage.getItem("ciam_token");
-    const tokenReturnCheck = checkTokenValidOnReturn();
     const sessionCheck = checkSessionExpiration();
 
     const storedUserStr = localStorage.getItem("ciam_user");
@@ -45,12 +44,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
 
     if (pathname?.startsWith("/portal")) {
-      // Returning to /portal from an App Client: only verify JWT token validity (do NOT apply old idle time)
-      if (!tokenReturnCheck.valid) {
-        if (token) clearSessionStorage();
+      // Strictly enforce both JWT exp and 30-min idle timeout on /portal arrival
+      if (sessionCheck.expired) {
+        if (token) {
+          revokeServerSessionBestEffort(sessionCheck.reason || "idle_timeout");
+          clearSessionStorage();
+        }
         const expiredParam =
-          token && tokenReturnCheck.reason === "token_expired"
-            ? "expired=1&reason=token_expired&"
+          token && (sessionCheck.reason === "token_expired" || sessionCheck.reason === "idle_timeout")
+            ? `expired=1&reason=${sessionCheck.reason}&`
             : "";
         router.replace(`/login?${expiredParam}redirect=/portal`);
         return;

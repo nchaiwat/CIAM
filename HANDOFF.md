@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 08 ธันวาคม 2026 (Local Time: 13:57 ICT)  
+> **Date Updated:** 09 ธันวาคม 2026 (Local Time: 12:00 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 132/132 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 79 (Allow Approved Local Accounts in Seamless SSO Authorize)
+> **Test Integrity:** Backend Pytest: 138/138 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 80 (Zero-Trust SSO Idle Timeout Hardening, SAP B1 Digest/Directory Badges Fix & Spoke Spec v2.17.0)
 
 ---
 
@@ -17,6 +17,18 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0r. **Zero-Trust SSO Idle Timeout Hardening, SAP B1 Digest/Directory Fix & Spoke Spec v2.17.0 (Sprint 80):**
+   - **1. แก้ไขรายงาน Daily Digest 07:00 น. และหน้าทะเบียนผู้ใช้ SAP B1 (`scheduler.py`, `daily_digest_service.py`, `directory.py`, `directory/page.tsx`):**
+     - **ไม่บันทึก/ไม่รายงานบัญชีเก่าที่ปิดใช้งานอยู่แล้วเป็น "สร้างบัญชีใหม่":** ใน `persist_spoke_inventory` บันทึก `SPOKE_ACCOUNT_DISCOVERED` / `AD_ACCOUNT_DISCOVERED` เฉพาะบัญชีที่ค้นพบในสถานะ `is_active == True` เท่านั้น และใน `collect_daily_digest_metrics` คัดกรอง Audit Log `SPOKE_ACCOUNT_DISCOVERED` / `AD_ACCOUNT_DISCOVERED` ที่ `new_status == "DISABLED"` ออกจากกลุ่ม `🟢 สร้างบัญชีใหม่`
+     - **แยกป้ายบัญชีที่ปิดจาก Spoke ออกจากบัญชี Active/Ghost และแสดงครบทุกบัญชีรองใน Detail Modal:** ปรับ Badge `isSpokeDisabled` บน `/directory` เป็นสีเทาขีดฆ่า (`line-through`) พร้อมจุดสีแดงและป้าย `ปิดแล้ว` แทนสีส้ม, เพิ่ม parameter `deduplicate=False` ใน `_build_app_summaries` สำหรับ `GET /api/v1/directory/users/{id}`, และให้หน้า `/directory` เรียก `getUserDetail` เมื่อกดจัดการผู้ใช้เพื่อแสดงทุกบัญชีรองใน SAP B1 (เช่น `Oi.S` และ `Oi.Sa`)
+   - **2. ปิดช่องโหว่ SSO Idle Timeout ข้ามระบบทั้ง Backend และ Frontend:**
+     - **Backend Server-Side Idle & Token Revocation (`security.py`, `user.py`, `initial_data.py`, `deps.py`, `auth.py`):** เพิ่ม Claim `iat` และ `auth_ts_ms` ใน JWT, เพิ่มคอลัมน์ `last_activity_at` และ `session_revoked_before` ใน `AdminUser` (พร้อม Safe Auto-Migration), บังคับตรวจ Server-Side 30-Minute Idle Timeout และ Token Revocation ใน `deps.py`, และเพิ่ม `POST /api/v1/auth/logout` สำหรับเพิกถอน JWT Token พร้อม Audit Log (`SESSION_IDLE_TIMEOUT_LOGOUT` / `USER_LOGOUT`)
+     - **OIDC `prompt=login`, `max_age`, `reason` & Coordinated Logout (`schemas/oauth.py`, `oauth.py`):** รองรับ `prompt=login`, `max_age`, `reason=idle_timeout` ใน `GET /authorize` และ `POST /authorize/seamless` (ปฏิเสธ Seamless SSO ด้วย `401 X-Session-Expired: reauth_required`) และส่งต่อ `full_logout` + `reason` ใน `GET/POST /api/v1/oauth/logout`
+     - **Frontend Strict Idle Enforcement (`session.ts`, `api.ts`, `AppShell.tsx`, `portal/page.tsx`, `oauth/authorize/page.tsx`, `oauth/logout/page.tsx`):** ยกเลิก `ciam_in_spoke_app` bypass ที่เคยหยุดนับเวลา Idle 30 นาทีเมื่อเปิด Spoke App, บังคับตรวจ `checkSessionExpiration()` บน `/portal`, `/oauth/authorize`, `/oauth/logout` และ `visibilitychange`/`focus`, เรียก `revokeServerSessionBestEffort` เมื่อ Logout/Idle Timeout, และบังคับแสดงฟอร์มกรอกรหัสผ่านใหม่เมื่อได้รับ `prompt=login` หรือ `reason=idle_timeout`
+   - **3. ยกระดับ Security Framework Spoke Specification เป็น `v2.17.0` (`SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md`, `starter-kit/`, `applications/page.tsx`, `docs/blueprint/`):**
+     - เพิ่ม **Section 14.7** กำหนดมาตรฐาน Coordinated SSO Logout เมื่อ Spoke เกิด Idle Timeout (`GET {ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout`) และบังคับแนบ `&prompt=login&reason=idle_timeout` เมื่อกดปุ่ม SSO หลัง Idle Timeout เพื่อส่งให้ทีม Dev ระบบลูกอัปเดตภายหลัง
+     - อัปเดต `CURRENT_SPOKE_FRAMEWORK_VERSION = "2.17.0"`, Starter Kit, UI `/applications` (ป้าย + Changelog `v2.17.0`), และเอกสารพิมพ์เขียว `docs/blueprint/02`–`05` (+ mirror ใน `backend/`)
+   - **4. การตรวจสอบ (Verification):** Backend Pytest **138/138 passed** (รวม `test_sso_idle_timeout_security.py` + `test_ad_sync_safety.py` + `test_daily_email_digest.py`), Frontend TypeScript `npx tsc --noEmit` **0 errors**, `npm run build` ผ่านเรียบร้อย
 0q. **Allow Approved Local Accounts in Seamless SSO Authorize (Sprint 79):**
    - **แก้ไขบั๊ก `authorize_seamless` บล็อกบัญชี Local Account (`backend/app/api/v1/oauth.py`):**
      - เดิม `POST /api/v1/oauth/authorize/seamless` ตรวจสอบ `if ident and not ident.is_active_in_ad:` โดยไม่ได้ยกเว้นบัญชี `LOCAL_ACCOUNT` ทำให้ผู้ใช้ที่ไม่ใช่ AD (`is_active_in_ad = False`, `exception_type = "LOCAL_ACCOUNT"`) ถูกล็อกด้วย HTTP 403 เมื่อกดเปิดแอปแบบ Seamless SSO จาก `/portal`
