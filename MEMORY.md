@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-14  
 
-**Version:** 2.18.1 (Sprint 82: Mobile Native-Like PWA Web Push Hardening & Device Diagnostics | Sprint 81: OWASP API Security Top 10 2023)  
+**Version:** 2.18.2 (Sprint 83: Daily Digest Email Spoke Framework Version Reporting | Sprint 82: Mobile Native-Like PWA Web Push Hardening)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
@@ -1973,6 +1973,19 @@ FRONTEND_URL=http://localhost:3000
   - `webPush.ts`: Pre-register `/sw.js` + Prefetch VAPID Key, เรียก `Notification.requestPermission()` ทันทีใน Click Handler ก่อนทำ Async Fetch (กัน Gesture หลุดบน iOS Safari PWA), Re-subscribe อัตโนมัติเมื่อ VAPID Key เปลี่ยน, และเพิ่ม `verifyAndSyncDeviceSubscription` เทียบกับ Server จริง
   - `NotificationBell.tsx`: แสดงรายการอุปกรณ์ที่ผูกแจ้งเตือน (`Apple`/`FCM`/`Mozilla`/`WNS` + ปุ่มลบ), คำแนะนำแยกตามเบราว์เซอร์มือถือ, ซิงก์ App Badge เมื่ออ่าน, และแสดง Error จาก Push Provider เมื่อกดทดสอบ
   - **Verification:** Backend Pytest **145/145 passed** (`test_web_push.py` 5/5), Frontend `npx tsc --noEmit` **0 errors**, Frontend `npm run build` **passed**
+
+---
+
+## 40. Daily Digest Email Spoke Framework Version Reporting (Sprint 83)
+
+* **Spoke Framework Version Tracking in Daily Digest (`daily_digest_service.py`):**
+  - เพิ่มการสรุปและแสดงคอลัมน์ **`Framework`** ในส่วน **"🏢 ความพร้อมระบบลูกข่าย & สรุปการซิงก์รอบ 04:00 น."** (ทั้งใน `collect_daily_digest_metrics`, `render_daily_digest_html`, และ `text_fallback` ของ `send_daily_digest_email`)
+  - เปรียบเทียบค่าจริง `ConnectedApplication.spoke_framework_version` กับ `CURRENT_SPOKE_FRAMEWORK_VERSION` (`2.18.0`) ตามกฎ **Single Source of Truth**:
+    - `LATEST` (`✓ v...`): ตรงกับเวอร์ชันมาตรฐานล่าสุด
+    - `OUTDATED` (`⚠️ v...`): เวอร์ชันต่ำกว่ามาตรฐานล่าสุด
+    - `UNKNOWN` (`ยังไม่ระบุ`): ระบบลูกยังไม่รายงานเวอร์ชันเข้ามา (ห้ามสร้างค่าเริ่มต้นสมมติ)
+    - `DIRECT_INFRA` (`🛠️ Native Infra`): ตัวเชื่อมต่อโครงสร้างพื้นฐานโดยตรง (`AD_PROXY`, `SAP_B1`, `M365`, `PFSENSE`, `RDP`)
+  - **Verification:** เพิ่ม `test_daily_digest_reports_spoke_framework_versions` ใน `backend/tests/test_daily_email_digest.py` — Backend Pytest **146/146 passed**, Frontend `npx tsc --noEmit` **0 errors**
 
 
 

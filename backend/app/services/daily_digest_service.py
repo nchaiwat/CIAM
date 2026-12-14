@@ -25,12 +25,33 @@ from app.models.user import AdminUser
 from app.models.audit import IamAuditLog
 from app.services.reconciliation import find_account_discrepancies
 from app.connectors.ad_proxy import AdProxyConnector
+from app.schemas.application import CURRENT_SPOKE_FRAMEWORK_VERSION
 
 logger = logging.getLogger("ciam.daily_digest")
 
 BANGKOK_TZ = timezone(timedelta(hours=7))
 
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
+
+DIRECT_INFRA_CODES = {"ad", "m365", "pfsense_ho", "pfsense_fac", "sap_b1", "wa_rdt2"}
+DIRECT_INFRA_CONNECTORS = {"AD_PROXY", "SAP_B1", "M365", "PFSENSE", "RDP"}
+
+
+def _normalize_framework_version(raw: Optional[str]) -> str:
+    """Strip whitespace and leading 'v' from a Spoke framework version string."""
+    if not raw:
+        return ""
+    return str(raw).strip().lstrip("vV").strip()
+
+
+def _is_framework_version_latest(reported: str, latest: str) -> bool:
+    """Compare normalized reported version against latest framework version."""
+    if not reported or not latest:
+        return False
+    return (
+        reported == latest
+        or re.sub(r"\.0$", "", reported) == re.sub(r"\.0$", "", latest)
+    )
 
 ADMIN_NOTIFICATION_ROLES = {"SUPER_ADMIN", "ADMIN", "IT_HELPDESK", "AUDITOR"}
 NON_ROUTABLE_EMAIL_SUFFIXES = (
@@ -422,11 +443,21 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             ad_ghost_accounts_data.append(item)
 
     # 3. Connected Spoke Applications
-    apps = db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True).all()
+    apps = (
+        db.query(ConnectedApplication)
+        .filter(ConnectedApplication.is_active == True)
+        .order_by(ConnectedApplication.id.asc())
+        .all()
+    )
     apps_data = []
     online_count = 0
     offline_count = 0
     break_glass_count = 0
+    latest_fw = _normalize_framework_version(CURRENT_SPOKE_FRAMEWORK_VERSION)
+    sso_spokes_total = 0
+    framework_latest_count = 0
+    framework_outdated_count = 0
+    framework_unknown_count = 0
 
     for a in apps:
         is_online = (a.health_status == "ONLINE")
@@ -439,6 +470,33 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         if is_break_glass:
             break_glass_count += 1
 
+        is_direct_infra = (
+            ((a.app_code or "").strip().lower() in DIRECT_INFRA_CODES)
+            or ((a.connector_type or "").strip().upper() in DIRECT_INFRA_CONNECTORS)
+        )
+        raw_fw = _normalize_framework_version(getattr(a, "spoke_framework_version", None))
+        if is_direct_infra:
+            framework_status = "DIRECT_INFRA"
+            reported_fw: Optional[str] = None
+            is_fw_latest = False
+        else:
+            sso_spokes_total += 1
+            if not raw_fw:
+                framework_status = "UNKNOWN"
+                reported_fw = None
+                is_fw_latest = False
+                framework_unknown_count += 1
+            elif _is_framework_version_latest(raw_fw, latest_fw):
+                framework_status = "LATEST"
+                reported_fw = raw_fw
+                is_fw_latest = True
+                framework_latest_count += 1
+            else:
+                framework_status = "OUTDATED"
+                reported_fw = raw_fw
+                is_fw_latest = False
+                framework_outdated_count += 1
+
         apps_data.append({
             "app_code": a.app_code,
             "app_name": a.app_name,
@@ -447,7 +505,12 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "spoke_sso_status": a.spoke_sso_status or "ACTIVE",
             "latency_ms": getattr(a, "last_latency_ms", None) or 0,
             "is_online": is_online,
-            "is_break_glass": is_break_glass
+            "is_break_glass": is_break_glass,
+            "spoke_framework_version": reported_fw,
+            "latest_framework_version": latest_fw,
+            "is_direct_infra": is_direct_infra,
+            "framework_status": framework_status,
+            "is_framework_latest": is_fw_latest,
         })
 
     # 4. AD Sync Agent Health Check
@@ -614,6 +677,7 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         "risk_level": risk_level,
         "risk_label": risk_label,
         "risk_color": risk_color,
+        "latest_framework_version": latest_fw,
         "kpi": {
             "total_identities": total_identities,
             "active_ad": active_ad,
@@ -625,6 +689,10 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "connected_apps_online": online_count,
             "connected_apps_offline": offline_count,
             "break_glass_count": break_glass_count,
+            "sso_spokes_total": sso_spokes_total,
+            "framework_latest_count": framework_latest_count,
+            "framework_outdated_count": framework_outdated_count,
+            "framework_unknown_count": framework_unknown_count,
         },
         "ad_gateway": {
             "is_online": ad_health.is_online,
@@ -699,25 +767,86 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
         </tr>
         """
 
-    # Spoke apps rows
+    # Spoke apps rows & Framework compliance summary
+    latest_fw = _normalize_framework_version(
+        metrics.get("latest_framework_version") or CURRENT_SPOKE_FRAMEWORK_VERSION
+    )
+    sso_spokes_total = kpi.get(
+        "sso_spokes_total",
+        sum(1 for a in apps if not a.get("is_direct_infra")),
+    )
+    fw_latest_cnt = kpi.get(
+        "framework_latest_count",
+        sum(1 for a in apps if a.get("framework_status") == "LATEST"),
+    )
+    fw_outdated_cnt = kpi.get(
+        "framework_outdated_count",
+        sum(1 for a in apps if a.get("framework_status") == "OUTDATED"),
+    )
+    fw_unknown_cnt = kpi.get(
+        "framework_unknown_count",
+        sum(1 for a in apps if a.get("framework_status") == "UNKNOWN"),
+    )
+
+    fw_summary_parts = [
+        f'มาตรฐาน Spoke Framework ล่าสุด: <strong>v{html_lib.escape(latest_fw)}</strong>'
+    ]
+    if sso_spokes_total > 0:
+        latest_color = "#15803d" if fw_latest_cnt == sso_spokes_total else "#475569"
+        fw_summary_parts.append(
+            f'<span style="color: {latest_color}; font-weight: 600;">อัปเดตล่าสุด {fw_latest_cnt}/{sso_spokes_total} ระบบ</span>'
+        )
+        if fw_outdated_cnt > 0:
+            fw_summary_parts.append(
+                f'<span style="color: #b91c1c; font-weight: 600;">• ล้าสมัย {fw_outdated_cnt}</span>'
+            )
+        if fw_unknown_cnt > 0:
+            fw_summary_parts.append(
+                f'<span style="color: #64748b;">• ยังไม่ระบุ {fw_unknown_cnt}</span>'
+            )
+    fw_summary_html = " | ".join(fw_summary_parts[:2]) + (
+        f" {' '.join(fw_summary_parts[2:])}" if len(fw_summary_parts) > 2 else ""
+    )
+
     spoke_rows = ""
     for a in apps:
         status_badge = (
-            '<span style="background-color: #dcfce7; color: #15803d; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9999px;">🟢 ONLINE</span>'
+            '<span style="background-color: #dcfce7; color: #15803d; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">🟢 ONLINE</span>'
             if a['is_online'] else
-            '<span style="background-color: #fee2e2; color: #b91c1c; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9999px;">🔴 OFFLINE</span>'
+            '<span style="background-color: #fee2e2; color: #b91c1c; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">🔴 OFFLINE</span>'
         )
         sso_badge = (
-            '<span style="color: #64748b; font-size: 11px;">ปกติ</span>'
+            '<span style="color: #64748b; font-size: 11px; white-space: nowrap;">ปกติ</span>'
             if not a['is_break_glass'] else
-            '<span style="background-color: #fef3c7; color: #b45309; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9999px;">⚠️ BREAK-GLASS</span>'
+            '<span style="background-color: #fef3c7; color: #b45309; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">⚠️ BREAK-GLASS</span>'
         )
+        fw_status = a.get("framework_status")
+        if not fw_status:
+            if a.get("is_direct_infra"):
+                fw_status = "DIRECT_INFRA"
+            elif _normalize_framework_version(a.get("spoke_framework_version")):
+                norm_ver = _normalize_framework_version(a.get("spoke_framework_version"))
+                fw_status = "LATEST" if _is_framework_version_latest(norm_ver, latest_fw) else "OUTDATED"
+            else:
+                fw_status = "UNKNOWN"
+
+        fw_ver_str = _normalize_framework_version(a.get("spoke_framework_version"))
+        if fw_status == "DIRECT_INFRA":
+            fw_badge = '<span style="display: inline-block; background-color: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 9999px; white-space: nowrap;">🛠️ Native Infra</span>'
+        elif fw_status == "LATEST" and fw_ver_str:
+            fw_badge = f'<span style="display: inline-block; background-color: #dcfce7; color: #15803d; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">✓ v{html_lib.escape(fw_ver_str)}</span>'
+        elif fw_status == "OUTDATED" and fw_ver_str:
+            fw_badge = f'<span style="display: inline-block; background-color: #fee2e2; color: #b91c1c; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">⚠️ v{html_lib.escape(fw_ver_str)}</span>'
+        else:
+            fw_badge = '<span style="display: inline-block; background-color: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; white-space: nowrap;">ยังไม่ระบุ</span>'
+
         spoke_rows += f"""
         <tr style="border-bottom: 1px solid #f1f5f9;">
-          <td style="padding: 8px 12px; font-weight: 600; color: #1e293b;">{a['app_name']} <span style="font-size: 11px; color: #64748b; font-weight: normal;">({a['app_code']})</span></td>
-          <td style="padding: 8px 12px; color: #64748b; font-size: 12px;">{a['connector_type']}</td>
-          <td style="padding: 8px 12px;">{status_badge}</td>
-          <td style="padding: 8px 12px;">{sso_badge}</td>
+          <td style="padding: 8px 10px; font-weight: 600; color: #1e293b;">{html_lib.escape(str(a['app_name']))} <span style="font-size: 11px; color: #64748b; font-weight: normal;">({html_lib.escape(str(a['app_code']))})</span></td>
+          <td style="padding: 8px 10px; color: #64748b; font-size: 11px;">{html_lib.escape(str(a['connector_type']))}</td>
+          <td style="padding: 8px 10px;">{fw_badge}</td>
+          <td style="padding: 8px 10px;">{status_badge}</td>
+          <td style="padding: 8px 10px;">{sso_badge}</td>
         </tr>
         """
 
@@ -930,15 +1059,17 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
                   <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 12px; font-size: 12px;">
                     <div style="color: #1e293b; font-weight: 600;">ผลการซิงก์รอบ 04:00 น.: <span style="font-weight: normal; color: #475569;">{daily_sync['summary']}</span></div>
                     <div style="color: #64748b; margin-top: 4px;">Active Directory Gateway: <span style="font-weight: 600; color: {'#16a34a' if ad_gw['is_online'] else '#dc2626'};">{'🟢 ONLINE' if ad_gw['is_online'] else '🔴 OFFLINE'}</span> ({ad_gw['latency_ms']} ms)</div>
+                    <div style="color: #475569; margin-top: 4px;">{fw_summary_html}</div>
                   </div>
                   <div style="border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
                     <table width="100%" cellpadding="0" cellspacing="0" style="font-size: 12px; text-align: left; border-collapse: collapse;">
                       <thead>
                         <tr style="background-color: #f1f5f9; color: #475569; border-bottom: 1px solid #e2e8f0;">
-                          <th style="padding: 8px 12px; font-weight: 700;">ระบบงาน (Spoke)</th>
-                          <th style="padding: 8px 12px; font-weight: 700;">รูปแบบ</th>
-                          <th style="padding: 8px 12px; font-weight: 700;">สถานะ</th>
-                          <th style="padding: 8px 12px; font-weight: 700;">SSO Status</th>
+                          <th style="padding: 8px 10px; font-weight: 700;">ระบบงาน (Spoke)</th>
+                          <th style="padding: 8px 10px; font-weight: 700;">รูปแบบ</th>
+                          <th style="padding: 8px 10px; font-weight: 700;">Framework</th>
+                          <th style="padding: 8px 10px; font-weight: 700;">สถานะ</th>
+                          <th style="padding: 8px 10px; font-weight: 700;">SSO Status</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1382,12 +1513,26 @@ async def send_daily_digest_email(
             logger.debug("Web Push daily digest dispatch skipped: %s", wp_err)
 
         p24 = metrics.get("past_24h_activity", {})
+        fw_lines = []
+        for app_item in metrics.get("connected_apps", []):
+            if app_item.get("framework_status") == "DIRECT_INFRA" or app_item.get("is_direct_infra"):
+                fw_txt = "Native Infra"
+            elif app_item.get("spoke_framework_version"):
+                fw_txt = f"v{app_item['spoke_framework_version']}"
+            else:
+                fw_txt = "ยังไม่ระบุ"
+            fw_lines.append(
+                f"  - {app_item.get('app_name')} ({app_item.get('app_code')}): {fw_txt} [{app_item.get('health_status', 'UNKNOWN')}]"
+            )
+        fw_section = "\n".join(fw_lines) if fw_lines else "  (ไม่มีระบบเชื่อมต่อ)"
         text_fallback = (
             f"Central IAM Daily Security Digest - {metrics['report_date_thai']}\n"
             f"สถานะ: {metrics['risk_label']}\n"
             f"ตัวตนทั้งหมด: {metrics['kpi']['total_identities']} | Active AD: {metrics['kpi']['active_ad']} | บัญชีผี: {ghost_count} (HR-Ghost: {metrics['kpi'].get('hr_ghost_accounts_count', 0)})\n"
             f"ความเคลื่อนไหว 24 ชม.: สร้างใหม่ {p24.get('created_count', 0)} | ปิดใช้งาน/ลาออก {p24.get('disabled_count', 0)} | เปิดใช้งานคืน {p24.get('enabled_count', 0)} | ควบคุมสิทธิ์ {p24.get('governance_count', 0)}\n"
             f"ระบบลูกออนไลน์: {metrics['kpi']['connected_apps_online']}/{metrics['kpi']['connected_apps_total']}\n"
+            f"มาตรฐาน Spoke Framework ล่าสุด: v{metrics.get('latest_framework_version', CURRENT_SPOKE_FRAMEWORK_VERSION)}\n"
+            f"{fw_section}\n"
             f"เข้าใช้งานคอนโซล: https://ciam.windowasia.com\n"
         )
 

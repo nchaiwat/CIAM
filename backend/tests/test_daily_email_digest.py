@@ -909,5 +909,115 @@ def test_daily_digest_excludes_disabled_on_discovery_from_created_accounts():
         db.close()
 
 
+def test_daily_digest_reports_spoke_framework_versions():
+    """Verify Daily Digest reports actual Spoke Framework versions (LATEST/OUTDATED/UNKNOWN/DIRECT_INFRA) and plain-text fallback."""
+    from app.models.application import ConnectedApplication
+    from app.schemas.application import CURRENT_SPOKE_FRAMEWORK_VERSION
+
+    db = SessionLocal()
+    test_codes = ["fw_test_latest", "fw_test_outdated", "fw_test_unknown", "fw_test_infra"]
+    try:
+        db.query(ConnectedApplication).filter(ConnectedApplication.app_code.in_(test_codes)).delete(
+            synchronize_session=False
+        )
+        db.commit()
+
+        db.add_all([
+            ConnectedApplication(
+                app_code="fw_test_latest",
+                app_name="FW Latest App",
+                connector_type="REST_API",
+                is_active=True,
+                health_status="ONLINE",
+                spoke_sso_status="ACTIVE",
+                spoke_framework_version=CURRENT_SPOKE_FRAMEWORK_VERSION,
+            ),
+            ConnectedApplication(
+                app_code="fw_test_outdated",
+                app_name="FW Outdated App",
+                connector_type="REST_API",
+                is_active=True,
+                health_status="ONLINE",
+                spoke_sso_status="ACTIVE",
+                spoke_framework_version="v2.15.0",
+            ),
+            ConnectedApplication(
+                app_code="fw_test_unknown",
+                app_name="FW Unknown App",
+                connector_type="SSO_ONLY",
+                is_active=True,
+                health_status="ONLINE",
+                spoke_sso_status="ACTIVE",
+                spoke_framework_version=None,
+            ),
+            ConnectedApplication(
+                app_code="fw_test_infra",
+                app_name="FW Infra Connector",
+                connector_type="SAP_B1",
+                is_active=True,
+                health_status="ONLINE",
+                spoke_sso_status="UNKNOWN",
+                spoke_framework_version=None,
+            ),
+        ])
+        db.commit()
+
+        metrics = asyncio.run(collect_daily_digest_metrics(db))
+        assert metrics["latest_framework_version"] == CURRENT_SPOKE_FRAMEWORK_VERSION
+        kpi = metrics["kpi"]
+        assert kpi["sso_spokes_total"] >= 3
+        assert kpi["framework_latest_count"] >= 1
+        assert kpi["framework_outdated_count"] >= 1
+        assert kpi["framework_unknown_count"] >= 1
+
+        by_code = {a["app_code"]: a for a in metrics["connected_apps"]}
+        assert by_code["fw_test_latest"]["framework_status"] == "LATEST"
+        assert by_code["fw_test_latest"]["spoke_framework_version"] == CURRENT_SPOKE_FRAMEWORK_VERSION
+        assert by_code["fw_test_latest"]["is_framework_latest"] is True
+
+        assert by_code["fw_test_outdated"]["framework_status"] == "OUTDATED"
+        assert by_code["fw_test_outdated"]["spoke_framework_version"] == "2.15.0"
+        assert by_code["fw_test_outdated"]["is_framework_latest"] is False
+
+        assert by_code["fw_test_unknown"]["framework_status"] == "UNKNOWN"
+        assert by_code["fw_test_unknown"]["spoke_framework_version"] is None
+        assert by_code["fw_test_unknown"]["is_framework_latest"] is False
+
+        assert by_code["fw_test_infra"]["is_direct_infra"] is True
+        assert by_code["fw_test_infra"]["framework_status"] == "DIRECT_INFRA"
+        assert by_code["fw_test_infra"]["spoke_framework_version"] is None
+
+        html_out = render_daily_digest_html(metrics)
+        assert "Framework" in html_out
+        assert "มาตรฐาน Spoke Framework ล่าสุด" in html_out
+        assert f"v{CURRENT_SPOKE_FRAMEWORK_VERSION}" in html_out
+        assert f"✓ v{CURRENT_SPOKE_FRAMEWORK_VERSION}" in html_out
+        assert "⚠️ v2.15.0" in html_out
+        assert "ยังไม่ระบุ" in html_out
+        assert "🛠️ Native Infra" in html_out
+
+        with patch("app.services.daily_digest_service._send_smtp_sync") as mock_smtp:
+            mock_smtp.return_value = (True, "Delivered")
+            res = asyncio.run(send_daily_digest_email(
+                db=db,
+                triggered_by="TEST_FW_DIGEST",
+                custom_recipients=["security@windowasia.com"],
+            ))
+            assert res["success"] is True
+            _, kwargs = mock_smtp.call_args
+            text_body = kwargs["text_content"]
+            assert f"มาตรฐาน Spoke Framework ล่าสุด: v{CURRENT_SPOKE_FRAMEWORK_VERSION}" in text_body
+            assert f"FW Latest App (fw_test_latest): v{CURRENT_SPOKE_FRAMEWORK_VERSION}" in text_body
+            assert "FW Outdated App (fw_test_outdated): v2.15.0" in text_body
+            assert "FW Unknown App (fw_test_unknown): ยังไม่ระบุ" in text_body
+            assert "FW Infra Connector (fw_test_infra): Native Infra" in text_body
+    finally:
+        db.query(ConnectedApplication).filter(ConnectedApplication.app_code.in_(test_codes)).delete(
+            synchronize_session=False
+        )
+        db.commit()
+        db.close()
+
+
 
 

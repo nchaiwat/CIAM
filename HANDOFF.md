@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 12:30 ICT)  
+> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 12:55 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 145/145 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 82 (Mobile Native-Like PWA Web Push Hardening & Device Diagnostics)
+> **Test Integrity:** Backend Pytest: 146/146 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 83 (Daily Digest Email Spoke Framework Version Reporting)
 
 ---
 
@@ -17,6 +17,11 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0u. **Daily Digest Email Spoke Framework Version Reporting (Sprint 83):**
+   - **1. Backend Metrics & Email Rendering (`daily_digest_service.py`):**
+     - เพิ่มการรายงานเวอร์ชัน Spoke Framework ของแต่ละระบบลูกในส่วน **"🏢 ความพร้อมระบบลูกข่าย & สรุปการซิงก์รอบ 04:00 น."** (ทั้ง `collect_daily_digest_metrics`, `render_daily_digest_html`, และ `text_fallback` ใน `send_daily_digest_email`)
+     - ยึดหลัก **Single Source of Truth**: ดึงค่าจริงจาก `ConnectedApplication.spoke_framework_version` เทียบกับ `CURRENT_SPOKE_FRAMEWORK_VERSION` (`v2.18.0`) แยกสถานะ `LATEST` (`✓ v...`), `OUTDATED` (`⚠️ v...`), `UNKNOWN` (`ยังไม่ระบุ` โดยไม่สร้างค่าสมมติ), และ `DIRECT_INFRA` (`🛠️ Native Infra` สำหรับ `AD_PROXY`, `SAP_B1`, `M365`, `PFSENSE`, `RDP`) พร้อมสรุปจำนวน `อัปเดตล่าสุด X/Y ระบบ • ล้าสมัย ... • ยังไม่ระบุ ...` ในกล่องสรุปด้านบนตาราง
+   - **2. การตรวจสอบ & Blueprint:** เพิ่ม `test_daily_digest_reports_spoke_framework_versions` ใน [test_daily_email_digest.py](file:///d:/Python/Central-IAM/backend/tests/test_daily_email_digest.py) — Backend Pytest **146/146 passed**, Frontend `npx tsc --noEmit` **0 errors**, และอัปเดต `docs/blueprint/02`–`03` (+ mirror ใน `backend/`)
 0t. **Mobile Native-Like PWA Web Push Hardening & Device Diagnostics (Sprint 82):**
    - **1. Backend High Urgency, Non-Collapsing Tags, Unread Badge & Diagnostics (`web_push_service.py`, `web_push.py`, `daily_digest_service.py`, `telegram_service.py`):**
      - ปรับค่าเริ่มต้น `Urgency: high` ใน `send_web_push_to_subscription`, `dispatch_admin_web_push`, `dispatch_user_web_push`, `dispatch_broadcast_web_push`, Daily Digest และ Health Report เพื่อปลุกมือถือ Android จาก Doze Mode ทันทีขณะล็อกหน้าจอ
