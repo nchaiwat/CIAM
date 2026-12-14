@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 15 ธันวาคม 2026 (Local Time: 00:35 ICT)  
+> **Date Updated:** 15 ธันวาคม 2026 (Local Time: 00:42 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -2123,41 +2123,40 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 03 ธันวาคม 2026 (Local Time: 08:36 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 75: AD Null-Status Fix, Mass-Disable Circuit Breaker & Unified 04:00/Manual Sync Pipeline + Sprint 74 Enterprise Dev Starter Kit) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`) และอัปเดต `ciam-extension.js` บนเครื่อง AD Gateway
+> **ปรับปรุงล่าสุด:** 15 ธันวาคม 2026 (Local Time: 00:42 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 85: Dashboard SSO Spoke Framework Compliance Panel + Sprint 84: Entry-Origin-Aware Logout & Spoke Spec v2.19.0) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam` และ `/var/www/Irm`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
-  - `5153611` — `feat(starter-kit,blueprint): add enterprise dev starter kit templates and zip distribution` (Sprint 74)
-  - `a1e742b` — `docs(handoff): update Sprint 73 commit 03b1f04 and next session roadmap`
-  - `03b1f04` — `feat(security,blueprint): add clock-skew-proof login challenge and admin-only system blueprint viewer` (Sprint 73)
-  - *(Sprint 75 กำลัง Commit/Push ต่อท้ายจาก `5153611`)*
+  - `d3ab72f` — `feat(dashboard): add SSO Spoke Framework compliance summary and version breakdown` (Sprint 85)
+  - `604b868` — `feat(oauth,spec): enforce entry-origin-aware logout and strict local isolation (v2.19.0)` (Sprint 84)
+  - `a704290` — `docs(handoff): record Sprint 83 commit ee8e4bd and next session roadmap`
+  - `ee8e4bd` — `feat(digest): include Spoke Framework version in daily email digest` (Sprint 83)
+* **Git Commit ล่าสุดบน `origin/main` (IRM):**
+  - `1fb5f0d` — `fix(auth): enforce entry-origin-aware logout and strict local isolation (v2.19.0)` (Docker Compose services: `irm-backend`, `irm-frontend`)
+* **การแก้ไขบน Local Feature Branches ของระบบลูกอื่น (ทดสอบผ่านแล้ว รอ Commit/Push ใน Repo ของระบบนั้นๆ):**
+  - **APEX (`D:\Python\APEX`, branch `feat/sec-account-expiry-2fa`):** แก้ `app/src/security/ciam.js` และ `app/public/js/ciam-admin-panel.js` (`node --check` ผ่าน)
+  - **QMS (`D:\Python\Qms\QMS`, branch `Sec1-new`):** เพิ่ม `auth_method` + `launch_origin` ใน JWT และ `sso_launch_origin` ฝั่ง Client (`node --test test/phase6V215Compliance.test.js` ผ่าน 8/8, `vite build` ผ่าน)
+  - **PettyCash (`D:\Python\Pettycash`, branch `Sec1`):** อัปเกรด `v2.19.0` Entry-Origin-Aware Logout (`manage.py test` ผ่าน 70/70)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 75 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **125/125 tests (100% Passed)** (รวม `test_ad_sync_safety.py`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 85 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **148/148 tests (100% Passed)** (รวม `test_dashboard_summary_sso_framework_compliance` และ `test_portal_launch_appends_launch_portal_and_logout_validates_redirect_uri`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
-  - **APEX Pre-Push Suite (`node scripts/verify-local.js`):** ผ่านครบถ้วน **13 Syntax + 10 Security/Finance checks (0 Errors)**
+  - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy และทดสอบ Live Sprint 73 (`03b1f04`) บน Production VPS (`/var/www/Ciam`):**
-   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วตรวจสอบ Live End-to-End:
-     - **Login & Google Password Manager (`/login`):** ทดสอบ Autofill จาก Google Password Manager และการพิมพ์มือซ้ำ ต้องไม่ติด Error *"ตรวจพบความเร็วการส่งข้อมูลผิดปกติของมนุษย์"* แม้เครื่อง Client มี Clock Skew
-     - **System Blueprint (Admin Only) (`/settings` → `/settings/blueprint`):** ตรวจสอบปุ่ม `System Blueprint (Admin)` ใน `/settings`, การแสดงผล Markdown + แผนภาพ Mermaid, การกด `Export .md รวม`, การกันสิทธิ์ `403 Forbidden` สำหรับ `PORTAL_USER`, และการบันทึก Audit Log (`VIEW_SYSTEM_BLUEPRINT`, `EXPORT_SYSTEM_BLUEPRINT`) พร้อม Client IP
-     - **PWA & Web Push (จาก Sprint 72):** ทดสอบติดตั้งไอคอนบน iOS/Android/Desktop และรับ Web Push
-2. **Rollout มาตรฐาน Spoke Specification `v2.16.0` ให้ทีม Dev ระบบลูก (IRM, QMS, QOL, PettyCash, APEX, MTPulse):**
-   - แจกจ่ายไฟล์ `AGENTS.md` Template และ Blueprint Generator Prompt (กดคัดลอกได้จากปุ่ม `คู่มือ & Prompt บังคับ AI ทีม Dev` ใน `/settings/blueprint`) เพื่อให้ทุกระบบลูกจัดทำ `docs/blueprint/*.md` + หน้า **System Blueprint** ใน System Settings ของระบบตนเอง
-   - แนะนำทีมระบบลูกที่มีหน้า Login อัปเดต Layer 3 Bot Defense จาก Client `Date.now()` เป็น **Server-Signed HMAC Challenge (หมวด F.4/F.5)**
-3. **ยกระดับ Spoke Specification (`v2.17.0`) & ต่อยอด PWA / Web Push (Optional Standard):**
-   - บรรจุ **หมวดเสริม (Optional Standard) สำหรับระบบที่ต้องการใช้ PWA & Web Push** (Push-Only SW, Zero `.env` VAPID keys, No Sensitive Data/PDPA in Push Payload, Same-Origin Deep-Link Guard, Offboard Revocation) ลงใน [SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md](file:///d:/Python/Central-IAM/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md)
-   - พิจารณาต่อยอด: ปุ่ม **Action Buttons (`actions`)** ใน `sw.js` และ **Push Webhook Hub** ใน CIAM สำหรับระบบภายนอก (เช่น **AppSheet Automation Webhook → CIAM → Web Push**)
-4. **Pending Cleanup จาก Sprint 69 (Single Source of Truth):**
-   - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจากหน้าต่าง **ตั้งค่าเชื่อมต่อ (Edit Modal)** ใน `frontend/src/app/applications/page.tsx` (หรือพัฒนากลไก Push/Pull Policy ลง Spoke จริง)
-5. **งานโครงสร้างพื้นฐานและระบบลูกต่อเนื่อง (Ongoing Infra & Spoke Roadmap):**
-   - เพิ่ม URL ช่องทาง VPN สำรองในแผง **Redundant AD Gateway & Multi-VPN Cluster** หน้า `/settings` เมื่อพร้อม
-   - เพิ่ม **IRM Real-time Outbound Webhook** เมื่อ Toggle สถานะบัญชีบน IRM
-   - สำรวจ **SAP B1 Web Client** หรือ **Apache Guacamole** เพื่อลดการดาวน์โหลดไฟล์ `.rdp` ซ้ำซ้อน (`WA-RDT2`)
+1. **Deploy Central-IAM (`d3ab72f`) บน Production VPS (`/var/www/Ciam`):**
+   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วตรวจสอบ Live บน Dashboard (`/`) ว่าแผง **ความสอดคล้องของ Spoke Framework (SSO Apps)** แสดงจำนวน `X/Y ระบบ` และเวอร์ชันจริงของแต่ละ Spoke ถูกต้อง
+2. **Deploy IRM (`1fb5f0d`) บน Production VPS (`/var/www/Irm`):**
+   - ใช้ชื่อ Service **`irm-backend`** และ **`irm-frontend`** (ตาม `docker-compose.yml`) แล้วทดสอบ End-to-End ครบ 3 กรณี: Local Login ➔ `/login`, Direct SSO ➔ `full_logout=1` ➔ `/login`, และ Portal Launch (`?launch=portal`) ➔ `return_to_portal=1` ➔ `/portal`
+3. **Commit, Push และ Deploy การแก้ไข `v2.19.0` Logout ของ APEX, QMS และ PettyCash + Rollout ระบบลูกที่เหลือ:**
+   - ตรวจสอบและ Commit/Push Branch ของ **APEX** (`feat/sec-account-expiry-2fa`), **QMS** (`Sec1-new`), และ **PettyCash** (`Sec1`) แล้ว Deploy ขึ้น VPS ของแต่ละระบบ
+   - กระจายมาตรฐาน Spoke Spec `v2.19.0` ให้ระบบลูกอื่นที่เหลือ (MTPulse, QOL, FleetSys) เพื่อให้ Dashboard Compliance แสดงครบทุก SSO Spoke
+4. **Pending Cleanup & Ongoing Infra Roadmap:**
+   - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจาก Edit Modal ใน `frontend/src/app/applications/page.tsx` (ตามหลัก Single Source of Truth) หรือทำ Push/Pull Policy ลง Spoke จริง
+   - เพิ่ม URL ช่องทาง VPN สำรองในแผง **Redundant AD Gateway & Multi-VPN Cluster** หน้า `/settings` เมื่อพร้อม และสำรวจ **SAP B1 Web Client** / **Apache Guacamole** สำหรับ `WA-RDT2`
 
 ---
 
