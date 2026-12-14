@@ -59,8 +59,10 @@ import {
   getExistingPushSubscription,
   isIosSafariWithoutPwa,
   isWebPushSupported,
+  prefetchWebPushResources,
   subscribeCurrentDevice,
   unsubscribeCurrentDevice,
+  verifyAndSyncDeviceSubscription,
 } from "@/lib/webPush";
 import { formatDateTime } from "@/lib/date";
 
@@ -271,9 +273,16 @@ export default function SettingsPage() {
       const wpSupported = isWebPushSupported();
       setDevicePushSupported(wpSupported);
       setDeviceIosHint(isIosSafariWithoutPwa());
+      void prefetchWebPushResources();
       if (wpSupported) {
-        const sub = await getExistingPushSubscription().catch(() => null);
-        setDevicePushSubscribed(Boolean(sub));
+        const mySubs = await ciamApi.getMyPushSubscriptions().catch(() => []);
+        if (mySubs.length > 0) {
+          const synced = await verifyAndSyncDeviceSubscription(mySubs);
+          setDevicePushSubscribed(synced.isSubscribed);
+        } else {
+          const sub = await getExistingPushSubscription().catch(() => null);
+          setDevicePushSubscribed(Boolean(sub));
+        }
       }
     } catch (err) {
       console.error("Error loading system settings:", err);
@@ -2503,7 +2512,8 @@ export default function SettingsPage() {
                       setBroadcastSending(true);
                       setWebPushMessage(null);
                       const res = await ciamApi.sendTestSelfPush();
-                      setWebPushMessage({ type: res.success ? "success" : "error", text: res.message });
+                      const firstErr = res.errors && res.errors.length > 0 ? ` (${res.errors[0]})` : "";
+                      setWebPushMessage({ type: res.success ? "success" : "error", text: `${res.message}${firstErr}` });
                     } catch (err: any) {
                       setWebPushMessage({ type: "error", text: err?.message || "ทดสอบส่งไม่สำเร็จ" });
                     } finally {

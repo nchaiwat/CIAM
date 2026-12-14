@@ -23,7 +23,7 @@ self.addEventListener("push", (event) => {
     url: "/",
     icon: "/icons/icon-192x192.png",
     badge: "/icons/icon-192x192.png",
-    tag: "ciam-notification",
+    tag: `ciam-notification-${Date.now()}`,
   };
 
   if (event.data) {
@@ -41,8 +41,12 @@ self.addEventListener("push", (event) => {
     body: payload.body,
     icon: payload.icon || "/icons/icon-192x192.png",
     badge: payload.badge || "/icons/icon-192x192.png",
-    tag: payload.tag || "ciam-notification",
+    tag: payload.tag || `ciam-notification-${Date.now()}`,
     renotify: true,
+    silent: false,
+    vibrate: [200, 100, 200],
+    timestamp: payload.timestamp || Date.now(),
+    requireInteraction: payload.severity === "critical",
     data: {
       url: payload.url || "/",
       category: payload.category || "SYSTEM",
@@ -50,7 +54,36 @@ self.addEventListener("push", (event) => {
     },
   };
 
-  event.waitUntil(self.registration.showNotification(payload.title || "Central IAM", options));
+  const tasks = [self.registration.showNotification(payload.title || "Central IAM", options)];
+
+  if (self.navigator && typeof self.navigator.setAppBadge === "function") {
+    try {
+      if (typeof payload.unread_count === "number" && payload.unread_count > 0) {
+        tasks.push(Promise.resolve(self.navigator.setAppBadge(payload.unread_count)).catch(() => {}));
+      } else {
+        tasks.push(Promise.resolve(self.navigator.setAppBadge()).catch(() => {}));
+      }
+    } catch (_badgeErr) {}
+  }
+
+  event.waitUntil(Promise.all(tasks));
+});
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  const appServerKey = event.oldSubscription && event.oldSubscription.options
+    ? event.oldSubscription.options.applicationServerKey
+    : null;
+  if (!appServerKey || !self.registration || !self.registration.pushManager) {
+    return;
+  }
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appServerKey,
+      })
+      .catch(() => {})
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {

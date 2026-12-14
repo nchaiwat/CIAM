@@ -1398,8 +1398,10 @@ export interface WebPushConfig {
 export interface WebPushSubscriptionItem {
   id: number;
   endpoint: string;
+  provider_host?: string | null;
   device_label?: string | null;
   is_active: boolean;
+  failure_count?: number;
   last_used_at?: string | null;
   created_at?: string | null;
 }

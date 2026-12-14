@@ -14,15 +14,20 @@ import {
   Smartphone,
   AlertTriangle,
   CheckCircle2,
+  Trash2,
   XCircle,
 } from "lucide-react";
-import { ciamApi, InAppNotificationItem } from "@/lib/api";
+import { ciamApi, InAppNotificationItem, WebPushSubscriptionItem } from "@/lib/api";
 import {
-  getExistingPushSubscription,
+  getPushEnvironmentDiagnostics,
   isIosSafariWithoutPwa,
   isWebPushSupported,
+  prefetchWebPushResources,
+  PushEnvironmentDiagnostics,
   subscribeCurrentDevice,
   unsubscribeCurrentDevice,
+  updateAppBadge,
+  verifyAndSyncDeviceSubscription,
 } from "@/lib/webPush";
 import { formatDateTime } from "@/lib/date";
 
@@ -41,6 +46,9 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
 
   const [pushSupported, setPushSupported] = useState(false);
   const [iosHint, setIosHint] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<PushEnvironmentDiagnostics | null>(null);
+  const [devices, setDevices] = useState<WebPushSubscriptionItem[]>([]);
+  const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null);
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [subscribing, setSubscribing] = useState(false);
   const [testingPush, setTestingPush] = useState(false);
@@ -51,7 +59,9 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
       setLoadingInbox(true);
       const res = await ciamApi.getNotificationInbox(25);
       setItems(res.items || []);
-      setUnreadCount(res.unread_count || 0);
+      const count = res.unread_count || 0;
+      setUnreadCount(count);
+      updateAppBadge(count);
     } catch {
       // ignore polling errors when unauthenticated
     } finally {
@@ -60,22 +70,41 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
   };
 
   const syncPushState = async () => {
-    const supported = isWebPushSupported();
-    setPushSupported(supported);
+    const diag = getPushEnvironmentDiagnostics();
+    setDiagnostics(diag);
+    setPushSupported(diag.supported || isWebPushSupported());
     setIosHint(isIosSafariWithoutPwa());
-    if (!supported) {
+
+    let serverSubs: WebPushSubscriptionItem[] = [];
+    try {
+      serverSubs = await ciamApi.getMyPushSubscriptions();
+      setDevices(serverSubs || []);
+    } catch {
+      serverSubs = [];
+    }
+
+    if (!diag.supported) {
       setIsSubscribed(false);
+      setCurrentEndpoint(null);
       return;
     }
+
     try {
-      const existing = await getExistingPushSubscription();
-      setIsSubscribed(Boolean(existing));
+      const synced = await verifyAndSyncDeviceSubscription(serverSubs);
+      setIsSubscribed(synced.isSubscribed);
+      setCurrentEndpoint(synced.currentEndpoint);
+      if (synced.isSubscribed && synced.currentEndpoint && !serverSubs.some((s) => s.endpoint === synced.currentEndpoint)) {
+        const refreshed = await ciamApi.getMyPushSubscriptions().catch(() => serverSubs);
+        setDevices(refreshed);
+      }
     } catch {
       setIsSubscribed(false);
+      setCurrentEndpoint(null);
     }
   };
 
   useEffect(() => {
+    void prefetchWebPushResources();
     loadInbox();
     syncPushState();
     const timer = setInterval(loadInbox, 30000);
@@ -101,16 +130,36 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
       if (isSubscribed) {
         await unsubscribeCurrentDevice();
         setIsSubscribed(false);
+        setCurrentEndpoint(null);
         setStatusMessage({ type: "ok", text: "ปิดรับ Web Push บนอุปกรณ์นี้แล้ว" });
       } else {
-        await subscribeCurrentDevice();
+        const sub = await subscribeCurrentDevice();
         setIsSubscribed(true);
+        setCurrentEndpoint(sub.endpoint);
         setStatusMessage({ type: "ok", text: "เปิดรับ Web Push บนอุปกรณ์นี้สำเร็จ!" });
       }
+      const refreshed = await ciamApi.getMyPushSubscriptions().catch(() => null);
+      if (refreshed) setDevices(refreshed);
     } catch (err: any) {
       setStatusMessage({ type: "err", text: err?.message || "ไม่สามารถเปลี่ยนสถานะ Web Push ได้" });
     } finally {
       setSubscribing(false);
+    }
+  };
+
+  const handleRemoveDevice = async (endpoint: string) => {
+    setStatusMessage(null);
+    try {
+      await ciamApi.deletePushSubscription(endpoint);
+      if (endpoint === currentEndpoint) {
+        await unsubscribeCurrentDevice().catch(() => false);
+        setIsSubscribed(false);
+        setCurrentEndpoint(null);
+      }
+      setDevices((prev) => prev.filter((d) => d.endpoint !== endpoint));
+      setStatusMessage({ type: "ok", text: "ลบอุปกรณ์ออกจากการรับแจ้งเตือนแล้ว" });
+    } catch (err: any) {
+      setStatusMessage({ type: "err", text: err?.message || "ไม่สามารถลบอุปกรณ์ได้" });
     }
   };
 
@@ -119,11 +168,13 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
     setTestingPush(true);
     try {
       const res = await ciamApi.sendTestSelfPush();
+      const firstErr = res.errors && res.errors.length > 0 ? ` (${res.errors[0]})` : "";
       setStatusMessage({
         type: res.success ? "ok" : "err",
-        text: res.message,
+        text: `${res.message}${firstErr}`,
       });
       await loadInbox();
+      await syncPushState();
     } catch (err: any) {
       setStatusMessage({ type: "err", text: err?.message || "ส่งทดสอบ Push ไม่สำเร็จ" });
     } finally {
@@ -136,6 +187,7 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
       await ciamApi.markAllNotificationsRead();
       setItems((prev) => prev.map((it) => ({ ...it, is_read: true })));
       setUnreadCount(0);
+      updateAppBadge(0);
     } catch {}
   };
 
@@ -144,13 +196,24 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
       try {
         await ciamApi.markNotificationRead(item.id);
         setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, is_read: true } : it)));
-        setUnreadCount((c) => Math.max(0, c - 1));
+        const nextUnread = Math.max(0, unreadCount - 1);
+        setUnreadCount(nextUnread);
+        updateAppBadge(nextUnread);
       } catch {}
     }
     setOpen(false);
     if (item.url && item.url.startsWith("/")) {
       router.push(item.url);
     }
+  };
+
+  const formatProviderBadge = (host?: string | null) => {
+    const h = (host || "").toLowerCase();
+    if (h.includes("apple")) return "Apple";
+    if (h.includes("fcm") || h.includes("google")) return "FCM";
+    if (h.includes("mozilla")) return "Mozilla";
+    if (h.includes("windows")) return "WNS";
+    return "Push";
   };
 
   const renderSeverityIcon = (severity: string) => {
@@ -261,10 +324,72 @@ export default function NotificationBell({ variant = "light" }: NotificationBell
               </div>
             </div>
 
-            {iosHint && (
+            {diagnostics?.isInAppBrowser && (
+              <div className="text-[10px] bg-amber-500/20 border border-amber-400/40 text-amber-200 px-2.5 py-1.5 rounded leading-relaxed">
+                ⚠️ เปิดผ่านเบราว์เซอร์ในแอปแชท (เช่น LINE/Facebook) ไม่รองรับ Push — กรุณาเปิด{" "}
+                <strong>ciam.windowasia.com</strong> ใน {diagnostics.isIos ? "Safari" : "Chrome"} โดยตรง
+              </div>
+            )}
+
+            {diagnostics?.isIosNonSafari && !diagnostics.isInAppBrowser && (
+              <div className="text-[10px] bg-amber-500/20 border border-amber-400/40 text-amber-200 px-2.5 py-1.5 rounded leading-relaxed">
+                📱 บน iPhone/iPad ต้องเปิดด้วย <strong>Safari</strong> แล้วกด{" "}
+                <strong>Share → Add to Home Screen</strong> จึงจะรับแจ้งเตือนแบบแอปได้
+              </div>
+            )}
+
+            {iosHint && !diagnostics?.isIosNonSafari && !diagnostics?.isInAppBrowser && (
               <div className="text-[10px] bg-amber-500/20 border border-amber-400/40 text-amber-200 px-2.5 py-1.5 rounded leading-relaxed">
                 📱 สำหรับ iPhone/iPad: กดปุ่ม <strong>Share</strong> ใน Safari แล้วเลือก{" "}
-                <strong>Add to Home Screen</strong> ก่อน จึงจะเปิดรับ Web Push ได้
+                <strong>Add to Home Screen</strong> จากนั้นเปิดเข้าจากไอคอนหน้าโฮมแล้วกด <strong>เปิดรับ</strong>
+              </div>
+            )}
+
+            {diagnostics?.permission === "denied" && (
+              <div className="text-[10px] bg-rose-500/20 border border-rose-400/40 text-rose-200 px-2.5 py-1.5 rounded leading-relaxed">
+                🔕 สิทธิ์ Notifications ถูกบล็อกบนเครื่องนี้ — กรุณาเปิดอนุญาตการแจ้งเตือนในการตั้งค่าเบราว์เซอร์/มือถือ
+              </div>
+            )}
+
+            {devices.length > 0 && (
+              <div className="bg-slate-800/70 rounded-lg border border-slate-700/80 px-2.5 py-1.5 space-y-1">
+                <div className="text-[10px] font-bold text-slate-300 flex items-center justify-between">
+                  <span>อุปกรณ์ที่ผูกแจ้งเตือน ({devices.length})</span>
+                  <span className="text-[9px] text-slate-400">แต่ละเครื่องต้องกดเปิดรับแยกกัน</span>
+                </div>
+                <div className="max-h-20 overflow-y-auto space-y-1">
+                  {devices.map((d) => {
+                    const isThisDevice = Boolean(currentEndpoint && d.endpoint === currentEndpoint);
+                    return (
+                      <div
+                        key={d.id}
+                        className="flex items-center justify-between gap-1.5 text-[10px] text-slate-200"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="px-1 py-0.2 rounded bg-slate-700 text-sky-300 font-mono text-[9px] shrink-0">
+                            {formatProviderBadge(d.provider_host)}
+                          </span>
+                          <span className="truncate font-medium">
+                            {d.device_label || `Device #${d.id}`}
+                          </span>
+                          {isThisDevice && (
+                            <span className="px-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] shrink-0">
+                              เครื่องนี้
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDevice(d.endpoint)}
+                          className="text-slate-400 hover:text-rose-400 p-0.5 cursor-pointer shrink-0"
+                          title="ลบอุปกรณ์นี้ออกจากการแจ้งเตือน"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

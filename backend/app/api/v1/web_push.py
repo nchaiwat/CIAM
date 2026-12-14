@@ -1,4 +1,5 @@
 from typing import Optional
+from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, or_
@@ -170,8 +171,10 @@ def list_my_push_subscriptions(
         {
             "id": s.id,
             "endpoint": s.endpoint,
+            "provider_host": urlparse(s.endpoint or "").hostname or "",
             "device_label": s.device_label,
             "is_active": s.is_active,
+            "failure_count": int(s.failure_count or 0),
             "last_used_at": s.last_used_at.isoformat() if s.last_used_at else None,
             "created_at": s.created_at.isoformat() if s.created_at else None,
         }

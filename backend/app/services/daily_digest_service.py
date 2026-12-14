@@ -1374,7 +1374,7 @@ async def send_daily_digest_email(
                 url=wp_url,
                 category="GHOST_DIGEST",
                 severity="warning" if ghost_count > 0 else "info",
-                urgency="normal",
+                urgency="high",
                 persist_inbox=True,
                 event_flag="notify_on_daily_digest",
             )

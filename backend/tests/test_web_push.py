@@ -338,3 +338,77 @@ def test_disabled_user_exclusion_and_410_pruning(monkeypatch):
         assert db.query(WebPushSubscription).filter_by(endpoint=dis_ep).first().is_active is False
     finally:
         db.close()
+
+
+def test_mobile_web_push_high_urgency_badge_and_diagnostics(monkeypatch):
+    """Verify high urgency default, unique non-collapsing tags, unread_count payload, and provider diagnostics."""
+    import asyncio
+    import json as json_mod
+
+    headers = _get_auth_header()
+    db = SessionLocal()
+    ep_apple = "https://web.push.apple.com/QTestMobilePushEndpoint001"
+    ep_fcm_err = "https://fcm.googleapis.com/fcm/send/MobileErrTest002"
+    try:
+        sub_priv = ec.generate_private_key(ec.SECP256R1())
+        pub_b64 = _b64url_encode(
+            sub_priv.public_key().public_bytes(
+                encoding=serialization.Encoding.X962,
+                format=serialization.PublicFormat.UncompressedPoint,
+            )
+        )
+        auth_b64 = _b64url_encode(os.urandom(16))
+
+        for ep, label in ((ep_apple, "Safari on iOS"), (ep_fcm_err, "Chrome on Android")):
+            r_reg = client.post(
+                "/api/v1/notifications/subscriptions",
+                json={"endpoint": ep, "keys": {"p256dh": pub_b64, "auth": auth_b64}, "device_label": label},
+                headers=headers,
+            )
+            assert r_reg.status_code == 200
+
+        # Verify /subscriptions/me exposes provider_host and failure_count
+        r_me = client.get("/api/v1/notifications/subscriptions/me", headers=headers)
+        assert r_me.status_code == 200
+        by_ep = {item["endpoint"]: item for item in r_me.json()}
+        assert by_ep[ep_apple]["provider_host"] == "web.push.apple.com"
+        assert "failure_count" in by_ep[ep_apple]
+
+        # Capture Urgency header & verify unread_count + non-collapsing tag in _build_push_payload
+        captured_headers = []
+
+        async def _capture_push(endpoint: str, body: bytes, hdrs: dict):
+            captured_headers.append((endpoint, hdrs))
+            if endpoint == ep_fcm_err:
+                return 403, "Forbidden Test"
+            return 201, "Created"
+
+        monkeypatch.setattr(web_push_service, "_post_web_push_http", _capture_push)
+
+        built_p1 = web_push_service._build_push_payload("T", "B", "/", "SECURITY", "critical", unread_count=5)
+        assert built_p1["unread_count"] == 5
+        assert built_p1["tag"].startswith("ciam-security-")
+        assert built_p1["tag"] != "ciam-security"
+        assert json_mod.loads(json_mod.dumps(built_p1))["unread_count"] == 5
+
+        res = asyncio.run(
+            dispatch_admin_web_push(
+                db=db,
+                title="Mobile High Urgency Test",
+                body="Should wake locked Android & badge iOS",
+                url="/",
+                category="SECURITY",
+                persist_inbox=True,
+            )
+        )
+        assert res["sent_count"] >= 1
+        assert any("Chrome on Android (fcm.googleapis.com): HTTP 403" in e for e in res["errors"])
+        apple_calls = [h for ep, h in captured_headers if ep == ep_apple]
+        assert apple_calls and apple_calls[0].get("Urgency") == "high"
+    finally:
+        for ep in (ep_apple, ep_fcm_err):
+            row = db.query(WebPushSubscription).filter_by(endpoint=ep).first()
+            if row:
+                db.delete(row)
+        db.commit()
+        db.close()

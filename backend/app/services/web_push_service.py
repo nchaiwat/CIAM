@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -261,9 +261,11 @@ async def send_web_push_to_subscription(
     sub: WebPushSubscription,
     payload_dict: Dict[str, Any],
     config: Dict[str, Any],
-    urgency: str = "normal",
+    urgency: str = "high",
 ) -> Tuple[bool, str]:
     """Encrypt and deliver a single Web Push message to one subscription."""
+    provider_host = urlparse(sub.endpoint or "").hostname or "push-provider"
+    device_label = (sub.device_label or f"Device #{sub.id}").strip()
     try:
         payload_bytes = json.dumps(payload_dict, ensure_ascii=False).encode("utf-8")
         encrypted_body = encrypt_web_push_payload(payload_bytes, sub.p256dh, sub.auth)
@@ -291,18 +293,18 @@ async def send_web_push_to_subscription(
             sub.is_active = False
             sub.failure_count = (sub.failure_count or 0) + 1
             logger.info("Deactivated expired Web Push subscription id=%s (HTTP %s)", sub.id, status_code)
-            return False, f"Subscription expired (HTTP {status_code})"
+            return False, f"{device_label} ({provider_host}): Subscription expired (HTTP {status_code})"
 
         sub.failure_count = (sub.failure_count or 0) + 1
         if sub.failure_count >= 5:
             sub.is_active = False
-        return False, f"HTTP {status_code}: {resp_text}"
+        return False, f"{device_label} ({provider_host}): HTTP {status_code}: {resp_text}"
     except Exception as exc:
         sub.failure_count = (sub.failure_count or 0) + 1
         if sub.failure_count >= 5:
             sub.is_active = False
         logger.warning("Web Push delivery error for subscription id=%s: %s", sub.id, exc)
-        return False, str(exc)
+        return False, f"{device_label} ({provider_host}): {exc}"
 
 
 def _is_admin_user_eligible_for_push(db: Session, user: AdminUser) -> bool:
@@ -365,8 +367,10 @@ def _build_push_payload(
     url: str,
     category: str,
     severity: str,
+    unread_count: Optional[int] = None,
 ) -> Dict[str, Any]:
-    return {
+    ts_ms = int(time.time() * 1000)
+    payload: Dict[str, Any] = {
         "title": title,
         "body": body,
         "url": url or "/",
@@ -374,9 +378,12 @@ def _build_push_payload(
         "severity": severity,
         "icon": "/icons/icon-192x192.png",
         "badge": "/icons/icon-192x192.png",
-        "tag": f"ciam-{category.lower()}",
-        "timestamp": int(time.time() * 1000),
+        "tag": f"ciam-{(category or 'notification').lower()}-{ts_ms}",
+        "timestamp": ts_ms,
     }
+    if unread_count is not None:
+        payload["unread_count"] = int(unread_count)
+    return payload
 
 
 async def dispatch_admin_web_push(
@@ -386,7 +393,7 @@ async def dispatch_admin_web_push(
     url: str = "/",
     category: str = "SECURITY",
     severity: str = "info",
-    urgency: str = "normal",
+    urgency: str = "high",
     persist_inbox: bool = True,
     event_flag: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -420,7 +427,39 @@ async def dispatch_admin_web_push(
             .all()
         )
 
-    payload = _build_push_payload(title=title, body=body, url=url, category=category, severity=severity)
+    notif: Optional[InAppNotification] = None
+    unread_count: Optional[int] = None
+    if persist_inbox:
+        notif = InAppNotification(
+            user_id=None,
+            target_role="ADMIN",
+            category=category,
+            severity=severity,
+            title=title[:200],
+            body=body[:1000],
+            url=url[:300],
+            is_read=False,
+            push_sent_count=0,
+        )
+        db.add(notif)
+        db.flush()
+        unread_count = (
+            db.query(InAppNotification)
+            .filter(
+                InAppNotification.target_role.in_(["ADMIN", "ALL"]),
+                InAppNotification.is_read == False,
+            )
+            .count()
+        )
+
+    payload = _build_push_payload(
+        title=title,
+        body=body,
+        url=url,
+        category=category,
+        severity=severity,
+        unread_count=unread_count,
+    )
     sent_count = 0
     errors: List[str] = []
     for sub in subs:
@@ -430,20 +469,8 @@ async def dispatch_admin_web_push(
         else:
             errors.append(msg)
 
-    if persist_inbox:
-        db.add(
-            InAppNotification(
-                user_id=None,
-                target_role="ADMIN",
-                category=category,
-                severity=severity,
-                title=title[:200],
-                body=body[:1000],
-                url=url[:300],
-                is_read=False,
-                push_sent_count=sent_count,
-            )
-        )
+    if notif is not None:
+        notif.push_sent_count = sent_count
 
     _record_push_stats(db, sent_count)
     db.commit()
@@ -463,10 +490,12 @@ async def dispatch_user_web_push(
     url: str = "/portal",
     category: str = "PERSONAL",
     severity: str = "info",
-    urgency: str = "normal",
+    urgency: str = "high",
     persist_inbox: bool = True,
 ) -> Dict[str, Any]:
     """Send Web Push & persist Inbox item to a specific active user's devices."""
+    from app.services.daily_digest_service import ADMIN_NOTIFICATION_ROLES
+
     if not _is_admin_user_eligible_for_push(db, user):
         return {"sent_count": 0, "total_devices": 0, "skipped": True, "reason": "User account disabled"}
 
@@ -483,7 +512,42 @@ async def dispatch_user_web_push(
         .all()
     )
 
-    payload = _build_push_payload(title=title, body=body, url=url, category=category, severity=severity)
+    notif: Optional[InAppNotification] = None
+    unread_count: Optional[int] = None
+    if persist_inbox:
+        notif = InAppNotification(
+            user_id=user.id,
+            target_role="USER",
+            category=category,
+            severity=severity,
+            title=title[:200],
+            body=body[:1000],
+            url=url[:300],
+            is_read=False,
+            push_sent_count=0,
+        )
+        db.add(notif)
+        db.flush()
+        is_admin_user = (user.role or "").upper() in ADMIN_NOTIFICATION_ROLES
+        scope_filter = (
+            or_(InAppNotification.user_id == user.id, InAppNotification.target_role.in_(["ADMIN", "ALL"]))
+            if is_admin_user
+            else or_(InAppNotification.user_id == user.id, InAppNotification.target_role == "ALL")
+        )
+        unread_count = (
+            db.query(InAppNotification)
+            .filter(scope_filter, InAppNotification.is_read == False)
+            .count()
+        )
+
+    payload = _build_push_payload(
+        title=title,
+        body=body,
+        url=url,
+        category=category,
+        severity=severity,
+        unread_count=unread_count,
+    )
     sent_count = 0
     errors: List[str] = []
     for sub in subs:
@@ -493,20 +557,8 @@ async def dispatch_user_web_push(
         else:
             errors.append(msg)
 
-    if persist_inbox:
-        db.add(
-            InAppNotification(
-                user_id=user.id,
-                target_role="USER",
-                category=category,
-                severity=severity,
-                title=title[:200],
-                body=body[:1000],
-                url=url[:300],
-                is_read=False,
-                push_sent_count=sent_count,
-            )
-        )
+    if notif is not None:
+        notif.push_sent_count = sent_count
 
     _record_push_stats(db, sent_count)
     db.commit()
@@ -538,7 +590,7 @@ async def dispatch_broadcast_web_push(
             url=url,
             category=category,
             severity=severity,
-            urgency="normal",
+            urgency="high",
             persist_inbox=True,
         )
         return {**res, "target": "admins"}
@@ -561,29 +613,46 @@ async def dispatch_broadcast_web_push(
             .all()
         )
 
-    payload = _build_push_payload(title=title, body=body, url=url, category=category, severity=severity)
+    notif = InAppNotification(
+        user_id=None,
+        target_role="ALL",
+        category=category,
+        severity=severity,
+        title=title[:200],
+        body=body[:1000],
+        url=url[:300],
+        is_read=False,
+        push_sent_count=0,
+    )
+    db.add(notif)
+    db.flush()
+    unread_count = (
+        db.query(InAppNotification)
+        .filter(
+            InAppNotification.target_role == "ALL",
+            InAppNotification.is_read == False,
+        )
+        .count()
+    )
+
+    payload = _build_push_payload(
+        title=title,
+        body=body,
+        url=url,
+        category=category,
+        severity=severity,
+        unread_count=unread_count,
+    )
     sent_count = 0
     errors: List[str] = []
     for sub in subs:
-        ok, msg = await send_web_push_to_subscription(db, sub, payload, cfg, urgency="normal")
+        ok, msg = await send_web_push_to_subscription(db, sub, payload, cfg, urgency="high")
         if ok:
             sent_count += 1
         else:
             errors.append(msg)
 
-    db.add(
-        InAppNotification(
-            user_id=None,
-            target_role="ALL",
-            category=category,
-            severity=severity,
-            title=title[:200],
-            body=body[:1000],
-            url=url[:300],
-            is_read=False,
-            push_sent_count=sent_count,
-        )
-    )
+    notif.push_sent_count = sent_count
     _record_push_stats(db, sent_count)
     db.commit()
     return {

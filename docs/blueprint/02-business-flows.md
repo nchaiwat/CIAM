@@ -124,7 +124,7 @@ flowchart TD
 
 - **AD & SAP Real-Time Monitor (`scheduler.py` + `telegram_service.py`):** ตรวจสอบ AD Gateway ตาม Interval (ค่าเริ่มต้น 60s) และ SAP B1 Service Layer (ค่าเริ่มต้น 300s) พร้อม Anti-Flapping Retry (2.5s) เมื่อล่มแจ้งทันที (`OFFLINE_IMMEDIATE`) → แจ้งเตือนซ้ำรายชั่วโมง (`OFFLINE_REMINDER`) → แจ้งกู้คืนพร้อม Downtime (`ONLINE_RECOVERED`)
 - **Daily Email Digest (`daily_digest_service.py`):** ส่งสรุปรายวันเวลา 07:00 น. กรองผู้ส่ง/ผู้รับที่ Disabled และบล็อกโดเมนที่ส่งออกไม่ได้ (`.local`, `.internal` ฯลฯ) พร้อมรายงานบัญชีผี (`AD_GHOST` และ `HR_GHOST`) และสรุปทุกความเคลื่อนไหวของบัญชีในรอบ 24 ชม. (สร้างใหม่, ปิดใช้งาน/ลาออก, เปิดใช้งานคืน, ควบคุมสิทธิ์)
-- **Web Push & Notification Inbox (`web_push_service.py`):** เข้ารหัส Payload มาตรฐาน RFC 8291 (`aes128gcm`) + VAPID ES256 (RFC 8292) ส่งแจ้งเตือนเข้าเบราว์เซอร์/มือถือพร้อมบันทึก Notification Inbox และตัด Subscription ที่ตอบกลับ `404`/`410` อัตโนมัติ (จำกัด Push Endpoint ด้วย Vendor Allowlist และป้องกัน BOLA บน Inbox)
+- **Web Push & Notification Inbox (`web_push_service.py`, `sw.js`, `webPush.ts`):** เข้ารหัส Payload มาตรฐาน RFC 8291 (`aes128gcm`) + VAPID ES256 (RFC 8292) ส่งแจ้งเตือนด้วย `Urgency: high` และ Non-Collapsing `tag` พร้อมแนบ `unread_count` ไปยัง Service Worker (`sw.js`) เพื่อแสดง Banner + สั่นเตือน + อัปเดตตัวเลข App Icon Badge (`setAppBadge`), บันทึก Notification Inbox และตัด Subscription ที่ตอบกลับ `404`/`410` อัตโนมัติ (จำกัด Push Endpoint ด้วย Vendor Allowlist, ป้องกัน BOLA บน Inbox, และซิงก์สถานะอุปกรณ์จริงกับ `/subscriptions/me`)
 
 ---
 

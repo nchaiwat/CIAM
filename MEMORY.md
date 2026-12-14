@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-14  
 
-**Version:** 2.18.0 (Sprint 81: OWASP API Security Top 10 2023 P0+P1 Hardening & Spoke Spec v2.18.0 | Sprint 80: Zero-Trust Cross-App SSO Idle Timeout)  
+**Version:** 2.18.1 (Sprint 82: Mobile Native-Like PWA Web Push Hardening & Device Diagnostics | Sprint 81: OWASP API Security Top 10 2023)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
@@ -1960,6 +1960,19 @@ FRONTEND_URL=http://localhost:3000
 * **Spoke Specification v2.18.0 (`CURRENT_SPOKE_FRAMEWORK_VERSION = "2.18.0"`):**
   - เพิ่ม **หมวด J (ข้อ 16): OWASP API Security Top 10 (2023) & ThaiCERT Advisory Baseline** ใน `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md`, `starter-kit/`, UI `/applications` & `/settings/blueprint`, และ `docs/blueprint/` (พร้อม Mirror ใน `backend/`)
   - **Verification:** Backend Pytest **144/144 passed** (`test_owasp_api_security.py` + ชุดเดิมทั้งหมด), Frontend `npx tsc --noEmit` **0 errors**, Frontend `npm run build` **passed**
+
+---
+
+## 39. Mobile Native-Like PWA Web Push Hardening & Device Diagnostics (Sprint 82)
+
+* **Backend High Urgency & App Badge Payload (`web_push_service.py`, `web_push.py`, `daily_digest_service.py`, `telegram_service.py`):**
+  - ปรับค่าเริ่มต้น `Urgency: high` ครอบคลุมทุก Channel (`dispatch_admin_web_push`, `dispatch_user_web_push`, `dispatch_broadcast_web_push`, Daily Digest, Health Report) เพื่อให้ FCM/APNs ส่งทะลุ Android Doze Mode ทันทีขณะล็อกหน้าจอ
+  - แนบ `unread_count` และ Non-Collapsing `tag` (`ciam-{category}-{ts_ms}`) ใน Payload พร้อมเพิ่ม `provider_host`, `failure_count` ใน `GET /api/v1/notifications/subscriptions/me` และรายละเอียดอุปกรณ์+ปลายทางใน Error Messages
+* **Service Worker & Client Gesture/Sync (`sw.js`, `webPush.ts`, `NotificationBell.tsx`, `settings/page.tsx`):**
+  - `sw.js`: เพิ่ม `vibrate: [200, 100, 200]`, `silent: false`, `requireInteraction` (เมื่อ `critical`), `self.navigator.setAppBadge(unread_count)` และ `pushsubscriptionchange` listener
+  - `webPush.ts`: Pre-register `/sw.js` + Prefetch VAPID Key, เรียก `Notification.requestPermission()` ทันทีใน Click Handler ก่อนทำ Async Fetch (กัน Gesture หลุดบน iOS Safari PWA), Re-subscribe อัตโนมัติเมื่อ VAPID Key เปลี่ยน, และเพิ่ม `verifyAndSyncDeviceSubscription` เทียบกับ Server จริง
+  - `NotificationBell.tsx`: แสดงรายการอุปกรณ์ที่ผูกแจ้งเตือน (`Apple`/`FCM`/`Mozilla`/`WNS` + ปุ่มลบ), คำแนะนำแยกตามเบราว์เซอร์มือถือ, ซิงก์ App Badge เมื่ออ่าน, และแสดง Error จาก Push Provider เมื่อกดทดสอบ
+  - **Verification:** Backend Pytest **145/145 passed** (`test_web_push.py` 5/5), Frontend `npx tsc --noEmit` **0 errors**, Frontend `npm run build` **passed**
 
 
 

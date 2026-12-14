@@ -431,7 +431,7 @@ async def send_health_report(
             url="/settings",
             category="HEALTH_REPORT",
             severity="success" if health["all_healthy"] else "critical",
-            urgency="normal" if health["all_healthy"] else "high",
+            urgency="high",
             persist_inbox=True,
             event_flag="notify_on_health_report",
         )

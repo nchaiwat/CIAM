@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 11:35 ICT)  
+> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 12:30 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 144/144 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 81 (OWASP API Security Top 10 2023 P0+P1 Hardening & Spoke Spec v2.18.0)
+> **Test Integrity:** Backend Pytest: 145/145 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 82 (Mobile Native-Like PWA Web Push Hardening & Device Diagnostics)
 
 ---
 
@@ -17,6 +17,16 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0t. **Mobile Native-Like PWA Web Push Hardening & Device Diagnostics (Sprint 82):**
+   - **1. Backend High Urgency, Non-Collapsing Tags, Unread Badge & Diagnostics (`web_push_service.py`, `web_push.py`, `daily_digest_service.py`, `telegram_service.py`):**
+     - ปรับค่าเริ่มต้น `Urgency: high` ใน `send_web_push_to_subscription`, `dispatch_admin_web_push`, `dispatch_user_web_push`, `dispatch_broadcast_web_push`, Daily Digest และ Health Report เพื่อปลุกมือถือ Android จาก Doze Mode ทันทีขณะล็อกหน้าจอ
+     - เพิ่ม Timestamp ต่อท้าย `tag` (`ciam-{category}-{ts_ms}`) ไม่ให้แจ้งเตือนใหม่เขียนทับของเดิม, แนบ `unread_count` ใน Payload เพื่ออัปเดต App Icon Badge บนมือถือ, แนบ `device_label` + `provider_host` ใน Error Diagnostics, และเพิ่ม `provider_host` + `failure_count` ใน `GET /api/v1/notifications/subscriptions/me`
+   - **2. Service Worker & iOS/Android Client Subscription (`sw.js`, `webPush.ts`, `api.ts`):**
+     - เพิ่ม `vibrate: [200, 100, 200]`, `silent: false`, `requireInteraction` (สำหรับ `critical`), `self.navigator.setAppBadge(unread_count)` และ `pushsubscriptionchange` listener ใน [sw.js](file:///d:/Python/Central-IAM/frontend/public/sw.js)
+     - ปรับ [webPush.ts](file:///d:/Python/Central-IAM/frontend/src/lib/webPush.ts): Pre-register `/sw.js` + Prefetch VAPID Key, เรียก `Notification.requestPermission()` ทันทีใน Click Handler ก่อนทำ Async Network Call (แก้ปัญหา User Gesture หมดอายุบน iOS Safari PWA), ตรวจเทียบ VAPID Key เพื่อ Re-subscribe อัตโนมัติหากไม่ตรง, เพิ่ม `verifyAndSyncDeviceSubscription` เทียบกับ Server, `updateAppBadge`, และ `getPushEnvironmentDiagnostics` (ตรวจ In-App Browser / iOS Non-Safari / Standalone / Permission)
+   - **3. UI Device Diagnostics & Error Visibility (`NotificationBell.tsx`, `settings/page.tsx`):**
+     - แสดงรายการอุปกรณ์ที่ลงทะเบียนแล้ว (`Apple` / `FCM` / `Mozilla` / `WNS` + ป้าย `เครื่องนี้` + ปุ่มลบอุปกรณ์ค้าง), แสดงคำแนะนำเฉพาะกรณี (In-App Browser, iOS Chrome/Edge, Safari Add to Home Screen, ถูกบล็อกสิทธิ์), ซิงก์ App Badge เมื่ออ่าน/โหลด Inbox, และแสดง Error จริงจาก Apple/Google เมื่อกด **ทดสอบ**
+   - **4. การตรวจสอบ & Blueprint:** เพิ่ม `test_mobile_web_push_high_urgency_badge_and_diagnostics` ใน [test_web_push.py](file:///d:/Python/Central-IAM/backend/tests/test_web_push.py) — Backend Pytest **145/145 passed**, Frontend `npx tsc --noEmit` **0 errors**, `npm run build` **passed**, และอัปเดต `docs/blueprint/02`–`03` (+ mirror ใน `backend/`)
 0s. **OWASP API Security Top 10 (2023) P0+P1 Hardening & Spoke Spec v2.18.0 (Sprint 81):**
    - **1. ปิดช่องโหว่ Authentication & Portal/RDP Access (API2 — P0):**
      - ถอด Dev Auth Fallback (`if not token: return db.query(AdminUser).first()`) ออกจาก `get_current_user` ใน [deps.py](file:///d:/Python/Central-IAM/backend/app/api/deps.py) ให้คืน `401 Unauthorized` เสมอเมื่อไม่มี Token
