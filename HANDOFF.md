@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 12:55 ICT)  
+> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 13:03 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -571,6 +571,8 @@
 
 ### 0.2 รายการ Git Commits ล่าสุดและแผนงานสำหรับการพัฒนาต่อในรอบหน้า (Next Session Roadmap)
 - **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `ee8e4bd`: `feat(digest): include Spoke Framework version in daily email digest` (Sprint 83)
+  - `718eb1c`: `docs(handoff): update Sprint 81-82 commits and next session roadmap` (Sprint 82)
   - `a889276`: `fix(pwa): harden mobile Web Push delivery with high urgency, app badges, iOS gesture fix, and device diagnostics` (Sprint 82)
   - `d73e429`: `feat(security): enforce OWASP API Top 10 (2023) P0+P1 hardening and upgrade Spoke spec to v2.18.0` (Sprint 81)
   - `87bfd09`: `feat(security,sync,spec): enforce SSO idle timeout, fix SAP B1 digest/directory badges, bump spec to v2.17.0` (Sprint 80)
@@ -603,8 +605,9 @@
   - `393efef`: `fix(security): log verified CIAM origin IP 157.173.219.153 on SSO/M2M events and honor X-CIAM-Origin-IP` (Sprint 62)
   - (`main` ปัจจุบันอยู่ที่ `4a92ab1` — รอเปิด/Merge PR จาก `Sec1` เข้า `main` หรือดึง `origin/Sec1` บน `/var/www/Apex`)
 - **แนวทางเมื่อกลับมาพัฒนาต่อรอบหน้า (Pending Issues & Next Session Roadmap):**
-  - **[Deploy Sprint 81–82 (`api` & `web`) & QA บน Production VPS (`/var/www/Ciam`)]:**
+  - **[Deploy Sprint 81–83 (`api` & `web`) & QA บน Production VPS (`/var/www/Ciam`)]:**
     - รัน `git pull`, `docker compose build api web`, `docker compose up -d api web` บน `/var/www/Ciam`
+    - **ตรวจ Daily Morning Digest Email (Sprint 83):** เปิด Preview HTML ใน `/settings` หรือตรวจอีเมลรอบ 07:00 น. ว่าส่วน **"🏢 ความพร้อมระบบลูกข่าย & สรุปการซิงก์รอบ 04:00 น."** แสดงบรรทัด `มาตรฐาน Spoke Framework ล่าสุด: v2.18.0` และคอลัมน์ `Framework` (`✓ v2.18.0`, `⚠️ v...`, `ยังไม่ระบุ`, `🛠️ Native Infra`) ครบทุกระบบตรงตามจริง
     - **ตรวจ OWASP API Security Top 10 (2023):** ทดสอบว่า `/docs` และ `/openapi.json` ถูกปิดบน Production, API ที่ไม่มี Bearer Token ตอบ `401`, สิทธิ์ `AUDITOR` เป็น Read-Only (`403` เมื่อแก้ไข), และดาวน์โหลด `.rdp` จาก `/portal` ยังทำงานได้ปกติ
     - **ตรวจ Mobile PWA Web Push (iOS & Android):** เปิด `https://ciam.windowasia.com` บน iOS (Safari → Add to Home Screen → เปิดจากไอคอนหน้าโฮม) และ Android (Chrome → Install App) → กดกระดิ่ง → กด **เปิดรับ** → ยืนยันว่าเห็นอุปกรณ์ `Apple` / `FCM` ในรายการแล้วกด **ทดสอบ** ว่าเด้งแจ้งเตือนขณะล็อกหน้าจอพร้อมตัวเลข App Badge
   - **[นำ FleetSys App เข้าเป็น Spoke ของ CIAM ตาม Spoke Spec `v2.18.0`]:**
