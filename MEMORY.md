@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-09  
+**Last Updated:** 2026-12-14  
 
-**Version:** 2.17.3 (Sprint 80: Zero-Trust Cross-App SSO Idle Timeout, SAP B1 Digest/Directory Fix & Spoke Spec v2.17.0 | Sprint 79 Seamless SSO Local Account)  
+**Version:** 2.18.0 (Sprint 81: OWASP API Security Top 10 2023 P0+P1 Hardening & Spoke Spec v2.18.0 | Sprint 80: Zero-Trust Cross-App SSO Idle Timeout)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
@@ -1944,6 +1944,22 @@ FRONTEND_URL=http://localhost:3000
   - บนเครื่อง Windows Domain Controller หาก Task Scheduler (`NodeJS_Applicaiton` ที่รัน `C:\ADSyncAgent\index.js`) ติ๊กตัวเลือก **`Do not store password. The task will only have access to local computer resources.`** Windows จะรัน Process ด้วย **S4U Token** (ไม่มี Kerberos Ticket ของ Domain) แม้จะติ๊ก `Run with highest privileges` และแสดง Owner เป็น `WA\Chaiwat.N` ก็ตาม
   - **อาการ:** `Get-ADUser` ผ่าน ADWS จะอ่าน `Enabled` / `userAccountControl` ได้เฉพาะบัญชีใน `OU=IT` ส่วน OU อื่นทั้งหมดจะคืนค่าว่าง (`$null`) ซึ่งใน `ciam-extension.js` เดิมที่ใช้ `Boolean(u.Enabled)` จะตีความเป็น `false` ทั้งหมด
   - **วิธีป้องกัน:** เอาติ๊ก `Do not store password` ออก (กรอกรหัสผ่านหรือใช้บัญชี `SYSTEM` บนเครื่อง DC) และใช้ `typeof u.Enabled === 'boolean' ? u.Enabled : null` ร่วมกับ AD Sync Mass-Disable Circuit Breaker ใน CIAM (`scheduler.py`)
+
+---
+
+## 38. OWASP API Security Top 10 (2023) Hardening & Spoke Framework v2.18.0 (Sprint 81)
+
+* **P0 Authentication, Portal/RDP & Production Hardening (`deps.py`, `oauth.py`, `portal/page.tsx`, `main.py`, `config.py`, `docker-compose.yml`):**
+  - **Zero Dev Auth Fallback:** ถอด Fallback `if not token: return db.query(AdminUser).first()` ออกจาก `get_current_user` (ไม่มี Token = HTTP `401` เสมอ)
+  - **Portal & RDP Auth:** `GET /oauth/portal/apps`, `POST /oauth/portal/launch`, `GET /oauth/portal/rdp/{filename}` บังคับ `Depends(get_current_user)` และตรวจสิทธิ์ก่อน Network/VPN check; หน้า `/portal` ใช้ Authenticated `fetch()` + Blob Download สำหรับไฟล์ `.rdp`
+  - **Prod Exposure & CORS:** ปิด `/docs`, `/redoc`, `/openapi.json` เมื่อ `ENVIRONMENT=production` (และเอาออกจาก Traefik rule), ล็อค Strict CORS Allowlist (ไม่มี `"*"` คู่ `allow_credentials=True`), เพิ่ม Body Size Guard (`2 MB` JSON / `10 MB` Upload → `413`), Security Headers (`nosniff`, `DENY`, `no-store` บน Auth/Credentials), และ Global 500 Handler ไม่ให้หลุด Stack Trace
+* **P1 RBAC, BOLA, SSRF, Rate Limits, BOPLA & MCP (`url_security.py`, `bot_defense.py`, `web_push.py`, `applications.py`, `directory.py`, `offboarding.py`, `dashboard.py`, `ai.py`, `auth.py`, `hr_offboarding.py`, `remote.py`):**
+  - แยก RBAC (`require_super_admin`, `require_admin_write`, `require_ops_write`) จำกัด `AUDITOR` เป็น Read-Only, ป้องกันแก้ Role `SUPER_ADMIN`, บันทึก `VIEW_APP_CREDENTIALS`, และกัน `PORTAL_USER` แก้ทับ `MasterIdentity.email`/`full_name`
+  - เพิ่ม `url_security.py`: บังคับ Domain Allowlist สำหรับ Web Push Endpoint (`fcm.googleapis.com`, `web.push.apple.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`) และบล็อก Cloud Metadata (`169.254.0.0/16`) ใน Spoke/AI URL (ยังรองรับ On-Prem LAN/VPN) พร้อมตั้ง `follow_redirects=False` และแก้ BOLA ใน `POST /notifications/inbox/{id}/read`
+  - เพิ่ม `oauth_rate_limiter`, `ai_chat_rate_limiter`, `notification_rate_limiter` และถอด `?token=` ออกจาก Remote MCP (`remote.py`) ใช้เฉพาะ Header + `hmac.compare_digest` + `validate_session_freshness`
+* **Spoke Specification v2.18.0 (`CURRENT_SPOKE_FRAMEWORK_VERSION = "2.18.0"`):**
+  - เพิ่ม **หมวด J (ข้อ 16): OWASP API Security Top 10 (2023) & ThaiCERT Advisory Baseline** ใน `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md`, `starter-kit/`, UI `/applications` & `/settings/blueprint`, และ `docs/blueprint/` (พร้อม Mirror ใน `backend/`)
+  - **Verification:** Backend Pytest **144/144 passed** (`test_owasp_api_security.py` + ชุดเดิมทั้งหมด), Frontend `npx tsc --noEmit` **0 errors**, Frontend `npm run build` **passed**
 
 
 

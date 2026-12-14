@@ -47,3 +47,11 @@ erDiagram
 | `ADMIN` | ✅ | ✅ | ✅ | ✅ |
 | `AUDITOR` | ✅ (Read) | ❌ | ❌ | ✅ |
 | `USER` | ✅ (ตามสิทธิ์) | ❌ | ❌ | ❌ (`403 Forbidden`) |
+
+## 3. ทะเบียน API Endpoints (OWASP API9:2023 Inventory)
+
+| Method | Path | Auth / Role ขั้นต่ำ | หน้าที่ | สถานะ |
+| :--- | :--- | :--- | :--- | :---: |
+| `GET` | `/api/v1/health` | Public | ตรวจสอบสถานะระบบ | `ACTIVE` |
+| `GET` | `/api/v1/system/blueprint` | `ADMIN` / `AUDITOR` | อ่านเอกสาร Blueprint | `ACTIVE` |
+| `GET` | `/api/v1/directory/accounts` | `X-Management-API-Key` | ซิงก์บัญชีกับ Central IAM | `ACTIVE` |

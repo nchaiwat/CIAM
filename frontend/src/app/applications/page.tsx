@@ -103,7 +103,7 @@ export default function ApplicationsPage() {
       });
       if (!res.ok) throw new Error(`Download failed with status ${res.status}`);
       // Try to parse filename from Content-Disposition header if available
-      let filename = "CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.17.0.md";
+      let filename = "CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.18.0.md";
       const disposition = res.headers.get("content-disposition");
       if (disposition && disposition.includes("filename=")) {
         const match = disposition.match(/filename=["']?([^"']+)["']?/);
@@ -120,12 +120,9 @@ export default function ApplicationsPage() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Spec download error:", err);
-      // Fallback to direct navigation
-      const rawApi = (process.env.NEXT_PUBLIC_API_URL || "/api/v1").replace(/\/+$/, "");
-      const baseApi = rawApi.endsWith("/api/v1") ? rawApi : `${rawApi}/api/v1`;
-      window.open(`${baseApi}/applications/spec/download`, "_blank");
+      alert(`ไม่สามารถดาวน์โหลดเอกสารสเปกเชื่อมต่อได้: ${err?.message || err}`);
     } finally {
       setIsDownloadingSpec(false);
     }
@@ -645,12 +642,12 @@ export default function ApplicationsPage() {
             {isDownloadingSpec ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin text-emerald-600" />
-                <span>กำลังเตรียมไฟล์ (v2.17.0)...</span>
+                <span>กำลังเตรียมไฟล์ (v2.18.0)...</span>
               </>
             ) : (
               <>
                 <Download className="w-4 h-4 text-emerald-600" />
-                <span>📥 สเปกเชื่อมต่อ (.md v2.17.0)</span>
+                <span>📥 สเปกเชื่อมต่อ (.md v2.18.0)</span>
               </>
             )}
           </button>
@@ -660,7 +657,7 @@ export default function ApplicationsPage() {
             onClick={handleDownloadStarterKit}
             disabled={isDownloadingStarterKit}
             className="flex items-center space-x-1.5 px-3 py-2 bg-violet-50 hover:bg-violet-100 disabled:opacity-70 text-violet-900 border border-violet-300 rounded-md text-xs sm:text-sm font-bold transition-colors shadow-2xs cursor-pointer"
-            title="ดาวน์โหลดชุดมาตรฐานเริ่มต้นโปรเจกต์สำหรับทุกทีม Dev (AGENTS.md + Prompts + Checklist + Blueprint Templates + Spec v2.17.0)"
+            title="ดาวน์โหลดชุดมาตรฐานเริ่มต้นโปรเจกต์สำหรับทุกทีม Dev (AGENTS.md + Prompts + Checklist + Blueprint Templates + Spec v2.18.0)"
           >
             {isDownloadingStarterKit ? (
               <>
@@ -890,7 +887,7 @@ export default function ApplicationsPage() {
 
                 {/* Details */}
                 {(() => {
-                  const latestVer = (app.latest_framework_version || "2.17.0").replace(/^v/i, "").trim();
+                  const latestVer = (app.latest_framework_version || "2.18.0").replace(/^v/i, "").trim();
                   const rawFw = app.spoke_framework_version ? app.spoke_framework_version.replace(/^v/i, "").trim() : "";
                   const normFw = rawFw.replace(/\.0$/, "");
                   const normLatest = latestVer.replace(/\.0$/, "");
@@ -3259,7 +3256,7 @@ export default function ApplicationsPage() {
                 <Clock className="w-3.5 h-3.5" />
                 <span>📜 ประวัติการปรับปรุงสเปก (Revision Changelog)</span>
                 <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold ml-1">
-                  v2.17.0
+                  v2.18.0
                 </span>
               </button>
             </div>
@@ -3271,14 +3268,14 @@ export default function ApplicationsPage() {
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center space-x-2.5">
                       <span className="px-2.5 py-1 rounded-md text-xs font-extrabold bg-emerald-500 text-slate-950">
-                        v2.17.0 ล่าสุด
+                        v2.18.0 ล่าสุด
                       </span>
                       <h4 className="font-extrabold text-sm text-white">
                         Enterprise Spoke Integration Standard
                       </h4>
                     </div>
                     <div className="text-[11px] text-slate-300 font-medium">
-                      วันที่มีผล: <span className="font-bold text-white">09 ธันวาคม 2026</span> • มาตรฐานความปลอดภัย ISO 27001
+                      วันที่มีผล: <span className="font-bold text-white">14 ธันวาคม 2026</span> • มาตรฐานความปลอดภัย ISO 27001 / OWASP API Top 10 (2023)
                     </div>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
@@ -3288,15 +3285,31 @@ export default function ApplicationsPage() {
 
                 {/* Changelog Timeline */}
                 <div className="space-y-3">
-                  {/* v2.17.0 */}
+                  {/* v2.18.0 */}
                   <div className="p-3.5 rounded-lg border-2 border-emerald-300 bg-emerald-50/40 space-y-2">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center space-x-2">
-                        <span className="px-2 py-0.5 rounded font-extrabold text-xs bg-emerald-600 text-white">v2.17.0</span>
-                        <span className="font-bold text-emerald-950">หมวด H ข้อ 14.7: Zero-Trust Cross-App Idle Timeout, OIDC prompt=login &amp; Coordinated SSO Logout</span>
+                        <span className="px-2 py-0.5 rounded font-extrabold text-xs bg-emerald-600 text-white">v2.18.0</span>
+                        <span className="font-bold text-emerald-950">หมวด J ข้อ 16: มาตรฐาน OWASP API Security Top 10 (2023) &amp; ประกาศแจ้งเตือน ThaiCERT</span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
                           Active Current
                         </span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 font-medium">14/12/2026</span>
+                    </div>
+                    <ul className="list-disc list-inside space-y-1 text-slate-700 text-[11.5px] leading-relaxed">
+                      <li><strong>BOLA / BOPLA / BFLA (API1, API3, API5):</strong> ตรวจ Ownership ระดับ Record, ใช้ Schema Allowlist (กัน Mass Assignment &amp; Secret Leak), แยก Middleware ตาม Role ชัดเจน (<code>AUDITOR</code> เป็น Read-Only)</li>
+                      <li><strong>Auth &amp; Token Hygiene (API2):</strong> ห้ามมี Dev Auth Fallback, ห้ามรับ <code>?token=</code> ใน URL Query String และกำหนดเกราะป้องกันบังคับสำหรับข้อยกเว้นบัญชี PIN หน้างาน</li>
+                      <li><strong>Rate Limit, SSRF &amp; Prod Hardening (API4, API6–API10):</strong> ขยาย Rate Limit (SSO / AI Chat / Alerts) + Payload Cap (<code>413</code>), บล็อก Cloud Metadata SSRF, ปิด <code>/docs</code> &amp; <code>/openapi.json</code> บน Production, ตั้ง Strict CORS Allowlist และจัดทำ API Inventory ใน <code>04-data-and-api.md</code></li>
+                    </ul>
+                  </div>
+
+                  {/* v2.17.0 */}
+                  <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center space-x-2">
+                        <span className="px-2 py-0.5 rounded font-bold text-xs bg-slate-600 text-white">v2.17.0</span>
+                        <span className="font-bold text-slate-800">หมวด H ข้อ 14.7: Zero-Trust Cross-App Idle Timeout, OIDC prompt=login &amp; Coordinated SSO Logout</span>
                       </div>
                       <span className="text-[11px] text-slate-500 font-medium">09/12/2026</span>
                     </div>

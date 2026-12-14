@@ -12,6 +12,7 @@
 - [ ] **Zero Secrets:** ตรวจสอบแล้วว่าไม่มีรหัสผ่าน, Secret Key, API Key หรือ Token จริงในโค้ดหรือไฟล์ `docs/blueprint/*.md`
 - [ ] **Zero `.env` Dependency:** การตั้งค่าใหม่ที่ต้องปรับหน้างานได้ เก็บใน `system_settings` แทนการ Hardcode ใน `.env`
 - [ ] **Audit Trail IP:** Action สำคัญบันทึก Log พร้อม `ip_address` ไม่เป็น `NULL`
+- [ ] **OWASP API Top 10 (2023):** ตรวจสิทธิ์ BOLA/BOPLA/BFLA, ไม่มี Dev Auth Bypass/Token ใน URL, มี Rate Limit/Payload Cap, SSRF Guard และปิด `/docs` บน Production แล้ว
 - [ ] **Verification:** รัน Automated Tests และ Type-Check / Build ผ่าน 100% แล้ว
 
 ## ผลการทดสอบ (Verification Evidence)

@@ -50,8 +50,11 @@ class Settings(BaseSettings):
     M365_CLIENT_ID: str = "1d78dd68-7e09-4daa-8eac-de6331716980"
     M365_CLIENT_SECRET: str = ""
 
-    # CORS
+    # CORS & Request Limits
     FRONTEND_URL: str = "http://localhost:3000"
+    CORS_ALLOWED_ORIGINS: str = ""
+    MAX_REQUEST_BODY_BYTES: int = 2 * 1024 * 1024
+    MAX_UPLOAD_BODY_BYTES: int = 10 * 1024 * 1024
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),

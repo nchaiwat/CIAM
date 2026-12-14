@@ -18,7 +18,7 @@ from app.schemas.auth import (
     AdminProfileUpdateRequest,
     PortalPreferencesUpdateRequest,
 )
-from app.api.deps import get_current_admin, get_current_user
+from app.api.deps import get_current_admin, get_current_user, require_admin_write
 from app.models.identity import MasterIdentity
 from app.core.bot_defense import (
     auth_rate_limiter,
@@ -727,11 +727,13 @@ def update_current_user_profile(
     current_user: AdminUser = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Update logged in Admin's profile (Full Name, Email, Telegram ID, Password)."""
-    if payload.full_name is not None and payload.full_name.strip():
-        current_user.full_name = payload.full_name.strip()
-    if payload.email is not None:
-        current_user.email = str(payload.email).strip() or None
+    """Update logged in user's profile (Admin: Full Name, Email, Telegram ID, Password; Portal User: Password, Telegram ID)."""
+    is_portal_user = (current_user.role or "").upper() == "PORTAL_USER"
+    if not is_portal_user:
+        if payload.full_name is not None and payload.full_name.strip():
+            current_user.full_name = payload.full_name.strip()
+        if payload.email is not None:
+            current_user.email = str(payload.email).strip() or None
     if payload.telegram_id is not None:
         t_id = payload.telegram_id.strip()
         current_user.telegram_id = t_id if t_id else None
@@ -744,13 +746,14 @@ def update_current_user_profile(
         current_user.password_changed_at = datetime.now(timezone.utc)
         current_user.must_change_password = False
 
-    # Also sync to MasterIdentity if exists
+    # Also sync to MasterIdentity if exists (never let PORTAL_USER overwrite AD/HR email or full_name)
     ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == current_user.username.lower()).first()
     if ident:
-        if payload.full_name is not None and payload.full_name.strip():
-            ident.full_name = payload.full_name.strip()
-        if payload.email is not None:
-            ident.email = str(payload.email).strip() or None
+        if not is_portal_user:
+            if payload.full_name is not None and payload.full_name.strip():
+                ident.full_name = payload.full_name.strip()
+            if payload.email is not None:
+                ident.email = str(payload.email).strip() or None
         if payload.telegram_id is not None:
             t_id = payload.telegram_id.strip()
             ident.telegram_id = t_id if t_id else None
@@ -774,13 +777,6 @@ def update_current_user_profile(
 
     out = AdminUserOut.model_validate(current_user)
     return _enrich_user_out(out, current_user, db, ident)
-    db.commit()
-
-    out = AdminUserOut.model_validate(current_user)
-    if ident:
-        out.department = ident.department
-        out.employee_id = ident.employee_id
-    return out
 
 
 @router.get("/admins", response_model=list[AdminUserOut])
@@ -810,7 +806,7 @@ def update_user_role(
     username: str,
     payload: AdminRoleUpdateRequest,
     request: Request,
-    current_admin: AdminUser = Depends(get_current_admin),
+    current_admin: AdminUser = Depends(require_admin_write),
     db: Session = Depends(get_db)
 ):
     """
@@ -833,6 +829,11 @@ def update_user_role(
         )
 
     user = db.query(AdminUser).filter(func.lower(AdminUser.username) == username.lower().strip()).first()
+    if user and (user.role or "").upper() == "SUPER_ADMIN" and (current_admin.role or "").upper() != "SUPER_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Administrators can modify a Super Administrator's role"
+        )
     if not user:
         # Check if user exists in MasterIdentity, then create AdminUser record
         ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == username.lower().strip()).first()

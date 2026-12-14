@@ -133,12 +133,6 @@ def get_current_user(
     if user:
         return user
 
-    # Fallback mock admin for development or tests without token
-    if not token:
-        admin = db.query(AdminUser).first()
-        if admin:
-            return admin
-
     headers = {"WWW-Authenticate": "Bearer"}
     if reason:
         headers["X-Session-Expired"] = reason
@@ -153,13 +147,35 @@ def get_current_user(
         headers=headers,
     )
 
+
 def get_current_admin(
     current_user: AdminUser = Depends(get_current_user)
 ) -> AdminUser:
-    """Validate that the current user has Administrator privileges."""
-    if current_user.role == "PORTAL_USER":
+    """Validate that the current user has Administrator/Console privileges (rejects PORTAL_USER)."""
+    if (current_user.role or "").upper() == "PORTAL_USER":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="การเข้าถึงถูกปฏิเสธ: ส่วนนี้สำหรับผู้ดูแลระบบเท่านั้น (Administrator privileges required)"
         )
     return current_user
+
+
+def require_roles(*allowed_roles: str):
+    """Build a FastAPI dependency enforcing explicit role allowlist (BFLA prevention)."""
+    allowed = {r.upper() for r in allowed_roles}
+
+    def _dependency(current_user: AdminUser = Depends(get_current_user)) -> AdminUser:
+        role = (current_user.role or "").upper()
+        if role not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"การเข้าถึงถูกปฏิเสธ: สิทธิ์ '{role or 'UNKNOWN'}' ไม่ได้รับอนุญาตให้ดำเนินการนี้",
+            )
+        return current_user
+
+    return _dependency
+
+
+require_super_admin = require_roles("SUPER_ADMIN")
+require_admin_write = require_roles("SUPER_ADMIN", "ADMIN")
+require_ops_write = require_roles("SUPER_ADMIN", "ADMIN", "IT_HELPDESK")

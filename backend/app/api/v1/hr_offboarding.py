@@ -6,6 +6,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.hr_offboarding import HrResignationBatch, HrResignationRecord
 from app.models.identity import MasterIdentity
@@ -83,6 +84,8 @@ async def upload_hr_resignation_preview(
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="ไฟล์ที่อัปโหลดว่างเปล่า")
+    if len(content) > settings.MAX_UPLOAD_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="ขนาดไฟล์เกินขีดจำกัดที่ระบบอนุญาต (สูงสุด 10 MB)")
 
     overrides_dict: Optional[Dict[str, Any]] = None
     if column_overrides and column_overrides.strip():
@@ -188,6 +191,8 @@ async def upload_hr_master_seed(
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="ไฟล์ที่อัปโหลดว่างเปล่า")
+    if len(content) > settings.MAX_UPLOAD_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="ขนาดไฟล์เกินขีดจำกัดที่ระบบอนุญาต (สูงสุด 10 MB)")
     overrides_dict: Optional[Dict[str, Any]] = None
     if column_overrides and column_overrides.strip():
         try:

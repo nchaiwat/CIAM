@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, require_ops_write
+from app.services.network_service import get_client_ip
 from app.models.user import AdminUser
 from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
@@ -92,12 +93,12 @@ async def execute_offboarding(
     request: OffboardExecuteRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Execute Instant One-Click Offboarding across Active Directory and all child systems (REST & RPA).
     """
-    client_ip = req.client.host if req.client else "127.0.0.1"
+    client_ip = get_client_ip(req)
     try:
         response = await execute_one_click_offboard(
             db=db,

@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, require_admin_write
+from app.core.bot_defense import ai_chat_rate_limiter
+from app.core.url_security import validate_outbound_service_url
 from app.models.user import AdminUser
 from app.schemas.ai import (
     AICopilotSettings,
@@ -33,23 +35,28 @@ def get_copilot_settings(
 def update_copilot_settings(
     update_data: AICopilotSettingsUpdate,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin),
+    current_admin: AdminUser = Depends(require_admin_write),
 ):
     """Update AI Copilot Configuration (Admin only)"""
-    if current_admin.role not in ("SUPER_ADMIN", "ADMIN"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="เฉพาะ Admin หรือ Super Admin เท่านั้นที่สามารถแก้ไขการตั้งค่า AI ได้",
-        )
+    if update_data.base_url is not None and update_data.base_url.strip():
+        try:
+            update_data.base_url = validate_outbound_service_url(update_data.base_url)
+        except ValueError as ve:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     return update_ai_settings(db, update_data)
 
 @router.post("/test", response_model=AITestResponse)
 async def test_copilot_connection(
     req: AITestRequest,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin),
+    current_admin: AdminUser = Depends(require_admin_write),
 ):
     """Test AI Provider API connection with provided or saved API key"""
+    if req.base_url is not None and req.base_url.strip():
+        try:
+            req.base_url = validate_outbound_service_url(req.base_url)
+        except ValueError as ve:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     return await test_ai_connection(db, req)
 
 @router.post("/chat", response_model=AIChatResponse)
@@ -59,4 +66,13 @@ async def chat_with_copilot(
     current_admin: AdminUser = Depends(get_current_admin),
 ):
     """Engage in interactive conversation with Central IAM Copilot agent"""
+    is_allowed, _, retry_after = ai_chat_rate_limiter.is_allowed(
+        f"user:{(current_admin.username or 'unknown').lower()}"
+    )
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ใช้งาน AI Copilot ถี่เกินไป กรุณารอ {retry_after} วินาทีแล้วลองใหม่อีกครั้ง",
+            headers={"Retry-After": str(retry_after)},
+        )
     return await process_ai_chat(db, req, current_admin)

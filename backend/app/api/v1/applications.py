@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger("ciam.applications")
 from app.core.database import get_db
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, require_admin_write, require_ops_write
+from app.core.url_security import validate_outbound_service_url
 from app.models.user import AdminUser
 from app.models.application import ConnectedApplication
 from app.models.mapping import AppAccountMapping
@@ -166,12 +167,19 @@ def register_application(
     data: AppCreate,
     request: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Register a new child application (REST API or RPA Worker)."""
     existing = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == data.app_code).first()
     if existing:
         raise HTTPException(status_code=400, detail=f"Application code '{data.app_code}' already exists.")
+
+    clean_base_url = data.base_url.strip() if data.base_url else None
+    if clean_base_url:
+        try:
+            clean_base_url = validate_outbound_service_url(clean_base_url, allow_mock=True)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
 
     # Generate M2M API Key if not supplied
     api_key = data.api_key or f"sec_{data.app_code}_{secrets.token_hex(16)}"
@@ -183,7 +191,7 @@ def register_application(
         app_code=data.app_code.lower().strip(),
         app_name=data.app_name.strip(),
         connector_type=data.connector_type,
-        base_url=data.base_url,
+        base_url=clean_base_url,
         api_key=api_key,
         client_id=client_id,
         client_secret=client_secret,
@@ -253,7 +261,7 @@ def register_application(
 async def sync_all_applications(
     request: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """Trigger manual synchronization across all active connected applications simultaneously."""
     res = await execute_sync_all(
@@ -275,7 +283,7 @@ def get_automated_sync_schedule(
 def update_automated_sync_schedule(
     data: SyncScheduleUpdate,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Update automated daily synchronization schedule (enabled flag and HH:MM time)."""
     return update_sync_schedule(db, data.model_dump(exclude_unset=True))
@@ -296,10 +304,17 @@ def update_ad_cluster_config_endpoint(
     request: Request,
     payload: Dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Update Redundant AD Gateway cluster servers, priorities, Base DN, and PATCH guardrail."""
     from app.connectors.ad_proxy import save_ad_gateway_cluster_config
+    if isinstance(payload.get("servers"), list):
+        for srv in payload["servers"]:
+            if isinstance(srv, dict) and srv.get("url"):
+                try:
+                    srv["url"] = validate_outbound_service_url(str(srv["url"]), allow_mock=True)
+                except ValueError as ve:
+                    raise HTTPException(status_code=400, detail=str(ve))
     try:
         cfg = save_ad_gateway_cluster_config(db, payload, updated_by=current_admin.username)
     except ValueError as err:
@@ -327,7 +342,7 @@ def update_ad_cluster_config_endpoint(
 async def ping_ad_cluster_endpoint(
     payload: Optional[Dict[str, Any]] = Body(default=None),
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """Concurrently test reachability and latency of all AD Gateway servers in the cluster."""
     from app.connectors.ad_proxy import get_ad_gateway_cluster_config, ping_ad_gateway_server
@@ -355,16 +370,28 @@ async def ping_ad_cluster_endpoint(
 
 
 @router.get("/{app_id}/credentials", response_model=AppCredentialOut)
-
 def get_application_credentials(
     app_id: int,
+    request: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Retrieve M2M API credentials, OIDC client keys, and headers configuration for an application."""
     app = db.query(ConnectedApplication).filter(ConnectedApplication.id == app_id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
+
+    db.add(IamAuditLog(
+        actor_username=current_admin.username,
+        action_type="VIEW_APP_CREDENTIALS",
+        target_username=f"APP_{app.app_code.upper()}",
+        affected_app_code=app.app_code,
+        execution_mode="SECURITY_AUDIT",
+        ip_address=get_client_ip(request),
+        reason=f"ผู้ดูแลระบบเปิดดูคีย์เชื่อมต่อ (M2M / OIDC Credentials) ของระบบ '{app.app_name}'",
+        status="SUCCESS",
+    ))
+    db.commit()
 
     return AppCredentialOut(
         id=app.id,
@@ -394,7 +421,7 @@ def update_application(
     data: AppUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Update application details, connection URL, OIDC configuration, or M2M API Secret Key."""
     from app.models.audit import IamAuditLog
@@ -412,7 +439,14 @@ def update_application(
             app.latency_ms = 1
             app.spoke_sso_status = "ACTIVE"
     if data.base_url is not None:
-        app.base_url = data.base_url.strip() or None
+        raw_url = data.base_url.strip()
+        if raw_url:
+            try:
+                app.base_url = validate_outbound_service_url(raw_url, allow_mock=True)
+            except ValueError as ve:
+                raise HTTPException(status_code=400, detail=str(ve))
+        else:
+            app.base_url = None
     if data.api_key is not None:
         app.api_key = data.api_key.strip() or None
     if data.client_id is not None:
@@ -496,7 +530,7 @@ def update_application(
 async def ping_application(
     app_id: int,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """Perform diagnostic health check and measure latency of connected application."""
     app = db.query(ConnectedApplication).filter(ConnectedApplication.id == app_id).first()
@@ -627,7 +661,7 @@ async def sync_application_inventory(
     app_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Synchronize account inventory from spoke system into Central IAM database
@@ -669,7 +703,7 @@ def delete_application(
     app_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Decommission and remove a connected application from Central IAM."""
     from app.models.audit import IamAuditLog
@@ -714,7 +748,9 @@ def delete_application(
 
 @router.get("/spec/download")
 @router.get("/api/v1/applications/spec/download")
-def download_spoke_spec():
+def download_spoke_spec(
+    current_admin: AdminUser = Depends(get_current_admin),
+):
     """Download Spoke Enterprise Integration Specification markdown document for developers."""
     app_dir = os.path.dirname(os.path.abspath(__file__))
     possible_paths = [
@@ -729,7 +765,7 @@ def download_spoke_spec():
     for p in possible_paths:
         if os.path.exists(p) and os.path.isfile(p):
             import re
-            version_str = "v2.17.0"
+            version_str = "v2.18.0"
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     header_sample = f.read(600)

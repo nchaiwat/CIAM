@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
 from app.core.database import get_db
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, require_ops_write
 from app.models.user import AdminUser
 from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
@@ -550,7 +550,7 @@ async def create_and_provision_user(
     request: UserCreateRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Onboard and provision a new employee:
@@ -578,7 +578,7 @@ async def activate_user(
     request: UserActivateRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Re-activate an employee across Active Directory and all linked child systems.
@@ -609,7 +609,7 @@ async def assign_spoke_app_to_user(
     payload: AssignSpokeAppRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Assign an existing Master Identity to a Connected Application (Spoke).
@@ -772,7 +772,7 @@ def link_account_to_identity(
     payload: AccountLinkRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Link a spoke application account (e.g. Nattcha.S in SAP B1) to a master Active Directory identity (Natcha.S).
@@ -858,7 +858,7 @@ def merge_and_link_identity(
     payload: AccountLinkRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Merge an entire spoke-only placeholder identity into an existing Active Directory MasterIdentity.
@@ -941,7 +941,7 @@ def approve_account_exception(
     payload: AccountExceptionRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Approve an exception for a spoke account (e.g. Service Account, Known Name Mismatch, Outsource).
@@ -999,7 +999,7 @@ async def update_account_status(
     payload: AccountStatusUpdateRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Enable or disable an individual spoke application account for a specific user.
@@ -1105,7 +1105,7 @@ async def toggle_account_lock(
     payload: AccountLockUpdateRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Lock or unlock authority status on a spoke application mapping.
@@ -1153,7 +1153,7 @@ def revoke_account_exception(
     mapping_id: int,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Revoke an approved exception for an account mapping.
@@ -1202,7 +1202,7 @@ def approve_user_exception(
     payload: AccountExceptionRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Approve an exception for an entire identity and all its connected child accounts.
@@ -1250,7 +1250,7 @@ def revoke_user_exception(
     identity_id: int,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Revoke approved exception for an identity and all its accounts.
@@ -1298,7 +1298,7 @@ def create_or_update_local_portal_account(
     payload: LocalPortalAccountRequest,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Provision or update a Local Portal Account for a non-AD user (e.g. Outsource/Spoke-local user).
@@ -1415,7 +1415,7 @@ async def test_user_telegram_dm(
     user_id: int,
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """Send a test direct message (DM) to the user's Telegram ID via Central-IAM Bot."""
     from datetime import timedelta
@@ -1489,7 +1489,7 @@ async def test_user_telegram_dm(
 async def sync_active_directory_users(
     req: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_ops_write)
 ):
     """
     Directly query Active Directory via the unified sync pipeline (identical to 04:00 AM sync)

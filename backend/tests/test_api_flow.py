@@ -73,15 +73,21 @@ def test_login_brute_force_lockout():
     db.close()
 
 
+def _admin_headers() -> dict:
+    login_res = client.post("/api/v1/auth/login", json={"username": "admin", "password": "admin123"})
+    assert login_res.status_code == 200, login_res.text
+    return {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+
 def test_dashboard_and_reconciliation_alert():
-    response = client.get("/api/v1/dashboard/summary")
+    response = client.get("/api/v1/dashboard/summary", headers=_admin_headers())
     assert response.status_code == 200
     data = response.json()
     assert data["kpi"]["total_identities"] >= 1
     assert "discrepancies" in data
 
 def test_directory_cross_app_matrix():
-    response = client.get("/api/v1/directory/users")
+    response = client.get("/api/v1/directory/users", headers=_admin_headers())
     assert response.status_code == 200
     users = response.json()
     assert len(users) >= 1
@@ -195,7 +201,7 @@ def test_create_provision_and_lifecycle():
     assert len(data["spoke_results"]) == 1
 
     # 2. Preview Offboarding
-    prev_resp = client.post("/api/v1/offboarding/preview", json={"username": test_username})
+    prev_resp = client.post("/api/v1/offboarding/preview", json={"username": test_username}, headers=headers)
     assert prev_resp.status_code == 200
     prev_data = prev_resp.json()
     assert prev_data["total_apps_affected"] >= 1
@@ -208,7 +214,8 @@ def test_create_provision_and_lifecycle():
             "effective_date": "2026-09-09",
             "reason": "Test clearance",
             "notes": "Automated integration test lifecycle"
-        }
+        },
+        headers=headers,
     )
     assert exec_resp.status_code == 200
     exec_data = exec_resp.json()
@@ -247,14 +254,15 @@ def test_create_provision_and_lifecycle():
     client.delete(f"/api/v1/applications/{mock_app['id']}", headers=headers)
 
 def test_audit_logs_and_csv_export():
+    headers = _admin_headers()
     # Check audit logs list
-    response = client.get("/api/v1/audit-logs")
+    response = client.get("/api/v1/audit-logs", headers=headers)
     assert response.status_code == 200
     data = response.json()
     assert data["total"] > 0
 
     # Export CSV
-    csv_resp = client.get("/api/v1/audit-logs/export-csv")
+    csv_resp = client.get("/api/v1/audit-logs/export-csv", headers=headers)
     assert csv_resp.status_code == 200
     assert "text/csv" in csv_resp.headers["content-type"]
 
@@ -319,15 +327,16 @@ def test_admin_roles_and_power_user_assignment():
     assert thanaphat["role"] == "ADMIN"
 
 def test_download_spoke_spec():
+    headers = _admin_headers()
     # 1. Standard API endpoint
-    res = client.get("/api/v1/applications/spec/download")
+    res = client.get("/api/v1/applications/spec/download", headers=headers)
     assert res.status_code == 200
     assert "text/markdown" in res.headers["content-type"]
     assert "Central IAM" in res.text
     assert "v2." in res.headers.get("content-disposition", "")
 
     # 2. Resilient double-prefix fallback endpoint
-    res2 = client.get("/api/v1/api/v1/applications/spec/download")
+    res2 = client.get("/api/v1/api/v1/applications/spec/download", headers=headers)
     assert res2.status_code == 200
     assert "text/markdown" in res2.headers["content-type"]
     assert "Central IAM" in res2.text

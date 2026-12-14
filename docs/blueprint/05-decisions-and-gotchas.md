@@ -14,6 +14,7 @@
 | **ADR-06** | **Direct Infrastructure Isolation** | แยก Connector กลุ่มโครงสร้างพื้นฐาน (`ad`, `sap_b1`, `m365`, `pfsense_*`, `wa_rdt2`) ออกจาก Provisionable SSO Apps และห้ามค้างสถานะ `PENDING_PROVISION` (`WAIT`) |
 | **ADR-07** | **Docs-as-Code + Admin-Only Blueprint Viewer** | เก็บพิมพ์เขียวระบบเป็น Markdown + Mermaid ใน `docs/blueprint/` ภายใต้ Git แล้วเสิร์ฟตรงใน `/settings/blueprint` (Admin/Auditor Only) เพื่อให้เอกสารตรงกับโค้ดจริงเสมอ |
 | **ADR-08** | **Zero-Trust Cross-App Idle Timeout & Coordinated SSO Logout (v2.17.0)** | ยกเลิกการ Pause Idle Timeout เมื่อออกจาก Portal ไปยัง Spoke App บังคับตรวจ `last_activity_at` + `session_revoked_before` ฝั่ง Server และรองรับ `prompt=login` / `max_age` / `full_logout=1&reason=idle_timeout` |
+| **ADR-09** | **OWASP API Security Top 10 (2023) Baseline & Zero Dev Auth Fallback (v2.18.0)** | ถอด Dev Auth Fallback ออกจาก `get_current_user` (ไม่มี Token = `401` เสมอ), บังคับ Auth บน Portal/RDP, แยก RBAC (`require_admin_write`, `require_ops_write`, `AUDITOR` Read-Only), เพิ่ม SSRF Guard + Web Push BOLA Filter + Rate Limit + Body Cap (2MB/10MB), ปิด `/docs` & `/openapi.json` บน Production, ล็อค CORS Allowlist และถอด `?token=` ออกจาก MCP |
 
 ---
 

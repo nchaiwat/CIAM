@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from app.core.database import get_db
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, require_admin_write
+from app.core.bot_defense import notification_rate_limiter
 from app.models.user import AdminUser
 from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
@@ -146,7 +147,7 @@ async def get_health_monitor_status(
 def update_health_monitor(
     payload: HealthMonitorUpdateRequest,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Update Telegram Health Monitor schedule, credentials, AD check interval, and SAP check interval."""
     updated = save_health_monitor_config(db, payload.model_dump(exclude_unset=True))
@@ -175,7 +176,7 @@ def update_health_monitor(
 def update_ad_check_interval(
     payload: AdIntervalUpdateRequest,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Update AD status monitoring probe interval (seconds)."""
     updated = save_ad_monitor_config(db, {"check_interval_seconds": payload.check_interval_seconds})
@@ -190,7 +191,7 @@ def update_ad_check_interval(
 def update_sap_check_interval(
     payload: SapIntervalUpdateRequest,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Update probe interval frequency and enabled state for SAP Business One."""
     update_data = {"check_interval_seconds": payload.check_interval_seconds}
@@ -210,9 +211,18 @@ def update_sap_check_interval(
 async def trigger_test_health_alert(
     payload: Optional[HealthMonitorTestRequest] = None,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Trigger an immediate real-time health check and send report to Telegram."""
+    is_allowed, _, retry_after = notification_rate_limiter.is_allowed(
+        f"tg-alert:{current_admin.username.lower()}"
+    )
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ทดสอบแจ้งเตือน Telegram ถี่เกินไป กรุณารอ {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
     bot_tok = payload.bot_token if payload and payload.bot_token else None
     c_id = payload.chat_id if payload and payload.chat_id else None
     result = await send_health_report(
@@ -228,9 +238,18 @@ async def trigger_test_health_alert(
 async def trigger_test_ad_status_alert(
     payload: Optional[AdAlertTestRequest] = None,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Trigger a simulated AD status alert to Telegram (OFFLINE_IMMEDIATE, OFFLINE_REMINDER, or ONLINE_RECOVERED)."""
+    is_allowed, _, retry_after = notification_rate_limiter.is_allowed(
+        f"tg-alert:{current_admin.username.lower()}"
+    )
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ทดสอบแจ้งเตือน Telegram ถี่เกินไป กรุณารอ {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
     alert_t = payload.alert_type if payload and payload.alert_type else "OFFLINE_IMMEDIATE"
     b_token = payload.bot_token if payload and payload.bot_token else None
     c_id = payload.chat_id if payload and payload.chat_id else None
@@ -245,7 +264,7 @@ async def trigger_test_ad_status_alert(
 @router.post("/health-monitor/check-ad-now")
 async def force_check_ad_status(
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Run an immediate AD status probe and notify if status is OFF or RECOVERED."""
     return await check_and_notify_ad_status(db, force_check=True)
@@ -255,9 +274,18 @@ async def force_check_ad_status(
 async def trigger_test_sap_status_alert(
     payload: Optional[SapAlertTestRequest] = None,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Trigger a simulated SAP B1 status alert to Telegram (OFFLINE_IMMEDIATE, OFFLINE_REMINDER, or ONLINE_RECOVERED)."""
+    is_allowed, _, retry_after = notification_rate_limiter.is_allowed(
+        f"tg-alert:{current_admin.username.lower()}"
+    )
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ทดสอบแจ้งเตือน Telegram ถี่เกินไป กรุณารอ {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
     alert_t = payload.alert_type if payload and payload.alert_type else "OFFLINE_IMMEDIATE"
     b_token = payload.bot_token if payload and payload.bot_token else None
     c_id = payload.chat_id if payload and payload.chat_id else None
@@ -272,7 +300,7 @@ async def trigger_test_sap_status_alert(
 @router.post("/health-monitor/check-sap-now")
 async def force_check_sap_status(
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Run an immediate SAP B1 status probe and notify if status is OFF or RECOVERED."""
     return await check_and_notify_sap_status(db, force_check=True)
@@ -324,7 +352,7 @@ async def get_daily_digest_status(
 def update_daily_digest_settings(
     payload: DailyDigestUpdateRequest,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Update Daily Digest email schedule, SMTP settings, and recipient list."""
     updated = save_daily_digest_config(db, payload.model_dump(exclude_unset=True))
@@ -339,9 +367,18 @@ def update_daily_digest_settings(
 async def trigger_test_daily_digest(
     payload: Optional[DailyDigestTestRequest] = None,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_admin_write)
 ):
     """Trigger an immediate Daily Digest email test to configured or custom recipients."""
+    is_allowed, _, retry_after = notification_rate_limiter.is_allowed(
+        f"digest-send:{current_admin.username.lower()}"
+    )
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ส่งรายงานอีเมลทดสอบถี่เกินไป กรุณารอ {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
     custom_rcpt = payload.custom_recipients if payload and payload.custom_recipients else None
     result = await send_daily_digest_email(
         db=db,

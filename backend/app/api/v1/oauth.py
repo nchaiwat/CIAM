@@ -28,7 +28,8 @@ from app.models.oauth import OAuthAuthorizationCode
 from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
 from app.models.user import AdminUser
-from app.api.deps import get_current_user_optional, get_current_user, extract_token_issued_ms
+from app.api.deps import get_current_user, extract_token_issued_ms
+from app.core.bot_defense import extract_client_ip, oauth_rate_limiter
 from sqlalchemy import func
 from app.core.security import get_public_base_url, create_access_token, decode_access_token
 from app.services.oidc_service import (
@@ -115,6 +116,15 @@ def authorize_post(
     Interactive Login & Authorization Handler (called by Employee Portal Login).
     Authenticates employee, verifies client & redirect URI, and returns the one-time code.
     """
+    client_ip = extract_client_ip(request)
+    is_allowed, _, retry_after = oauth_rate_limiter.is_allowed(client_ip)
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ตรวจพบคำขอเข้าสู่ระบบ SSO ถี่เกินไป กรุณารอ {retry_after} วินาทีแล้วลองใหม่อีกครั้ง",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     # 1. Validate application client and redirect URI
     app = validate_client_and_redirect_uri(
         db=db, client_id=payload.client_id, redirect_uri=payload.redirect_uri
@@ -312,6 +322,15 @@ async def token_endpoint(
     Accepts application/x-www-form-urlencoded or application/json.
     Exchanges authorization code + PKCE code_verifier for RS256 ID Token & Access Token.
     """
+    client_ip = extract_client_ip(request)
+    is_allowed, _, retry_after = oauth_rate_limiter.is_allowed(f"token:{client_ip}", limit=60)
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"คำขอแลกเปลี่ยน Token เกินอัตราที่กำหนด กรุณารอ {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     content_type = request.headers.get("content-type", "")
 
     # Support both RFC 6749 form-encoded and modern JSON requests
@@ -399,7 +418,7 @@ def userinfo_endpoint(
 def get_portal_apps(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: Optional[AdminUser] = Depends(get_current_user_optional)
+    current_user: AdminUser = Depends(get_current_user)
 ):
     """
     Returns enterprise spoke applications available for SSO launch on the Employee Portal.
@@ -413,13 +432,7 @@ def get_portal_apps(
         ConnectedApplication.sso_enabled == True
     ).order_by(ConnectedApplication.id.asc())
 
-    if not current_user and request.headers.get("authorization"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="เซสชันหมดอายุหรือบัญชีถูกระงับสิทธิ์การใช้งาน"
-        )
-
-    if current_user and current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
+    if current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
         # Find employee's MasterIdentity
         ident = db.query(MasterIdentity).filter(
             func.lower(MasterIdentity.username) == current_user.username.lower()
@@ -520,7 +533,7 @@ def launch_portal_app(
     request: Request,
     payload: PortalLaunchRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[AdminUser] = Depends(get_current_user_optional)
+    current_user: AdminUser = Depends(get_current_user)
 ):
     """
     Generates a single-use authorization code for 1-Click SSO Launch from the Employee Portal.
@@ -568,6 +581,45 @@ def launch_portal_app(
             detail=f"ระบบ '{app.app_name}' ปิดรับการเข้าใช้งานผ่าน Single Sign-On ชั่วคราว (Break-Glass Active) กรุณาเข้าสู่ระบบผ่านหน้าเว็บหลักของระบบดังกล่าว"
         )
 
+    # Validate authorization for authenticated user BEFORE network policy check
+    if current_user.username.lower() not in {"admin", "superadmin"}:
+        hr_ident = db.query(MasterIdentity).filter(
+            func.lower(MasterIdentity.username) == current_user.username.lower()
+        ).first()
+        if hr_ident and getattr(hr_ident, "hr_status", "ACTIVE") == "RESIGNED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"บัญชี '{current_user.username}' ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR"
+            )
+    if current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
+        ident = db.query(MasterIdentity).filter(
+            func.lower(MasterIdentity.username) == current_user.username.lower()
+        ).first()
+        if not ident:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"ไม่พบข้อมูลตัวตนของบัญชี '{current_user.username}' ในระบบ Central IAM"
+            )
+        target_app_id = app.id
+        if app.app_code == "wa_rdt2":
+            sap_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == "sap_b1").first()
+            if sap_app:
+                target_app_id = sap_app.id
+
+        mapping = db.query(AppAccountMapping).filter(
+            AppAccountMapping.identity_id == ident.id,
+            (AppAccountMapping.application_id == target_app_id) | (AppAccountMapping.application_id == app.id),
+            AppAccountMapping.is_active_in_app == True
+        ).first()
+        if not mapping:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"ท่านไม่ได้รับสิทธิ์เข้าใช้งานระบบ '{app.app_name}' กรุณาติดต่อฝ่ายเทคโนโลยีสารสนเทศ (ต้องมีสิทธิ์ในระบบ SAP B1)"
+            )
+        launch_username = mapping.app_username or current_user.username
+    else:
+        launch_username = current_user.username
+
     # Validate Network Policy & VPN Authorization Guard
     client_ip = get_client_ip(request)
     client_verified = bool(getattr(payload, "client_vpn_verified", False))
@@ -576,52 +628,6 @@ def launch_portal_app(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"แอปพลิเคชัน '{app.app_name}' อนุญาตให้เข้าใช้งานเฉพาะเมื่อเชื่อมต่อ VPN องค์กร หรือใช้งานจากเครือข่ายภายในสำนักงานเท่านั้น"
         )
-
-    # Validate authorization for normal employees
-    if not current_user and request.headers.get("authorization"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="เซสชันหมดอายุหรือบัญชีถูกระงับสิทธิ์การใช้งาน"
-        )
-    launch_username = "admin"
-    if current_user:
-        if current_user.username.lower() not in {"admin", "superadmin"}:
-            hr_ident = db.query(MasterIdentity).filter(
-                func.lower(MasterIdentity.username) == current_user.username.lower()
-            ).first()
-            if hr_ident and getattr(hr_ident, "hr_status", "ACTIVE") == "RESIGNED":
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"บัญชี '{current_user.username}' ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR"
-                )
-        if current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
-            ident = db.query(MasterIdentity).filter(
-                func.lower(MasterIdentity.username) == current_user.username.lower()
-            ).first()
-            if not ident:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"ไม่พบข้อมูลตัวตนของบัญชี '{current_user.username}' ในระบบ Central IAM"
-                )
-            target_app_id = app.id
-            if app.app_code == "wa_rdt2":
-                sap_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == "sap_b1").first()
-                if sap_app:
-                    target_app_id = sap_app.id
-
-            mapping = db.query(AppAccountMapping).filter(
-                AppAccountMapping.identity_id == ident.id,
-                (AppAccountMapping.application_id == target_app_id) | (AppAccountMapping.application_id == app.id),
-                AppAccountMapping.is_active_in_app == True
-            ).first()
-            if not mapping:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"ท่านไม่ได้รับสิทธิ์เข้าใช้งานระบบ '{app.app_name}' กรุณาติดต่อฝ่ายเทคโนโลยีสารสนเทศ (ต้องมีสิทธิ์ในระบบ SAP B1)"
-                )
-            launch_username = mapping.app_username or current_user.username
-        else:
-            launch_username = current_user.username
 
     # 1. Dedicated Portal Launch URL (RFC 9700 Seamless SSO Initiation Bounce, e.g. /auth/start)
     if app.portal_launch_url:
@@ -804,7 +810,7 @@ def download_rdp_file(
     filename: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: Optional[AdminUser] = Depends(get_current_user_optional)
+    current_user: AdminUser = Depends(get_current_user)
 ):
     """
     Dynamically generates and returns an enterprise Remote Desktop Protocol (.rdp) connection file.
@@ -815,6 +821,44 @@ def download_rdp_file(
     if not app:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Remote Desktop application not found")
 
+    # Entitlement authorization check (enforced strictly before network/VPN check)
+    target_username = ""
+    if current_user.username.lower() not in {"admin", "superadmin"}:
+        hr_ident = db.query(MasterIdentity).filter(
+            func.lower(MasterIdentity.username) == current_user.username.lower()
+        ).first()
+        if hr_ident and getattr(hr_ident, "hr_status", "ACTIVE") == "RESIGNED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"บัญชี '{current_user.username}' ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR"
+            )
+    if current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
+        ident = db.query(MasterIdentity).filter(
+            func.lower(MasterIdentity.username) == current_user.username.lower()
+        ).first()
+        if not ident:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ไม่พบข้อมูลตัวตนในระบบ")
+
+        sap_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == "sap_b1").first()
+        has_sap = False
+        if sap_app:
+            mapping = db.query(AppAccountMapping).filter(
+                AppAccountMapping.identity_id == ident.id,
+                AppAccountMapping.application_id == sap_app.id,
+                AppAccountMapping.is_active_in_app == True
+            ).first()
+            if mapping:
+                has_sap = True
+                target_username = mapping.app_username or current_user.username
+
+        if not has_sap:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"ท่านไม่ได้รับสิทธิ์เข้าใช้งานเครื่องแม่ข่าย {server_host} เนื่องจากไม่มีบัญชีในระบบ SAP B1"
+            )
+    else:
+        target_username = current_user.username
+
     # Network authorization check
     client_ip = get_client_ip(request)
     client_vpn_verified = request.query_params.get("vpn_verified") == "1" or request.headers.get("x-vpn-verified") == "1"
@@ -823,50 +867,6 @@ def download_rdp_file(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"การเข้าถึงเครื่องแม่ข่าย {server_host} ได้เฉพาะเครือข่ายภายในองค์กร (HO, FAC) หรือผ่าน VPN เท่านั้น"
         )
-
-    # Entitlement authorization check
-    if not current_user and request.headers.get("authorization"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="เซสชันหมดอายุหรือบัญชีถูกระงับสิทธิ์การใช้งาน"
-        )
-    target_username = ""
-    if current_user:
-        if current_user.username.lower() not in {"admin", "superadmin"}:
-            hr_ident = db.query(MasterIdentity).filter(
-                func.lower(MasterIdentity.username) == current_user.username.lower()
-            ).first()
-            if hr_ident and getattr(hr_ident, "hr_status", "ACTIVE") == "RESIGNED":
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"บัญชี '{current_user.username}' ถูกระงับสิทธิ์อัตโนมัติตามสถานะลาออกในระบบ HR"
-                )
-        if current_user.role not in ["SUPER_ADMIN", "ADMIN"]:
-            ident = db.query(MasterIdentity).filter(
-                func.lower(MasterIdentity.username) == current_user.username.lower()
-            ).first()
-            if not ident:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ไม่พบข้อมูลตัวตนในระบบ")
-
-            sap_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == "sap_b1").first()
-            has_sap = False
-            if sap_app:
-                mapping = db.query(AppAccountMapping).filter(
-                    AppAccountMapping.identity_id == ident.id,
-                    AppAccountMapping.application_id == sap_app.id,
-                    AppAccountMapping.is_active_in_app == True
-                ).first()
-                if mapping:
-                    has_sap = True
-                    target_username = mapping.app_username or current_user.username
-
-            if not has_sap:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"ท่านไม่ได้รับสิทธิ์เข้าใช้งานเครื่องแม่ข่าย {server_host} เนื่องจากไม่มีบัญชีในระบบ SAP B1"
-                )
-        else:
-            target_username = current_user.username
 
     # Build RDP config
     username_line = f"username:s:WINDOWASIA\\{target_username}\n" if target_username else "username:s:WINDOWASIA\\\n"

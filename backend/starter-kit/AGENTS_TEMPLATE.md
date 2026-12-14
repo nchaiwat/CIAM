@@ -1,7 +1,7 @@
 # AI Agent & Engineering Workspace Rules (AGENTS.md — Window Asia Standard)
 
 > **คำแนะนำการติดตั้ง:** คัดลอกไฟล์นี้ไปวางที่ Root ของ Repository โดยตั้งชื่อเป็น `AGENTS.md` (และแนะนำให้คัดลอกหรืออ้างอิงใน `.cursorrules`, `CLAUDE.md`, หรือ `.github/copilot-instructions.md` เพื่อให้ AI ทุกตัวของทีมปฏิบัติตามกฎเดียวกัน)  
-> **อ้างอิงมาตรฐานกลาง:** `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` (`v2.17.0`)
+> **อ้างอิงมาตรฐานกลาง:** `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` (`v2.18.0`)
 
 ---
 
@@ -27,6 +27,8 @@
    - ใช้ IP Rate Limiting + Honeypot (`corporate_fax`, `security_honey`) + **Server-Signed HMAC Challenge** (ห้ามนำ `Date.now()` ของ Client มาลบเวลา Server ตรงๆ เพื่อกันปัญหา Clock Skew) และใส่ `autoComplete="username"` / `autoComplete="current-password"` ในช่องจริง
 5. **ISO 27001 Zero-Secrets Rule:**
    - ห้ามใส่ Secret Key, Password, Token หรือ Connection String จริงลงใน `docs/blueprint/*.md`, โค้ดตัวอย่าง หรือ Commit History เด็ดขาด
+6. **OWASP API Security Top 10 (2023) Baseline (หมวด J):**
+   - ห้ามมี Dev Auth Bypass/Fallback, ห้ามรับ `?token=` ใน Query String, บังคับตรวจ BOLA/BOPLA/BFLA ทุก Endpoint, ปิด `/docs`/`/openapi.json` บน Production, ห้ามตั้ง CORS `*` คู่กับ `allow_credentials=True`, บล็อก Cloud Metadata SSRF และลงทะเบียน API ใน `docs/blueprint/04-data-and-api.md`
 
 ---
 

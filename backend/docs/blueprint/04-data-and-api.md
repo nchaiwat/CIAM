@@ -152,25 +152,25 @@ erDiagram
 
 ---
 
-## 2. สรุปช่องทาง API หลัก (`/api/v1` และ Root OIDC)
+## 2. ทะเบียนช่องทาง API หลักและสถานะ (OWASP API9:2023 Inventory — `/api/v1` และ Root OIDC)
 
-| กลุ่ม Endpoint | เส้นทางหลัก | วัตถุประสงค์ |
-| :--- | :--- | :--- |
-| **Authentication** | `/api/v1/auth/login-challenge`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/me`, `/api/v1/auth/profile` | ล็อกอินกลาง, ออก HMAC Challenge, เพิกถอนเซสชัน, จัดการโปรไฟล์ |
-| **OIDC / Portal** | `/.well-known/*`, `/api/v1/oauth/authorize*`, `/token`, `/userinfo`, `/portal/*` | มาตรฐาน SSO OIDC PKCE + App Portal Launcher |
-| **Governance & Directory** | `/api/v1/directory/*`, `/api/v1/offboarding/*`, `/api/v1/hr-offboarding/*`, `/api/v1/applications/*` | ทะเบียนผู้ใช้ ข้อยกเว้น ล็อคสิทธิ์ Offboarding, HR Watchtower และจัดการ Spoke |
-| **Mode C Agent** | `/api/v1/agent/heartbeat` | รับ Inventory และจ่าย Command Queue ให้ระบบ On-Premise |
-| **Monitoring & Alerts** | `/api/v1/dashboard/*`, `/api/v1/notifications/*`, `/api/v1/audit-logs/*` | Monitor AD/SAP, Email Digest, Web Push, Inbox, Audit CSV |
-| **AI & Blueprint** | `/api/v1/ai/*`, `/mcp`, `/api/v1/system/blueprint*` | AI Copilot, MCP Server และเอกสาร System Blueprint |
+| กลุ่ม Endpoint | เส้นทางหลัก | สิทธิ์ขั้นต่ำ (RBAC) | วัตถุประสงค์ | สถานะ |
+| :--- | :--- | :--- | :--- | :---: |
+| **Authentication** | `/api/v1/auth/login-challenge`, `POST /login`, `POST /logout`, `GET /me`, `PUT /profile`, `PUT /portal-preferences`, `GET /admins`, `PATCH /admins/{u}/role` | Public (Login/Challenge) / `get_current_user` / `require_admin_write` (`role`) | ล็อกอินกลาง, ออก HMAC Challenge, เพิกถอนเซสชัน, จัดการโปรไฟล์ (`PORTAL_USER` แก้ email/name ของ AD ไม่ได้) | `ACTIVE` |
+| **OIDC / Portal** | `/.well-known/*`, `/api/v1/oauth/authorize*`, `/token`, `/userinfo`, `/portal/apps`, `/portal/launch`, `/portal/rdp/{file}`, `/logout` | Public (OIDC/Logout) / `get_current_user` (Portal & RDP) + Rate Limit | มาตรฐาน SSO OIDC PKCE + App Portal Launcher + Dynamic `.rdp` | `ACTIVE` |
+| **Governance & Directory** | `/api/v1/directory/*`, `/api/v1/offboarding/*`, `/api/v1/hr-offboarding/*`, `/api/v1/applications/*` | Read & Spec: `get_current_admin` / Ops Write: `require_ops_write` / Config & Creds: `require_admin_write` | ทะเบียนผู้ใช้ ข้อยกเว้น ล็อคสิทธิ์ Offboarding, HR Watchtower, ดู Key (มี Audit Log) และจัดการ Spoke | `ACTIVE` |
+| **Mode C Agent** | `/api/v1/agent/heartbeat` | Spoke Key (`X-Spoke-API-Key`) | รับ Inventory และจ่าย Command Queue ให้ระบบ On-Premise | `ACTIVE` |
+| **Monitoring & Alerts** | `/api/v1/dashboard/*`, `/api/v1/notifications/*`, `/api/v1/audit-logs/*` | Read: `get_current_admin` / Inbox: `get_current_user` (BOLA Filtered) / Config & Broadcast: `require_admin_write` | Monitor AD/SAP, Email Digest, Web Push (Domain Allowlist), Inbox, Audit CSV | `ACTIVE` |
+| **AI & Blueprint** | `/api/v1/ai/*`, `/mcp/*`, `/api/v1/system/blueprint*` | `get_current_admin` + Chat Rate Limit / Blueprint: `SUPER_ADMIN`, `ADMIN`, `AUDITOR` / MCP: Header Token Only | AI Copilot, MCP Server และเอกสาร System Blueprint + Starter Kit | `ACTIVE` |
 
 ---
 
 ## 3. เมทริกซ์สิทธิ์การเข้าถึงตามบทบาท (RBAC Permission Matrix)
 
-| Role | `/portal` (SSO Apps) | Dashboard / Directory / Apps | Offboarding / Lock / Role Mgmt | System Settings & Blueprint (`/settings/blueprint`) |
-| :--- | :---: | :---: | :---: | :---: |
-| `SUPER_ADMIN` | ✅ | ✅ | ✅ | ✅ (Full Access + Export) |
-| `ADMIN` | ✅ | ✅ | ✅ | ✅ (Full Access + Export) |
-| `AUDITOR` | ✅ | ✅ (Read/Audit) | ตาม Endpoint Admin | ✅ (Read + Export) |
-| `IT_HELPDESK` | ✅ | ✅ (Admin Console) | ตามสิทธิ์ Admin API | ❌ (จำกัดเฉพาะ Admin/Auditor ใน Blueprint) |
-| `PORTAL_USER` | ✅ (เฉพาะแอปที่มีสิทธิ์) | ❌ (ถูก Redirect กลับ `/portal`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) |
+| Role | `/portal` (SSO Apps & Inbox) | อ่าน Dashboard / Directory / Apps / Audit | ปฏิบัติการ Directory & Offboarding (`require_ops_write`) | ตั้งค่า Spoke / ดู Credentials / Alert Config (`require_admin_write`) | แก้ไข Role `SUPER_ADMIN` | System Blueprint (`/settings/blueprint`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `SUPER_ADMIN` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ (Full Access + Export) |
+| `ADMIN` | ✅ | ✅ | ✅ | ✅ | ❌ (`403 Forbidden`) | ✅ (Full Access + Export) |
+| `IT_HELPDESK` | ✅ | ✅ | ✅ | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) |
+| `AUDITOR` | ✅ | ✅ (Read-Only) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ✅ (Read + Export) |
+| `PORTAL_USER` | ✅ (เฉพาะแอปและ Inbox ตนเอง) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) |

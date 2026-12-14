@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 09 ธันวาคม 2026 (Local Time: 12:00 ICT)  
+> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 11:35 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 138/138 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
-> **Git Status:** Production Ready — Sprint 80 (Zero-Trust SSO Idle Timeout Hardening, SAP B1 Digest/Directory Badges Fix & Spoke Spec v2.17.0)
+> **Test Integrity:** Backend Pytest: 144/144 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`), Frontend Build: `npm run build` passed, APEX `node scripts/verify-local.js`: 13 syntax + 10 security/finance checks passed  
+> **Git Status:** Production Ready — Sprint 81 (OWASP API Security Top 10 2023 P0+P1 Hardening & Spoke Spec v2.18.0)
 
 ---
 
@@ -17,6 +17,20 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0s. **OWASP API Security Top 10 (2023) P0+P1 Hardening & Spoke Spec v2.18.0 (Sprint 81):**
+   - **1. ปิดช่องโหว่ Authentication & Portal/RDP Access (API2 — P0):**
+     - ถอด Dev Auth Fallback (`if not token: return db.query(AdminUser).first()`) ออกจาก `get_current_user` ใน [deps.py](file:///d:/Python/Central-IAM/backend/app/api/deps.py) ให้คืน `401 Unauthorized` เสมอเมื่อไม่มี Token
+     - บังคับ `Depends(get_current_user)` ใน `GET /oauth/portal/apps`, `POST /oauth/portal/launch` และ `GET /oauth/portal/rdp/{filename}` ([oauth.py](file:///d:/Python/Central-IAM/backend/app/api/v1/oauth.py)) โดยตรวจ HR Resignation & App Entitlement ก่อนตรวจ Network/VPN (คง Split-Tunnel VPN probe ไว้ครบถ้วน) และปรับ `frontend/src/app/portal/page.tsx` ให้ดาวน์โหลด `.rdp` ผ่าน `fetch()` แนบ Bearer Token + Blob Download
+   - **2. Production Hardening — CORS, Swagger/OpenAPI, Security Headers, Body Caps & Safe Errors (API4, API8, API9 — P0):**
+     - [config.py](file:///d:/Python/Central-IAM/backend/app/core/config.py), [main.py](file:///d:/Python/Central-IAM/backend/app/main.py), [docker-compose.yml](file:///d:/Python/Central-IAM/docker-compose.yml): ปิด `/docs`, `/redoc`, `/openapi.json` เมื่อ `ENVIRONMENT=production` (และตัดออกจาก Traefik rule), ล็อค CORS Allowlist (ห้าม `"*"` คู่ `allow_credentials=True`), เพิ่ม `api_security_guard_middleware` (จำกัดขนาด Body 2MB / Upload 10MB ตอบ `413` + Security Headers `nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`, `no-store` บน Auth/Credentials), เพิ่ม Global 500 Handler ไม่ให้หลุด Stack Trace, และล็อค Auth บน `/applications/spec/download` (รวมทั้ง double-prefix route)
+   - **3. Granular RBAC, Web Push BOLA, SSRF Guards, Rate Limits, BOPLA & MCP Hardening (API1, API3–API7, API9–API10 — P1):**
+     - เพิ่ม `require_roles`, `require_super_admin`, `require_admin_write`, `require_ops_write` ใน [deps.py](file:///d:/Python/Central-IAM/backend/app/api/deps.py) บังคับแยกสิทธิ์ `AUDITOR` เป็น Read-Only ทุก Router (`applications.py`, `directory.py`, `offboarding.py`, `dashboard.py`, `ai.py`, `web_push.py`, `auth.py`) พร้อมป้องกันการแก้ Role `SUPER_ADMIN` โดยที่ไม่ใช่ `SUPER_ADMIN`, บันทึก Audit Log `VIEW_APP_CREDENTIALS` เมื่อดู Credentials, และล็อค `PUT /auth/profile` ไม่ให้ `PORTAL_USER` แก้ทับ `MasterIdentity.email`/`full_name`
+     - สร้าง [url_security.py](file:///d:/Python/Central-IAM/backend/app/core/url_security.py) (`validate_web_push_endpoint` ด้วย Vendor Domain Allowlist + `validate_outbound_service_url` บล็อก Cloud Metadata `169.254.0.0/16` โดยยังรองรับ Spoke ภายใน LAN/VPN), แก้ BOLA บน `POST /notifications/inbox/{id}/read` และตั้ง `follow_redirects=False` ใน `web_push_service.py`
+     - เพิ่ม `oauth_rate_limiter`, `ai_chat_rate_limiter`, `notification_rate_limiter` ใน [bot_defense.py](file:///d:/Python/Central-IAM/backend/app/core/bot_defense.py) คุม `/oauth/authorize`, `/oauth/token`, `/ai/chat`, `/notifications/test-self`, `/notifications/broadcast`, `/dashboard/*test*`, และคุม Upload 10MB ใน `hr_offboarding.py`
+     - อัปเกรด [remote.py](file:///d:/Python/Central-IAM/backend/app/mcp/remote.py): ถอดการรับ `?token=` ผ่าน Query String (รับเฉพาะ Header), ใช้ `hmac.compare_digest` และตรวจ `validate_session_freshness` สำหรับ Admin JWT
+   - **4. ยกระดับ Spoke Integration Standard เป็น `v2.18.0` & ตรวจสอบคุณภาพ:**
+     - เพิ่ม **หมวด J (ข้อ 16): OWASP API Security Top 10 (2023) & ThaiCERT Advisory Baseline** ใน `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md`, ปรับ `CURRENT_SPOKE_FRAMEWORK_VERSION = "2.18.0"`, อัปเดต `starter-kit/`, UI `/applications` & `/settings/blueprint`, `docs/blueprint/02`–`05` (+ mirror ใน `backend/`)
+     - เพิ่ม `backend/tests/test_owasp_api_security.py` (6 tests): Backend Pytest **144/144 passed**, Frontend `npx tsc --noEmit` **0 errors**, Frontend `npm run build` **passed**
 0r. **Zero-Trust SSO Idle Timeout Hardening, SAP B1 Digest/Directory Fix & Spoke Spec v2.17.0 (Sprint 80):**
    - **1. แก้ไขรายงาน Daily Digest 07:00 น. และหน้าทะเบียนผู้ใช้ SAP B1 (`scheduler.py`, `daily_digest_service.py`, `directory.py`, `directory/page.tsx`):**
      - **ไม่บันทึก/ไม่รายงานบัญชีเก่าที่ปิดใช้งานอยู่แล้วเป็น "สร้างบัญชีใหม่":** ใน `persist_spoke_inventory` บันทึก `SPOKE_ACCOUNT_DISCOVERED` / `AD_ACCOUNT_DISCOVERED` เฉพาะบัญชีที่ค้นพบในสถานะ `is_active == True` เท่านั้น และใน `collect_daily_digest_metrics` คัดกรอง Audit Log `SPOKE_ACCOUNT_DISCOVERED` / `AD_ACCOUNT_DISCOVERED` ที่ `new_status == "DISABLED"` ออกจากกลุ่ม `🟢 สร้างบัญชีใหม่`

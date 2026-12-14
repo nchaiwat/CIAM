@@ -324,13 +324,34 @@ export default function PortalPage() {
       const res = await api.launchPortalApp(app.client_id, undefined, undefined, isVerified);
       if (res && res.launch_url) {
         if (app.connector_type === "RDP" || app.app_code === "wa_rdt2") {
-          // Trigger file download for RDP connection file without leaving the portal page
+          // Trigger authenticated file download for RDP connection file without leaving the portal page
+          const token = localStorage.getItem("ciam_token") || "";
+          const rawApi = (process.env.NEXT_PUBLIC_API_URL || "/api/v1").replace(/\/+$/, "");
+          const apiOrigin = rawApi.startsWith("http") ? new URL(rawApi).origin : "";
+          const fetchUrl =
+            res.launch_url.startsWith("/") && apiOrigin
+              ? `${apiOrigin}${res.launch_url}`
+              : res.launch_url;
+          const rdpResp = await fetch(fetchUrl, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+          if (!rdpResp.ok) {
+            let errDetail = `HTTP ${rdpResp.status}`;
+            try {
+              const errJson = await rdpResp.json();
+              if (errJson?.detail) errDetail = errJson.detail;
+            } catch {}
+            throw new Error(errDetail);
+          }
+          const blob = await rdpResp.blob();
+          const blobUrl = window.URL.createObjectURL(blob);
           const link = document.createElement("a");
-          link.href = res.launch_url;
+          link.href = blobUrl;
           link.download = "wa-rdt2.rdp";
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
+          window.URL.revokeObjectURL(blobUrl);
           setTimeout(() => setLaunchingAppCode(null), 1200);
           return;
         }

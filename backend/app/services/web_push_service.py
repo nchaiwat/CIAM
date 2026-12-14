@@ -251,7 +251,7 @@ async def _post_web_push_http(
     headers: Dict[str, str],
 ) -> Tuple[int, str]:
     """Isolated outbound HTTP transport for Web Push delivery (mocked in tests)."""
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
         resp = await client.post(endpoint, content=body, headers=headers)
         return resp.status_code, (resp.text or "")[:300]
 

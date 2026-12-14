@@ -1,4 +1,4 @@
-# Go-Live & Enterprise Compliance Checklist (Window Asia Spoke Standard v2.17.0)
+# Go-Live & Enterprise Compliance Checklist (Window Asia Spoke Standard v2.18.0)
 
 ใช้ตรวจสอบความพร้อมของระบบลูกทุกตัวก่อนเปิดใช้งานจริงร่วมกับ **Central IAM Production** (`https://ciam.windowasia.com`)
 
@@ -24,7 +24,7 @@
 
 ## 4. Directory Sync, Audit Trail & Zero `.env`
 - [ ] ค่าเชื่อมต่อ Central IAM ทั้งหมดอ่านจากตาราง `system_settings` แบบ Dynamic (เปลี่ยน Secret / URL / Break-Glass ได้โดยไม่ต้อง Rebuild Container)
-- [ ] ส่งค่า `framework_version` (`2.17.0`) กลับมายัง CIAM ใน `GET /api/v1/directory/accounts`, `/api/auth/sso/config`, หรือ `/api/v1/agent/heartbeat`
+- [ ] ส่งค่า `framework_version` (`2.18.0`) กลับมายัง CIAM ใน `GET /api/v1/directory/accounts`, `/api/auth/sso/config`, หรือ `/api/v1/agent/heartbeat`
 - [ ] อนุญาต CIAM Origin IP และสกัด IP แรกจาก `X-Forwarded-For` (`.split(',')[0].trim()`) รวมถึง `X-CIAM-Origin-IP`
 - [ ] ตาราง `transaction_logs` มี `ip_address VARCHAR(50) NOT NULL` และบันทึก IP จริง (หรือ `127.0.0.1 (SYSTEM)`) ครบทุก Security/Setting Event
 
@@ -32,3 +32,10 @@
 - [ ] ลงทะเบียน Client ID, Redirect URIs, Portal Launch URL และ Network Policy (`ANYWHERE` / `VPN_ONLY`) บน Central IAM `/applications` เรียบร้อย
 - [ ] ทดสอบ End-to-End: Portal Launch → SSO Login → Logout กลับ `/portal` → 1-Click Offboarding → Re-activation ผ่านครบถ้วน
 - [ ] Backend Tests และ Frontend Type-Check / Build ผ่าน 100% ก่อน Tag Release
+
+## 6. OWASP API Security Top 10 (2023) Compliance (v2.18.0 — หมวด J)
+- [ ] **API1/3/5 (BOLA/BOPLA/BFLA):** ตรวจ Ownership ระดับ Record, ใช้ Schema Allowlist (กัน Mass Assignment & Secret/Hash Leak), แยก Middleware ตาม Role ชัดเจน (`AUDITOR` เป็น Read-Only)
+- [ ] **API2 (Auth & Token Hygiene):** ไม่มี Dev Auth Fallback/Bypass บน Production, ไม่รับ Token/Key ผ่าน `?token=` Query String, และหากมีข้อยกเว้นบัญชี PIN หน้างาน ต้องจำกัดเฉพาะ Role หน้างาน + Hash + Lockout + Rate Limit + Audit IP
+- [ ] **API4/6 (Rate Limit & Payload Cap):** ติด Rate Limit ครอบคลุม Auth/OAuth/AI Chat/Alerts/Export และจำกัดขนาด Request Body (`413`) + Pagination Limit
+- [ ] **API7/10 (SSRF & 3rd-Party Guard):** บล็อก Cloud Metadata (`169.254.0.0/16`), ปิด `follow_redirects=False` และ Validate ข้อมูลจาก External API
+- [ ] **API8/9 (Prod Hardening & Inventory):** ปิด `/docs`, `/redoc`, `/openapi.json` บน Production, ตั้ง Strict CORS Allowlist (ห้าม `*` + `allow_credentials=True`), ใส่ Security Headers, ปิด Stack Trace Error 500, และลงทะเบียน API ครบถ้วนใน `docs/blueprint/04-data-and-api.md`

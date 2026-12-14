@@ -1,10 +1,10 @@
 # ข้อกำหนดมาตรฐานกลาง: การเชื่อมต่อระบบลูกกับ Central IAM ผ่าน System Settings & Transaction Logs
 **Standard Specification:** Enterprise Central IAM Integration for Spoke Applications  
-**Current Version:** 2.17.0 (Zero-Trust Cross-App Idle Timeout Enforcement, OIDC `prompt=login` & Coordinated SSO Logout)  
-**Effective Date:** 09 ธันวาคม 2026 (09/12/2026)  
+**Current Version:** 2.18.0 (OWASP API Security Top 10 - 2023 Compliance & ThaiCERT Advisory Baseline)  
+**Effective Date:** 14 ธันวาคม 2026 (14/12/2026)  
 **Organization:** บริษัท วินโดว์ เอเชีย จำกัด (มหาชน) (Window Asia Public Company Limited)  
-**Target Systems:** IRM, QMS, QOL (QT-Online), PettyCash, APEX, SAP B1 Service, MTPulse, ระบบงาน On-Premise ในโรงงาน และระบบงานทั้งหมดที่จะพัฒนาขึ้นใหม่  
-**Compliance:** ISO 27001 (A.9.4.2) / NIST SP 800-63B / OWASP Session Management / OpenID Connect (OIDC) / OAuth 2.0 with PKCE (RFC 7636) / OAuth 2.0 Security BCP (RFC 9700) / Model Context Protocol (MCP)
+**Target Systems:** IRM, QMS, QOL (QT-Online), PettyCash, APEX, FleetSys, SAP B1 Service, MTPulse, ระบบงาน On-Premise ในโรงงาน และระบบงานทั้งหมดที่จะพัฒนาขึ้นใหม่  
+**Compliance:** ISO 27001 (A.9.4.2) / NIST SP 800-63B / OWASP API Security Top 10 (2023) / OWASP Session Management / OpenID Connect (OIDC) / OAuth 2.0 with PKCE (RFC 7636) / OAuth 2.0 Security BCP (RFC 9700) / Model Context Protocol (MCP)
 
 ---
 
@@ -14,7 +14,8 @@
 
 | เวอร์ชัน (Version) | วันที่มีผล (Date) | สถานะ (Status) | สรุปรายการปรับปรุงจากเวอร์ชันก่อนหน้า (Change Summary & Key Differences) |
 | :---: | :---: | :---: | :--- |
-| **v2.17.0** | 09/12/2026 | **Current Active** | • **Zero-Trust Cross-App Idle Timeout Enforcement & Coordinated SSO Logout (หมวด H ข้อ 14.3, 14.6.1, 14.7):** ปิดช่องโหว่กรณีผู้ใช้งานปล่อย Spoke App จนครบ Idle Timeout แล้วกดปุ่ม SSO หรือย้อนกลับ CIAM Portal แล้วกลับเข้าใช้งานต่อได้โดยไม่ต้องกรอกรหัสผ่านใหม่ โดยกำหนดให้:<br/>1) **Coordinated SSO Logout on Idle Timeout:** เมื่อ Spoke App ตัดเซสชันจาก Idle Timeout ต้องล้าง Session/Token ภายในแอป **และ** นำทางผ่าน `GET {ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url>` เพื่อล้าง/เพิกถอน Session กลางที่ Central IAM ทันที<br/>2) **Mandatory `prompt=login` on Idle Re-Login:** หน้า Login ของ Spoke App ที่มี `?reason=idle_timeout` เมื่อผู้ใช้กดปุ่ม **เข้าสู่ระบบด้วย Window Asia SSO** ต้องแนบ `&prompt=login&reason=idle_timeout` ไปที่ `/oauth/authorize` เพื่อให้ CIAM บังคับกรอกรหัสผ่านใหม่เสมอ (ห้ามทำ Seamless SSO อัตโนมัติ)<br/>3) **CIAM Strict 30-Min Idle & Server-Side Revocation:** Central IAM บังคับตรวจ Idle Timeout ทั้งฝั่ง Client และ Server (`last_activity_at`, `POST /api/v1/auth/logout`) โดยไม่หยุดนับเวลาข้ามแอป และรองรับ `prompt=login` / `max_age` ตามมาตรฐาน OIDC Core<br/>4) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.17.0"` |
+| **v2.18.0** | 14/12/2026 | **Current Active** | • **หมวด J (ข้อ 16): OWASP API Security Top 10 (2023) Compliance & ThaiCERT Advisory Baseline:**<br/>1) **Object / Property / Function Authorization (API1, API3, API5):** บังคับตรวจ Ownership ระดับ Record, ใช้ Schema Allowlist ทั้งขาเข้า/ขาออก (ห้าม Mass Assignment และห้ามหลุด Hash/Secret), แยก Middleware ตาม Role ชัดเจน (`SUPER_ADMIN`, `ADMIN`, `IT_HELPDESK`, `AUDITOR` Read-Only, `USER`) และห้ามมี Dev Auth Bypass/Fallback บน Production เด็ดขาด<br/>2) **Authentication, Token Hygiene & Operational PIN Exception (API2):** ห้ามรับ Token/Key ผ่าน URL Query String (`?token=`), ใช้ Constant-time comparison สำหรับ Secret, และกำหนดเกราะป้องกันบังคับสำหรับบัญชีหน้างาน/คนขับรถที่ใช้ PIN (เฉพาะ Role หน้างานเท่านั้น + `bcrypt`/`argon2` + Lockout + Rate Limit + Audit IP)<br/>3) **Global & Cost-Sensitive Rate Limiting & Payload Caps (API4, API6):** ขยาย Rate Limit จากหน้า Login ไปยัง Endpoint SSO, AI Copilot (`/chat`), การแจ้งเตือน/ส่งอีเมล, และ Export พร้อมกำหนด Max Payload Size และ Pagination Limit สูงสุด<br/>4) **SSRF & Third-Party API Guard (API7, API10):** บล็อก Cloud Metadata (`169.254.169.254`), บังคับ Domain Allowlist สำหรับบริการภายนอก/Web Push, ปิด `follow_redirects`, และกำหนด Timeout<br/>5) **Production Hardening & Mandatory API Inventory (API8, API9):** ปิด Swagger/OpenAPI (`/docs`, `/redoc`, `/openapi.json`) จากอินเทอร์เน็ตสาธารณะบน Production, ห้ามตั้ง CORS `*` คู่กับ `allow_credentials=True`, ใส่ Security Headers, ปิด Stack Trace ใน Error 500, และบังคับจัดทำทะเบียน API (`ACTIVE`/`DEPRECATED`) ใน `docs/blueprint/04-data-and-api.md`<br/>6) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.18.0"` |
+| **v2.17.0** | 09/12/2026 | Superseded | • **Zero-Trust Cross-App Idle Timeout Enforcement & Coordinated SSO Logout (หมวด H ข้อ 14.3, 14.6.1, 14.7):** ปิดช่องโหว่กรณีผู้ใช้งานปล่อย Spoke App จนครบ Idle Timeout แล้วกดปุ่ม SSO หรือย้อนกลับ CIAM Portal แล้วกลับเข้าใช้งานต่อได้โดยไม่ต้องกรอกรหัสผ่านใหม่ โดยกำหนดให้:<br/>1) **Coordinated SSO Logout on Idle Timeout:** เมื่อ Spoke App ตัดเซสชันจาก Idle Timeout ต้องล้าง Session/Token ภายในแอป **และ** นำทางผ่าน `GET {ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url>` เพื่อล้าง/เพิกถอน Session กลางที่ Central IAM ทันที<br/>2) **Mandatory `prompt=login` on Idle Re-Login:** หน้า Login ของ Spoke App ที่มี `?reason=idle_timeout` เมื่อผู้ใช้กดปุ่ม **เข้าสู่ระบบด้วย Window Asia SSO** ต้องแนบ `&prompt=login&reason=idle_timeout` ไปที่ `/oauth/authorize` เพื่อให้ CIAM บังคับกรอกรหัสผ่านใหม่เสมอ (ห้ามทำ Seamless SSO อัตโนมัติ)<br/>3) **CIAM Strict 30-Min Idle & Server-Side Revocation:** Central IAM บังคับตรวจ Idle Timeout ทั้งฝั่ง Client และ Server (`last_activity_at`, `POST /api/v1/auth/logout`) โดยไม่หยุดนับเวลาข้ามแอป และรองรับ `prompt=login` / `max_age` ตามมาตรฐาน OIDC Core<br/>4) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.17.0"` |
 | **v2.16.0** | 02/12/2026 | Superseded | • **Clock-Skew-Proof Bot Timing Guard & Password Manager Compatibility (หมวด F.4, F.5):** อัปเกรด Layer 3 Submission Velocity Guard จากการนำเวลา `Date.now()` ฝั่ง Client มาลบเวลากับ Server โดยตรง มาใช้ **Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`)** ที่เปรียบเทียบเฉพาะเวลาฝั่ง Server (`server_now - signed_server_ts >= 350ms`) ตัดปัญหา Clock Skew และเปิดแท็บค้างเกิน 24 ชม. พร้อมกำหนด `autoComplete="username"` / `autoComplete="current-password"` ให้รองรับ Google Password Manager สมบูรณ์<br/>• **Mandatory In-App System Blueprint & AI Docs-as-Code Standard (หมวด I ข้อ 15):** กำหนดให้ทุกระบบงานมีชุดเอกสาร `docs/blueprint/*.md` (5 หมวด + Mermaid Diagrams + Zero Secrets) พร้อม Admin-Only API `GET /api/v1/system/blueprint`, หน้า **System Blueprint** ในหน้า System Settings และไฟล์กฎ `AGENTS.md` บังคับให้ AI ของทีม Dev สร้าง/อัปเดตเอกสารอัตโนมัติทุกครั้งที่แก้โค้ด |
 | **v2.15.0** | 19/11/2026 | Superseded | • **Configurable Per-Application Idle Timeout (หมวด H, 14.1, 14.2):** ปรับปรุงมาตรฐานการตัดเซสชันเมื่อไม่มีการใช้งาน (Inactivity / Idle Timeout) ให้แต่ละระบบลูกสามารถกำหนดระยะเวลาได้อย่างอิสระตามความเหมาะสมของลักษณะงานและความเสี่ยง (Risk Profile) เช่น 30, 60, 120 นาที (ระบุหน่วยเป็น "นาที" เสมอ) โดยสามารถกำหนดค่าผ่านหน้า Setting ของ Spoke App (ตาราง `system_settings` คีย์ `ciam_idle_timeout_minutes`) หรือกำหนดจากศูนย์กลางผ่านหน้า Application Management บน Central IAM (ฟิลด์ `idle_timeout_minutes`) พร้อมระบบแจ้งเตือน Warning Countdown Modal ล่วงหน้า 60 วินาทีก่อนตัดเซสชัน<br/>• **Mandatory Audit Trail Transaction IP Logging (Section 2.2, Section 4):** บังคับให้ตาราง `transaction_logs` ของระบบลูกทุกระบบต้องมีคอลัมน์ `ip_address VARCHAR(50) NOT NULL` พร้อม Index `idx_trans_logs_ip` และใน Log Matrix ทุก Event ต้องบันทึก IP Address จริงของ Client (สกัดจาก Header `X-Forwarded-For` ตัวแรกสุด หรือ `X-Real-IP`) เสมอ สำหรับการทำงานอัตโนมัติของระบบ (System Background Job) ให้บันทึกเป็น `127.0.0.1 (SYSTEM)` ห้ามปล่อยเป็น NULL หรือเว้นว่าง เพื่อให้สอดคล้องตามข้อกำหนด ISO 27001 และ พ.ร.บ. คอมพิวเตอร์ฯ |
 | **v2.14.0** | 19/11/2026 | Superseded | • **หมวด H (ข้อกำหนดที่ 14): Enterprise 30-Minute Idle Session Timeout & Invalidation Framework Standard (มาตรฐานความปลอดภัยการจัดการเซสชันและการตัดเซสชันเมื่อไม่มีการใช้งาน 30 นาที สำหรับระบบลูก):**<br/>1) **Mandatory 30-Minute Inactivity Limit:** ตามมาตรฐาน ISO 27001 Control A.9.4.2 และ NIST SP 800-63B กำหนดให้ทุกระบบลูกต้องมีกลไกตรวจจับการไม่มีการใช้งาน (Idle / Inactivity Timeout) ไม่เกิน 30 นาที (1,800 วินาที) หากผู้ใช้งานเปิดหน้าจอทิ้งไว้เกิน 30 นาที ระบบต้องตัดเซสชัน (Invalidate Session / Clear Token & Cookie) และบังคับออกจากระบบไปยังหน้า Login ทันที<br/>2) **Dual-Timer Session Architecture:** แยกการจัดการเวลาเซสชันเป็น 2 รูปแบบควบคู่กัน: Hard Limit สูงสุด 8 ชั่วโมง (`ciam_session_ttl_minutes = 480`) และ Sliding Inactivity Limit 30 นาที (`ciam_idle_timeout_minutes = 30`)<br/>3) **Dynamic Settings Configuration:** บันทึกค่า `ciam_idle_timeout_minutes: 30` และ `ciam_idle_warning_seconds: 60` ลงตาราง `system_settings` (Zero `.env` Dependency)<br/>4) **Full-Stack Execution & Warning Modal:** ฝั่ง Frontend มี Event Listener ดักจับ User Activity พร้อมแสดง Warning Modal นับถอยหลัง 60 วินาทีที่นาทีที่ 29 และฝั่ง Backend มี Session Middleware ตรวจสอบ `last_activity_at` ทุกคำขอ ป้องกันการปิดฝาเครื่องหรือทิ้งแท็บเบราว์เซอร์ไว้<br/>5) **Ready-to-Use Framework Implementation:** โค้ดตัวอย่างสำเร็จรูป React Hook (`useIdleTimeout`), Python FastAPI Middleware (`IdleTimeoutMiddleware`), Node.js Express Guard (`idleTimeoutGuard`) และการบันทึก `transaction_logs` หมวด `session_idle_timeout` |
@@ -3400,5 +3401,65 @@ function idleTimeoutGuard(req, res, next) {
 - ต้องอัปเดตไฟล์ที่เกี่ยวข้องใน `docs/blueprint/*.md` ให้ตรงกับโค้ดจริง 100% ก่อน `git commit`
 - ห้ามใส่ Secret Key, Password หรือ Token จริงลงใน `docs/blueprint/` เด็ดขาด
 ```
+
+---
+
+## 16. หมวด J: ข้อกำหนดมาตรฐานความมั่นคงปลอดภัยระบบ API ตาม OWASP API Security Top 10 (2023) และประกาศแจ้งเตือน ThaiCERT (`v2.18.0`)
+
+> [!IMPORTANT]
+> **วัตถุประสงค์และขอบเขตการบังคับใช้ (ThaiCERT / สกมช. & OWASP API Security Top 10 - 2023):**
+> ตามประกาศแจ้งเตือนของ **ศูนย์ประสานการรักษาความมั่นคงปลอดภัยระบบคอมพิวเตอร์แห่งชาติ (ThaiCERT / สกมช.)** ระบบลูก (Spoke Applications) ทุกระบบในเครือ บริษัท วินโดว์ เอเชีย จำกัด (มหาชน) รวมถึงระบบงานใหม่ (เช่น FleetSys) และระบบงานเดิม (IRM, QMS, QOL, PettyCash, APEX, MTPulse) ต้องยกระดับความมั่นคงปลอดภัยของ API ให้ครบทั้ง 10 ข้อดังนี้
+
+### 16.1 การควบคุมสิทธิ์ทุกระดับ: BOLA / BOPLA / BFLA (API1, API3, API5)
+1. **API1:2023 — Broken Object Level Authorization (BOLA):**
+   - ทุก Endpoint ที่รับ ID ของ Record (เช่น `/orders/{id}`, `/notifications/{id}/read`, `/trips/{id}`) **ต้องตรวจสอบ Ownership หรือ Scope แผนก/สิทธิ์เทียบกับ `current_user` ที่ฝั่ง Server ทุกครั้ง** ห้ามเชื่อ `user_id` หรือ `owner_id` ที่ส่งมาจาก Client Body
+   - หากผู้ใช้ไม่มีสิทธิ์เข้าถึง Record นั้น ให้ตอบ `HTTP 403` หรือ `HTTP 404` ทันที (ห้าม Filter หลังส่งข้อมูลหรือปล่อยให้อัปเดตข้ามบัญชี)
+2. **API3:2023 — Broken Object Property Level Authorization (BOPLA):**
+   - **ขาเข้า (Anti-Mass Assignment):** ใช้ Explicit Allowlist Schema (Pydantic / Zod / DTO) แยกระหว่าง Request ของผู้ใช้ทั่วไปกับ Request ของ Admin ห้ามให้ผู้ใช้ทั่วไปส่งฟิลด์อ่อนไหว เช่น `role`, `is_admin`, `use_ad_auth`, `is_active`, `password_changed_at` มาเขียนทับใน DB
+   - **ขาออก (No Excessive Data Exposure):** Response Schema ต้องส่งออกเฉพาะฟิลด์ที่จำเป็น ห้ามส่ง `hashed_password`, `pin_hash`, `client_secret`, `api_key`, หรือข้อมูลส่วนตัวเกินจำเป็นกลับไปใน List API; Endpoint ที่เปิดดู Secret/Credentials ต้องจำกัดสิทธิ์เฉพาะ `SUPER_ADMIN`/`ADMIN` และบันทึก Audit Log ทุกครั้ง
+3. **API5:2023 — Broken Function Level Authorization (BFLA):**
+   - แยก Dependency / Middleware ตรวจสิทธิ์ตามหน้าที่ให้ชัดเจน (เช่น `require_super_admin`, `require_admin_write`, `require_ops_write`, `require_read_only_auditor`)
+   - บัญชี `AUDITOR` ต้องถูกจำกัดสิทธิ์เป็น **Read-Only** เท่านั้น ห้ามเรียกฟังก์ชันแก้ไข/ลบ/ปิดบัญชี/แก้ตั้งค่า
+
+### 16.2 ความปลอดภัยการยืนยันตัวตน, Token Hygiene และข้อยกเว้น PIN หน้างาน (API2)
+1. **ห้ามมี Dev Auth Bypass / Mock User Fallback บน Production:** Middleware ยืนยันตัวตนต้องตอบ `HTTP 401 Unauthorized` ทันทีเมื่อไม่มี Token หรือ Token ไม่ถูกต้อง/หมดอายุ/ถูกเพิกถอน ห้ามใส่โค้ด Fallback ไปยัง User คนแรกของฐานข้อมูล
+2. **ห้ามส่ง Token/API Key ใน URL Query String:** ห้ามรับ `?token=` หรือ `?api_key=` ใน Query Parameter เพื่อป้องกันข้อมูลลับติดใน Access Log, Proxy Log และ Browser History — ต้องรับผ่าน HTTP Header (`Authorization: Bearer ...`, `X-Management-API-Key`, `X-MCP-API-Key`) เท่านั้น
+3. **Constant-Time Secret Comparison:** การเทียบ M2M API Key / Webhook Secret ต้องใช้ `hmac.compare_digest` (หรือ `crypto.timingSafeEqual`) เสมอ
+4. **ข้อยกเว้นบัญชีใช้ PIN สำหรับพนักงานหน้างาน/คนขับรถ (เช่น FleetSys):**
+   - ใช้ได้เฉพาะบัญชี Role หน้างานที่ได้รับอนุมัติข้อยกเว้น (Least Privilege — **ห้ามใช้ PIN กับบัญชี Admin/Manager เด็ดขาด**)
+   - ต้องเก็บ PIN แบบ Hash (`bcrypt`/`argon2`), บังคับ Account Lockout เมื่อกรอกผิดติดต่อกัน (เช่น 5 ครั้ง ล็อก 15 นาที), ใช้ Rate Limit คุม, และบันทึก `ip_address` ลง `transaction_logs` ทุกครั้ง พร้อมบันทึกเหตุผล Risk Acceptance ใน `docs/blueprint/05-decisions-and-gotchas.md`
+
+### 16.3 การจำกัดทรัพยากรและการป้องกันบอทเชิงธุรกิจ (API4, API6)
+1. **ขยาย Rate Limiting ออกนอกหน้า Login:**
+   - นอกจาก Login (หมวด F: `10 req/min`) ต้องติด Rate Limit บน Endpoint ที่ใช้ทรัพยากร/ค่าใช้จ่ายสูงหรือเสี่ยงถูกปั่น ได้แก่ OAuth Token/Authorize, **AI Copilot `/chat`**, Endpoint ส่ง Email/SMS/Telegram/Web Push, และ Export รายงานขนาดใหญ่
+2. **จำกัดขนาด Payload และ Pagination:**
+   - กำหนดขีดจำกัดขนาด Request Body (เช่น `2 MB` สำหรับ JSON API ทั่วไป และ `10 MB` สำหรับไฟล์อัปโหลด) หากเกินต้องตอบ `HTTP 413 Payload Too Large`
+   - ทุก List Endpoint ต้องบังคับ `limit` / `page_size` สูงสุด (เช่น `<= 100`) ห้ามคืนทั้งตารางแบบไม่จำกัด
+
+### 16.4 การป้องกัน SSRF และการรับข้อมูลจาก Third-Party API อย่างปลอดภัย (API7, API10)
+1. **URL Validation & Cloud Metadata Block (API7):**
+   - ทุก Endpoint ที่รับ URL จากผู้ใช้หรือ Admin (เช่น Push Endpoint, Webhook URL, AI `base_url`) ต้อง Validate Scheme (`https://` สำหรับอินเทอร์เน็ตสาธารณะ), ปฏิเสธ Embedded Credentials (`user:pass@host`), และ **บล็อก Cloud Metadata / Link-Local (`169.254.0.0/16`, `metadata.google.internal`, `fd00:ec2::254`)** เสมอ
+   - สำหรับ Browser Web Push Subscription ต้องตรวจสอบ Domain Allowlist (`fcm.googleapis.com`, `web.push.apple.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`) ห้ามอนุญาต Arbitrary IP หรือ Host ภายใน
+2. **Unsafe Consumption Guard (API10):**
+   - การเรียก Third-Party/Spoke API ด้วย HTTP Client (`httpx`, `fetch`, `axios`) ต้องปิด `follow_redirects=False`, กำหนด Timeout ชัดเจน, ตรวจ Schema/Sanitize ข้อมูลขาเข้าเสมือน Untrusted Input, และ Escape HTML ก่อนนำไปสร้าง Email/Report
+
+### 16.5 การปิดช่องโหว่การตั้งค่า Production และการจัดทำคลัง API (API8, API9)
+1. **ปิดเอกสาร API สาธารณะบน Production:** ตั้งค่า `docs_url=None`, `redoc_url=None`, `openapi_url=None` เมื่อ `ENVIRONMENT=production` (และตัด Route `/docs`, `/openapi.json` ออกจาก Traefik/Nginx)
+2. **CORS Allowlist ที่รัดกุม:** ห้ามตั้ง `allow_origins=["*"]` คู่กับ `allow_credentials=True` เด็ดขาด ต้องระบุ Domain จริงของแอปเท่านั้น
+3. **Security Headers & Safe Errors:** เพิ่ม `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cache-Control: no-store` บนเส้นทาง Auth/Credentials และปิด Stack Trace ใน Error 500
+4. **API Inventory ใน `docs/blueprint/04-data-and-api.md` (API9):** ทุก Spoke ต้องบันทึกทะเบียน Endpoint ทั้งหมดพร้อม Role ขั้นต่ำและสถานะ (`ACTIVE` / `DEPRECATED`) และถอด Legacy/Debug Endpoint ที่เลิกใช้แล้วออกอย่างเป็นระบบ
+5. **Framework Compliance Handshake (`v2.18.0`):** เมื่อระบบลูกอัปเดตมาตรฐาน OWASP API Security Top 10 (2023) ครบถ้วนแล้ว ให้ส่ง `"framework_version": "2.18.0"` กลับมายัง CIAM
+
+### 16.6 ตัวอย่างการตั้งค่า Traefik / Reverse Proxy ด่านหน้า (Quick-Win Mitigation)
+```yaml
+# ตัวอย่าง Traefik Labels บน Docker Compose สำหรับ Production (ไม่เปิด /docs และ /openapi.json)
+- "traefik.http.routers.spoke-api.rule=Host(`app.windowasia.com`) && PathPrefix(`/api`)"
+- "traefik.http.middlewares.spoke-sec-headers.headers.contentTypeNosniff=true"
+- "traefik.http.middlewares.spoke-sec-headers.headers.frameDeny=true"
+- "traefik.http.middlewares.spoke-ratelimit.ratelimit.average=100"
+- "traefik.http.middlewares.spoke-ratelimit.ratelimit.burst=200"
+- "traefik.http.middlewares.spoke-bodylimit.buffering.maxRequestBodyBytes=2097152"
+```
+
 
 

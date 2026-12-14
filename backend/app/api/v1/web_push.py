@@ -4,8 +4,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin, get_current_user
+from app.api.deps import get_current_admin, get_current_user, require_admin_write
+from app.core.bot_defense import notification_rate_limiter
 from app.core.database import get_db
+from app.core.url_security import validate_web_push_endpoint
 from app.models.audit import IamAuditLog
 from app.models.user import AdminUser
 from app.models.web_push import InAppNotification, WebPushSubscription
@@ -51,6 +53,19 @@ class WebPushBroadcastRequest(BaseModel):
     severity: str = Field("info", description="'info', 'warning', 'critical', 'success'")
 
 
+def _inbox_visibility_filter(current_user: AdminUser):
+    is_admin = (current_user.role or "").upper() in ADMIN_NOTIFICATION_ROLES
+    if is_admin:
+        return or_(
+            InAppNotification.user_id == current_user.id,
+            InAppNotification.target_role.in_(["ADMIN", "ALL"]),
+        )
+    return or_(
+        InAppNotification.user_id == current_user.id,
+        InAppNotification.target_role == "ALL",
+    )
+
+
 @router.get("/vapid-public-key")
 def get_vapid_public_key(
     db: Session = Depends(get_db),
@@ -72,11 +87,12 @@ def register_push_subscription(
     current_user: AdminUser = Depends(get_current_user),
 ):
     """Register or refresh a browser Web Push subscription for the current user."""
-    endpoint = (payload.endpoint or "").strip()
-    if not endpoint.startswith("https://"):
+    try:
+        endpoint = validate_web_push_endpoint(payload.endpoint)
+    except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Push endpoint must start with https://",
+            detail=str(ve),
         )
     p256dh = (payload.keys.p256dh or "").strip()
     auth = (payload.keys.auth or "").strip()
@@ -95,6 +111,11 @@ def register_push_subscription(
     label = (payload.device_label or "Browser Device")[:150]
 
     if existing:
+        if existing.user_id != current_user.id and (existing.p256dh != p256dh or existing.auth != auth):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Push subscription endpoint is already bound to another account",
+            )
         existing.user_id = current_user.id
         existing.username = current_user.username
         existing.p256dh = p256dh
@@ -208,6 +229,15 @@ async def send_test_self_push(
     current_user: AdminUser = Depends(get_current_user),
 ):
     """Send a test Web Push notification to all active devices of the current user."""
+    is_allowed, _, retry_after = notification_rate_limiter.is_allowed(
+        f"push-self:{current_user.username.lower()}"
+    )
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ทดสอบแจ้งเตือนถี่เกินไป กรุณารอ {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
     target_url = "/portal" if current_user.role == "PORTAL_USER" else "/"
     res = await dispatch_user_web_push(
         db=db,
@@ -244,17 +274,7 @@ def get_notification_inbox(
     current_user: AdminUser = Depends(get_current_user),
 ):
     """Return recent In-App Notification Inbox items visible to the current user."""
-    is_admin = (current_user.role or "").upper() in ADMIN_NOTIFICATION_ROLES
-    if is_admin:
-        role_filter = or_(
-            InAppNotification.user_id == current_user.id,
-            InAppNotification.target_role.in_(["ADMIN", "ALL"]),
-        )
-    else:
-        role_filter = or_(
-            InAppNotification.user_id == current_user.id,
-            InAppNotification.target_role == "ALL",
-        )
+    role_filter = _inbox_visibility_filter(current_user)
 
     items = (
         db.query(InAppNotification)
@@ -293,8 +313,13 @@ def mark_notification_read(
     db: Session = Depends(get_db),
     current_user: AdminUser = Depends(get_current_user),
 ):
-    """Mark a single notification item as read."""
-    item = db.query(InAppNotification).filter(InAppNotification.id == notification_id).first()
+    """Mark a single notification item visible to the current user as read (BOLA-protected)."""
+    role_filter = _inbox_visibility_filter(current_user)
+    item = (
+        db.query(InAppNotification)
+        .filter(InAppNotification.id == notification_id, role_filter)
+        .first()
+    )
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
     item.is_read = True
@@ -308,17 +333,7 @@ def mark_all_notifications_read(
     current_user: AdminUser = Depends(get_current_user),
 ):
     """Mark all visible notifications as read for the current user."""
-    is_admin = (current_user.role or "").upper() in ADMIN_NOTIFICATION_ROLES
-    if is_admin:
-        role_filter = or_(
-            InAppNotification.user_id == current_user.id,
-            InAppNotification.target_role.in_(["ADMIN", "ALL"]),
-        )
-    else:
-        role_filter = or_(
-            InAppNotification.user_id == current_user.id,
-            InAppNotification.target_role == "ALL",
-        )
+    role_filter = _inbox_visibility_filter(current_user)
     updated = (
         db.query(InAppNotification)
         .filter(role_filter, InAppNotification.is_read == False)
@@ -342,7 +357,7 @@ def update_web_push_admin_config(
     payload: WebPushConfigUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin),
+    current_admin: AdminUser = Depends(require_admin_write),
 ):
     """Admin endpoint: update Web Push master switch and event routing toggles."""
     updated = save_web_push_config(db, payload.model_dump(exclude_unset=True))
@@ -367,9 +382,18 @@ async def broadcast_web_push(
     payload: WebPushBroadcastRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin),
+    current_admin: AdminUser = Depends(require_admin_write),
 ):
     """Admin endpoint: broadcast a Web Push & Inbox notification to admins or all users."""
+    is_allowed, _, retry_after = notification_rate_limiter.is_allowed(
+        f"push-broadcast:{current_admin.username.lower()}"
+    )
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ส่งประกาศ Web Push ถี่เกินไป กรุณารอ {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
     res = await dispatch_broadcast_web_push(
         db=db,
         title=payload.title.strip(),

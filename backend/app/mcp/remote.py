@@ -3,6 +3,7 @@ Central IAM - Remote Model Context Protocol (MCP) Service
 Exposes Server-Sent Events (SSE) and HTTP Remote Transport for Cloud VPS execution.
 Allows remote AI agents (Antigravity IDE, Cursor, Claude Desktop) to connect securely over HTTPS.
 """
+import hmac
 import os
 import logging
 from typing import Dict, Any, Optional
@@ -15,6 +16,7 @@ from fastapi import APIRouter, Depends
 
 from mcp.server.transport_security import TransportSecuritySettings
 
+from app.api.deps import validate_session_freshness
 from app.core.config import settings
 from app.core.security import decode_access_token
 from app.core.database import SessionLocal
@@ -30,25 +32,27 @@ def validate_mcp_auth_token(token: str) -> bool:
     """
     Validates MCP connection token against:
     1. Dedicated MCP_API_KEY or Master SECRET_KEY
-    2. Valid Central IAM Admin JWT Access Token
+    2. Valid, non-revoked, non-idle Central IAM Admin JWT Access Token
     """
     token = (token or "").strip()
     if not token:
         return False
 
-    # 1. Check static secret keys
-    if token == settings.SECRET_KEY or token == MCP_STATIC_KEY:
+    # 1. Constant-time comparison for static secret keys
+    if hmac.compare_digest(token, settings.SECRET_KEY) or hmac.compare_digest(token, MCP_STATIC_KEY):
         return True
 
-    # 2. Check JWT Admin Access Token
+    # 2. Check JWT Admin Access Token + session freshness
     payload = decode_access_token(token)
     if payload and payload.get("sub"):
         username = payload.get("sub")
         db = SessionLocal()
         try:
             admin = db.query(AdminUser).filter(AdminUser.username.ilike(username)).first()
-            if admin and admin.is_active and admin.role in ["SUPER_ADMIN", "ADMIN"]:
-                return True
+            if admin and admin.is_active and (admin.role or "").upper() in ["SUPER_ADMIN", "ADMIN"]:
+                is_fresh, _ = validate_session_freshness(admin, payload)
+                if is_fresh:
+                    return True
         finally:
             db.close()
 
@@ -58,7 +62,8 @@ def validate_mcp_auth_token(token: str) -> bool:
 class RemoteMcpAuthMiddleware(BaseHTTPMiddleware):
     """
     Security Guard for Remote MCP Endpoint:
-    Enforces Bearer token verification from Authorization header, X-MCP-API-Key, or ?token= query parameter.
+    Enforces Bearer token verification from Authorization header or X-MCP-API-Key header
+    (disallows ?token= query parameter to prevent credential leakage in access logs).
     """
     async def dispatch(self, request: Request, call_next):
         # Allow public discovery metadata on /info or root of /mcp so external clients can inspect capabilities cleanly
@@ -66,24 +71,21 @@ class RemoteMcpAuthMiddleware(BaseHTTPMiddleware):
         if path.endswith("/info") or path.endswith("/mcp"):
             return JSONResponse(get_mcp_server_info())
 
-        # Extract token from various client headers/params
+        # Extract token exclusively from headers (never accept ?token= in URL query string)
         auth_header = request.headers.get("authorization") or request.headers.get("Authorization") or ""
         api_key_header = request.headers.get("x-mcp-api-key") or request.headers.get("X-MCP-API-Key") or ""
-        token_param = request.query_params.get("token") or ""
 
         token = ""
         if auth_header.lower().startswith("bearer "):
             token = auth_header[7:].strip()
         elif api_key_header:
             token = api_key_header.strip()
-        elif token_param:
-            token = token_param.strip()
 
         if not validate_mcp_auth_token(token):
             return JSONResponse(
                 {
                     "error": "UNAUTHORIZED_MCP_ACCESS",
-                    "message": "Authentication required to access Window Asia Central IAM Remote MCP. Provide valid Authorization Bearer token, X-MCP-API-Key header, or ?token= parameter.",
+                    "message": "Authentication required to access Window Asia Central IAM Remote MCP. Provide valid Authorization Bearer token or X-MCP-API-Key header.",
                     "status_code": 401,
                     "sse_endpoints": [
                         "https://ciam.windowasia.com/api/v1/mcp/sse",
