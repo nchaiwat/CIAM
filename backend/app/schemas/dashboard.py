@@ -32,7 +32,31 @@ class ActivityItem(BaseModel):
     status: str
     created_at: datetime
 
+class SpokeFrameworkItem(BaseModel):
+    id: int
+    app_code: str
+    app_name: str
+    connector_type: str
+    health_status: str
+    sso_enabled: bool = True
+    spoke_sso_status: Optional[str] = "UNKNOWN"
+    reported_version: Optional[str] = None
+    framework_status: str  # "LATEST" | "OUTDATED" | "UNKNOWN"
+    is_latest: bool = False
+
+
+class FrameworkComplianceSummary(BaseModel):
+    latest_version: str
+    total_sso_spokes: int
+    compliant_count: int
+    outdated_count: int
+    unknown_count: int
+    compliance_rate: int
+    spokes: List[SpokeFrameworkItem] = []
+
+
 class DashboardSummaryResponse(BaseModel):
     kpi: KpiMetrics
     discrepancies: List[DiscrepancyItem]
     recent_activities: List[ActivityItem]
+    framework_compliance: Optional[FrameworkComplianceSummary] = None

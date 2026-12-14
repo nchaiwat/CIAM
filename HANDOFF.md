@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 16:45 ICT)  
+> **Date Updated:** 15 ธันวาคม 2026 (Local Time: 00:35 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 147/147 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 84 (Entry-Origin-Aware Logout, Strict Local Logout Isolation & Spoke Spec v2.19.0)
+> **Test Integrity:** Backend Pytest: 148/148 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 85 (Dashboard SSO Spoke Framework Compliance Panel)
 
 ---
 
@@ -17,6 +17,13 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0w. **Dashboard SSO Spoke Framework Compliance Panel (Sprint 85):**
+   - **1. Backend Summary API (`schemas/dashboard.py`, `api/v1/dashboard.py`):**
+     - เพิ่ม `SpokeFrameworkItem` และ `FrameworkComplianceSummary` (`framework_compliance`) ใน `GET /api/v1/dashboard/summary`
+     - คัดแยกเฉพาะ Active SSO Spoke Apps (ไม่รวม Direct Infrastructure `AD_PROXY`, `SAP_B1`, `M365`, `PFSENSE`, `RDP`) เทียบกับ `CURRENT_SPOKE_FRAMEWORK_VERSION` (`v2.19.0`) ตามหลัก Single Source of Truth แยกเป็น `LATEST`, `OUTDATED`, และ `UNKNOWN` (ไม่สร้างเวอร์ชันจำลองเมื่อ Spoke ยังไม่รายงาน) พร้อมสรุปจำนวนและเปอร์เซ็นต์ที่ตรงมาตรฐานล่าสุด
+   - **2. Frontend Dashboard (`lib/api.ts`, `app/page.tsx`):**
+     - เพิ่มแผง **"ความสอดคล้องของ Spoke Framework (SSO Apps)"** ใต้ KPI Strip แสดงจำนวน `X/Y ระบบ` (`% ตรงมาตรฐานล่าสุด`), แถบสัดส่วนสถานะ, ปุ่มกรอง (`ทั้งหมด`, `✓ ล่าสุด`, `⚠️ ล้าสมัย`, `ยังไม่ระบุ`), และการ์ดรายระบบพร้อมป้ายเวอร์ชันจริงของแต่ละ Spoke รวมถึงเพิ่มคอลัมน์ `Framework` ในแท็บ `📋 ตาราง Matrix`
+   - **3. การตรวจสอบ & เอกสาร:** เพิ่ม `test_dashboard_summary_sso_framework_compliance` ใน [test_api_flow.py](file:///d:/Python/Central-IAM/backend/tests/test_api_flow.py), อัปเดต [03-functions-catalog.md](file:///d:/Python/Central-IAM/docs/blueprint/03-functions-catalog.md) (+ mirror ใน `backend/`), รัน Backend Pytest **148/148 passed** และ Frontend `npx tsc --noEmit` **0 errors**
 0v. **Entry-Origin-Aware Logout, Strict Local Logout Isolation & Spoke Spec `v2.19.0` (Sprint 84):**
    - **1. แก้ปัญหา Spoke App Logout เด้งกลับ SSO Portal แม้ Login Local หรือไม่ได้เปิดจาก Portal:**
      - **Central IAM (`oauth.py`, `oauth/logout/page.tsx`):** `POST /api/v1/oauth/portal/launch` แนบ `?launch=portal` เข้าไปใน `portal_launch_url` (และ legacy callback URL) เพื่อระบุตัวตนว่าเปิดจาก Portal จริง; `GET/POST /api/v1/oauth/logout` รองรับ `return_to_portal=1` และตรวจสอบ `post_logout_redirect_uri` กับ Origin ของ Spoke ที่ลงทะเบียนไว้ (Open Redirect Guard); หน้า `/oauth/logout` จะส่งกลับ `/portal` เฉพาะเมื่อยังมี CIAM Session **และ** ได้รับ `return_to_portal=1` เท่านั้น (กรณีอื่นส่งกลับ `post_logout_redirect_uri` หรือ `/login`)

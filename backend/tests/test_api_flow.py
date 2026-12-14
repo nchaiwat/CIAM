@@ -688,5 +688,97 @@ def test_ad_account_status_preservation_and_auto_heal():
         assert healed_user.is_active_in_ad is True
 
 
+def test_dashboard_summary_sso_framework_compliance():
+    from app.core.database import SessionLocal
+    from app.models.application import ConnectedApplication
+    from app.schemas.application import CURRENT_SPOKE_FRAMEWORK_VERSION
+
+    headers = _admin_headers()
+    seeded_codes = [
+        "fw_dash_latest",
+        "fw_dash_outdated",
+        "fw_dash_unknown",
+        "fw_dash_infra",
+    ]
+    db = SessionLocal()
+    try:
+        db.query(ConnectedApplication).filter(
+            ConnectedApplication.app_code.in_(seeded_codes)
+        ).delete(synchronize_session=False)
+        db.commit()
+
+        db.add_all([
+            ConnectedApplication(
+                app_code="fw_dash_latest",
+                app_name="Dash Latest SSO",
+                connector_type="REST_API",
+                base_url="https://dash-latest.windowasia.com",
+                sso_enabled=True,
+                is_active=True,
+                health_status="ONLINE",
+                spoke_framework_version=f"v{CURRENT_SPOKE_FRAMEWORK_VERSION}",
+            ),
+            ConnectedApplication(
+                app_code="fw_dash_outdated",
+                app_name="Dash Outdated SSO",
+                connector_type="SSO_ONLY",
+                base_url="https://dash-outdated.windowasia.com",
+                sso_enabled=True,
+                is_active=True,
+                health_status="ONLINE",
+                spoke_framework_version="2.16.0",
+            ),
+            ConnectedApplication(
+                app_code="fw_dash_unknown",
+                app_name="Dash Unknown SSO",
+                connector_type="REST_API",
+                base_url="https://dash-unknown.windowasia.com",
+                sso_enabled=True,
+                is_active=True,
+                health_status="OFFLINE",
+                spoke_framework_version=None,
+            ),
+            ConnectedApplication(
+                app_code="fw_dash_infra",
+                app_name="Dash Direct Infra",
+                connector_type="SAP_B1",
+                base_url="https://dash-infra.windowasia.com",
+                sso_enabled=False,
+                is_active=True,
+                health_status="ONLINE",
+                spoke_framework_version=None,
+            ),
+        ])
+        db.commit()
+
+        res = client.get("/api/v1/dashboard/summary", headers=headers)
+        assert res.status_code == 200, res.text
+        fc = res.json()["framework_compliance"]
+        assert fc is not None
+        assert fc["latest_version"] == CURRENT_SPOKE_FRAMEWORK_VERSION
+        assert fc["total_sso_spokes"] == fc["compliant_count"] + fc["outdated_count"] + fc["unknown_count"]
+
+        by_code = {item["app_code"]: item for item in fc["spokes"]}
+        assert "fw_dash_infra" not in by_code
+        assert by_code["fw_dash_latest"]["framework_status"] == "LATEST"
+        assert by_code["fw_dash_latest"]["is_latest"] is True
+        assert by_code["fw_dash_latest"]["reported_version"] == CURRENT_SPOKE_FRAMEWORK_VERSION
+
+        assert by_code["fw_dash_outdated"]["framework_status"] == "OUTDATED"
+        assert by_code["fw_dash_outdated"]["is_latest"] is False
+        assert by_code["fw_dash_outdated"]["reported_version"] == "2.16.0"
+
+        assert by_code["fw_dash_unknown"]["framework_status"] == "UNKNOWN"
+        assert by_code["fw_dash_unknown"]["is_latest"] is False
+        assert by_code["fw_dash_unknown"]["reported_version"] is None
+    finally:
+        db.rollback()
+        db.query(ConnectedApplication).filter(
+            ConnectedApplication.app_code.in_(seeded_codes)
+        ).delete(synchronize_session=False)
+        db.commit()
+        db.close()
+
+
 
 

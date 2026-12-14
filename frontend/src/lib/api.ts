@@ -33,10 +33,34 @@ export interface ActivityItem {
   created_at: string;
 }
 
+export interface SpokeFrameworkItem {
+  id: number;
+  app_code: string;
+  app_name: string;
+  connector_type: string;
+  health_status: string;
+  sso_enabled: boolean;
+  spoke_sso_status?: string | null;
+  reported_version?: string | null;
+  framework_status: "LATEST" | "OUTDATED" | "UNKNOWN" | string;
+  is_latest: boolean;
+}
+
+export interface FrameworkComplianceSummary {
+  latest_version: string;
+  total_sso_spokes: number;
+  compliant_count: number;
+  outdated_count: number;
+  unknown_count: number;
+  compliance_rate: number;
+  spokes: SpokeFrameworkItem[];
+}
+
 export interface DashboardSummary {
   kpi: KpiMetrics;
   discrepancies: DiscrepancyItem[];
   recent_activities: ActivityItem[];
+  framework_compliance?: FrameworkComplianceSummary | null;
 }
 
 export interface AppAccountSummary {

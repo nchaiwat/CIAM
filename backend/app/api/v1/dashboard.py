@@ -11,29 +11,113 @@ from app.models.mapping import AppAccountMapping
 from app.models.application import ConnectedApplication
 from app.models.audit import IamAuditLog
 from app.services.reconciliation import find_account_discrepancies
+from app.services.daily_digest_service import (
+    DIRECT_INFRA_CODES,
+    DIRECT_INFRA_CONNECTORS,
+    _is_framework_version_latest,
+    _normalize_framework_version,
+)
+from app.schemas.application import CURRENT_SPOKE_FRAMEWORK_VERSION
 from app.schemas.dashboard import (
     DashboardSummaryResponse,
     KpiMetrics,
-    ActivityItem
+    ActivityItem,
+    SpokeFrameworkItem,
+    FrameworkComplianceSummary,
 )
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
+
+
+def _version_sort_key(ver: str | None) -> tuple[int, ...]:
+    """Parse dotted numeric version parts safely for descending comparison."""
+    if not ver:
+        return (0,)
+    parts: list[int] = []
+    for token in str(ver).split("."):
+        digits = "".join(ch for ch in token if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts) or (0,)
+
 
 @router.get("/summary", response_model=DashboardSummaryResponse)
 def get_dashboard_summary(
     db: Session = Depends(get_db),
     current_admin: AdminUser = Depends(get_current_admin)
 ):
-    """Retrieve high-level KPI metrics, ghost account warnings, and recent activity logs."""
+    """Retrieve high-level KPI metrics, ghost account warnings, framework compliance, and recent activity logs."""
     total_identities = db.query(MasterIdentity).count()
     active_ad = db.query(MasterIdentity).filter(MasterIdentity.is_active_in_ad == True).count()
     deprovisioned = db.query(MasterIdentity).filter(MasterIdentity.is_active_in_ad == False).count()
 
-    total_apps = db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True).count()
-    online_apps = db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True, ConnectedApplication.health_status == "ONLINE").count()
+    active_apps = (
+        db.query(ConnectedApplication)
+        .filter(ConnectedApplication.is_active == True)
+        .order_by(ConnectedApplication.id.asc())
+        .all()
+    )
+    total_apps = len(active_apps)
+    online_apps = sum(1 for a in active_apps if a.health_status == "ONLINE")
     # If not yet checked, assume active ones are online
     if online_apps == 0 and total_apps > 0:
         online_apps = total_apps
+
+    latest_fw = _normalize_framework_version(CURRENT_SPOKE_FRAMEWORK_VERSION)
+    sso_spokes: list[SpokeFrameworkItem] = []
+    compliant_count = 0
+    outdated_count = 0
+    unknown_count = 0
+
+    for a in active_apps:
+        is_direct_infra = (
+            ((a.app_code or "").strip().lower() in DIRECT_INFRA_CODES)
+            or ((a.connector_type or "").strip().upper() in DIRECT_INFRA_CONNECTORS)
+        )
+        if is_direct_infra:
+            continue
+
+        raw_fw = _normalize_framework_version(getattr(a, "spoke_framework_version", None))
+        if not raw_fw:
+            framework_status = "UNKNOWN"
+            reported_version = None
+            is_latest = False
+            unknown_count += 1
+        elif _is_framework_version_latest(raw_fw, latest_fw):
+            framework_status = "LATEST"
+            reported_version = raw_fw
+            is_latest = True
+            compliant_count += 1
+        else:
+            framework_status = "OUTDATED"
+            reported_version = raw_fw
+            is_latest = False
+            outdated_count += 1
+
+        sso_spokes.append(
+            SpokeFrameworkItem(
+                id=a.id,
+                app_code=a.app_code,
+                app_name=a.app_name,
+                connector_type=a.connector_type,
+                health_status=a.health_status or "UNKNOWN",
+                sso_enabled=bool(a.sso_enabled),
+                spoke_sso_status=a.spoke_sso_status or "UNKNOWN",
+                reported_version=reported_version,
+                framework_status=framework_status,
+                is_latest=is_latest,
+            )
+        )
+
+    status_rank = {"LATEST": 0, "OUTDATED": 1, "UNKNOWN": 2}
+    sso_spokes.sort(
+        key=lambda s: (
+            status_rank.get(s.framework_status, 9),
+            tuple(-x for x in _version_sort_key(s.reported_version)),
+            (s.app_name or "").lower(),
+        )
+    )
+    total_sso_spokes = len(sso_spokes)
+    compliance_rate = round((compliant_count / total_sso_spokes) * 100) if total_sso_spokes > 0 else 0
 
     discrepancies = find_account_discrepancies(db)
 
@@ -68,7 +152,16 @@ def get_dashboard_summary(
             ghost_accounts_count=len(discrepancies)
         ),
         discrepancies=discrepancies,
-        recent_activities=activities
+        recent_activities=activities,
+        framework_compliance=FrameworkComplianceSummary(
+            latest_version=latest_fw or CURRENT_SPOKE_FRAMEWORK_VERSION,
+            total_sso_spokes=total_sso_spokes,
+            compliant_count=compliant_count,
+            outdated_count=outdated_count,
+            unknown_count=unknown_count,
+            compliance_rate=compliance_rate,
+            spokes=sso_spokes,
+        ),
     )
 
 

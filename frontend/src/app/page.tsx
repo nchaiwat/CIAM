@@ -37,6 +37,7 @@ export default function DashboardPage() {
 
   // Spoke Analytics Dimension View Toggle (Point Requested by User)
   const [spokeDimension, setSpokeDimension] = useState<"SYNC_AD" | "ACTIVE_STATUS" | "MATRIX_TABLE">("SYNC_AD");
+  const [fwFilter, setFwFilter] = useState<"ALL" | "LATEST" | "OUTDATED" | "UNKNOWN">("ALL");
 
   const fetchDashboardData = async () => {
     try {
@@ -88,6 +89,17 @@ export default function DashboardPage() {
   const radius = 38;
   const circumference = 2 * Math.PI * radius;
   const ssoStroke = (ssoPercentage / 100) * circumference;
+
+  const fwCompliance = data?.framework_compliance;
+  const fwSpokes = fwCompliance?.spokes || [];
+  const filteredFwSpokes =
+    fwFilter === "ALL"
+      ? fwSpokes
+      : fwSpokes.filter((s) => s.framework_status === fwFilter);
+  const fwTotal = fwCompliance?.total_sso_spokes || 0;
+  const fwLatestPct = fwTotal > 0 ? ((fwCompliance?.compliant_count || 0) / fwTotal) * 100 : 0;
+  const fwOutdatedPct = fwTotal > 0 ? ((fwCompliance?.outdated_count || 0) / fwTotal) * 100 : 0;
+  const fwUnknownPct = fwTotal > 0 ? ((fwCompliance?.unknown_count || 0) / fwTotal) * 100 : 0;
 
   return (
     <div className="space-y-4">
@@ -201,6 +213,195 @@ export default function DashboardPage() {
           </div>
         </Link>
       </div>
+
+      {/* SSO Spoke Framework Compliance Panel */}
+      {fwCompliance && (
+        <div className="bg-white p-4 rounded-lg border border-slate-300 shadow-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2.5 border-b border-slate-200">
+            <div>
+              <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span>ความสอดคล้องของ Spoke Framework (SSO Apps)</span>
+              </h2>
+              <p className="text-[10px] text-slate-500 font-medium">
+                ตรวจสอบเฉพาะระบบลูกที่เชื่อมต่อ SSO เทียบกับมาตรฐานล่าสุด (Single Source of Truth จากค่าที่ Spoke รายงานจริง)
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-mono font-extrabold text-indigo-800 bg-indigo-50 px-2.5 py-1 rounded border border-indigo-200">
+                มาตรฐานล่าสุด v{fwCompliance.latest_version}
+              </span>
+              <Link
+                href="/applications"
+                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 underline flex items-center gap-1"
+              >
+                <span>จัดการระบบ &amp; สเปก</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div className="flex-1 space-y-1.5">
+              <div className="flex items-baseline gap-2.5 flex-wrap">
+                <span className="text-xl font-black text-slate-900 font-mono">
+                  {fwCompliance.compliant_count}/{fwTotal}{" "}
+                  <span className="text-xs font-bold text-slate-500 font-sans">ระบบ</span>
+                </span>
+                <span
+                  className={`text-xs font-extrabold px-2 py-0.5 rounded border ${
+                    fwCompliance.compliance_rate === 100
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : fwCompliance.compliant_count > 0
+                      ? "bg-sky-50 text-sky-800 border-sky-200"
+                      : "bg-amber-50 text-amber-800 border-amber-200"
+                  }`}
+                >
+                  {fwCompliance.compliance_rate}% ตรงมาตรฐานล่าสุด
+                </span>
+                <span className="text-[11px] text-slate-500 font-medium">
+                  (ตรงล่าสุด {fwCompliance.compliant_count} • ล้าสมัย {fwCompliance.outdated_count} • ยังไม่ระบุ {fwCompliance.unknown_count})
+                </span>
+              </div>
+
+              <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden flex shadow-inner">
+                <div
+                  className="h-full bg-emerald-600 transition-all duration-500"
+                  style={{ width: `${fwLatestPct}%` }}
+                  title={`ตรงมาตรฐานล่าสุด: ${fwCompliance.compliant_count} ระบบ`}
+                ></div>
+                <div
+                  className="h-full bg-amber-500 transition-all duration-500"
+                  style={{ width: `${fwOutdatedPct}%` }}
+                  title={`เวอร์ชันเก่ากว่ามาตรฐาน: ${fwCompliance.outdated_count} ระบบ`}
+                ></div>
+                <div
+                  className="h-full bg-slate-400 transition-all duration-500"
+                  style={{ width: `${fwUnknownPct}%` }}
+                  title={`ยังไม่ระบุเวอร์ชัน: ${fwCompliance.unknown_count} ระบบ`}
+                ></div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-[11px] flex-wrap">
+              <button
+                type="button"
+                onClick={() => setFwFilter("ALL")}
+                className={`px-2.5 py-1 rounded font-bold transition-all cursor-pointer ${
+                  fwFilter === "ALL"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                ทั้งหมด ({fwTotal})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFwFilter("LATEST")}
+                className={`px-2.5 py-1 rounded font-bold transition-all cursor-pointer ${
+                  fwFilter === "LATEST"
+                    ? "bg-white text-emerald-700 shadow-2xs"
+                    : "text-slate-600 hover:text-emerald-700"
+                }`}
+              >
+                ✓ ล่าสุด ({fwCompliance.compliant_count})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFwFilter("OUTDATED")}
+                className={`px-2.5 py-1 rounded font-bold transition-all cursor-pointer ${
+                  fwFilter === "OUTDATED"
+                    ? "bg-white text-amber-700 shadow-2xs"
+                    : "text-slate-600 hover:text-amber-700"
+                }`}
+              >
+                ⚠️ ล้าสมัย ({fwCompliance.outdated_count})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFwFilter("UNKNOWN")}
+                className={`px-2.5 py-1 rounded font-bold transition-all cursor-pointer ${
+                  fwFilter === "UNKNOWN"
+                    ? "bg-white text-slate-800 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                ยังไม่ระบุ ({fwCompliance.unknown_count})
+              </button>
+            </div>
+          </div>
+
+          {filteredFwSpokes.length === 0 ? (
+            <div className="text-center py-4 text-xs text-slate-400 bg-slate-50 rounded-md border border-dashed border-slate-200">
+              ไม่มีระบบ SSO Spoke ในหมวดหมู่นี้
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+              {filteredFwSpokes.map((s) => {
+                const isLatest = s.framework_status === "LATEST";
+                const isOutdated = s.framework_status === "OUTDATED";
+                const cardStyle = isLatest
+                  ? "bg-emerald-50/50 border-emerald-200 hover:border-emerald-300"
+                  : isOutdated
+                  ? "bg-amber-50/50 border-amber-200 hover:border-amber-300"
+                  : "bg-slate-50/80 border-slate-200 hover:border-slate-300";
+
+                return (
+                  <div
+                    key={s.id}
+                    className={`px-3 py-2 rounded-md border flex items-center justify-between gap-2 transition-colors ${cardStyle}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            s.health_status === "ONLINE" ? "bg-emerald-500" : "bg-rose-500"
+                          }`}
+                          title={`Server: ${s.health_status}`}
+                        ></span>
+                        <span className="text-xs font-bold text-slate-900 truncate" title={s.app_name}>
+                          {s.app_name}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <span className="font-mono text-[10px] text-slate-600 bg-white border border-slate-200 px-1 rounded uppercase">
+                          {s.app_code}
+                        </span>
+                        {s.spoke_sso_status === "BREAK_GLASS" ? (
+                          <span className="text-[9px] font-bold text-rose-700 bg-rose-100 border border-rose-200 px-1 rounded">
+                            Break-Glass
+                          </span>
+                        ) : !s.sso_enabled ? (
+                          <span className="text-[9px] font-bold text-slate-600 bg-slate-200 px-1 rounded">
+                            ปิด SSO
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      {isLatest && s.reported_version ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[11px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                          ✓ v{s.reported_version}
+                        </span>
+                      ) : isOutdated && s.reported_version ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[11px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                          ⚠️ v{s.reported_version}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-slate-200/80 text-slate-600 border border-slate-300">
+                          ยังไม่ระบุ
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main Charts Section */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -523,6 +724,7 @@ export default function DashboardPage() {
                     <tr>
                       <th className="py-2 px-2.5">ระบบลูก (Spoke)</th>
                       <th className="py-2 px-2 text-center">โหมด</th>
+                      <th className="py-2 px-2 text-center">Framework</th>
                       <th className="py-2 px-2 text-center">Server</th>
                       <th className="py-2 px-2 text-right">บัญชีรวม</th>
                       <th className="py-2 px-2 text-right text-emerald-800">🟢 Active</th>
@@ -565,6 +767,47 @@ export default function DashboardPage() {
                                   Direct
                                 </span>
                               )}
+                            </td>
+                            <td className="py-2 px-2 text-center">
+                              {(() => {
+                                const isDirectInfra =
+                                  ["ad", "m365", "pfsense_ho", "pfsense_fac", "sap_b1", "wa_rdt2"].includes(
+                                    app.app_code.toLowerCase()
+                                  ) ||
+                                  ["AD_PROXY", "SAP_B1", "M365", "PFSENSE", "RDP"].includes(
+                                    app.connector_type
+                                  );
+                                if (isDirectInfra) {
+                                  return (
+                                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                                      Native Infra
+                                    </span>
+                                  );
+                                }
+                                const fw = (app.spoke_framework_version || "").replace(/^v/i, "").trim();
+                                const latest = (app.latest_framework_version || fwCompliance?.latest_version || "").replace(/^v/i, "").trim();
+                                if (!fw) {
+                                  return (
+                                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                                      ยังไม่ระบุ
+                                    </span>
+                                  );
+                                }
+                                const isLatestFw =
+                                  latest !== "" &&
+                                  (fw === latest || fw.replace(/\.0$/, "") === latest.replace(/\.0$/, ""));
+                                return (
+                                  <span
+                                    className={`font-mono text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${
+                                      isLatestFw
+                                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                        : "bg-amber-50 text-amber-800 border-amber-200"
+                                    }`}
+                                  >
+                                    v{fw}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td className="py-2 px-2 text-center">
                               <span className={`text-[10px] font-bold ${app.health_status === "ONLINE" ? "text-emerald-700" : "text-rose-700"}`}>

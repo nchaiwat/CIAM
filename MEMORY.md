@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-14  
+**Last Updated:** 2026-12-15  
 
-**Version:** 2.19.0 (Sprint 84: Entry-Origin-Aware Logout & Spoke Spec v2.19.0 | Sprint 83: Daily Digest Email Spoke Framework Version Reporting)  
+**Version:** 2.19.1 (Sprint 85: Dashboard SSO Spoke Framework Compliance Panel | Sprint 84: Entry-Origin-Aware Logout & Spoke Spec v2.19.0)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
