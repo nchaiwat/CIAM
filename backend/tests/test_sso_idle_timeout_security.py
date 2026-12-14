@@ -266,7 +266,7 @@ def test_oauth_authorize_meta_and_logout_forward_prompt_full_logout_and_reason()
             params={
                 "full_logout": "1",
                 "reason": "idle_timeout",
-                "post_logout_redirect_uri": "https://irm.windowasia.com/login",
+                "post_logout_redirect_uri": "https://idle-spoke.windowasia.com/login",
             },
             follow_redirects=False,
         )
@@ -276,6 +276,64 @@ def test_oauth_authorize_meta_and_logout_forward_prompt_full_logout_and_reason()
         assert "full_logout=1" in loc
         assert "reason=idle_timeout" in loc
         assert "post_logout_redirect_uri=" in loc
+    finally:
+        _cleanup_sso_user_and_app(db, username, app_code)
+        db.close()
+
+
+def test_portal_launch_appends_launch_portal_and_logout_validates_redirect_uri():
+    db = SessionLocal()
+    username = "launch_origin.u"
+    app_code = "launch_origin_app"
+    client_id = "launch-origin-client"
+    redirect_uri = "https://launch-spoke.windowasia.com/auth/callback"
+    try:
+        _, _, spoke = _seed_sso_user_and_app(db, username, app_code, client_id, redirect_uri)
+        spoke.base_url = "https://launch-spoke.windowasia.com"
+        spoke.portal_launch_url = "https://launch-spoke.windowasia.com/auth/start?foo=bar"
+        db.commit()
+
+        token = create_access_token(subject=username)
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. POST /api/v1/oauth/portal/launch appends launch=portal and preserves existing params
+        launch_res = client.post(
+            "/api/v1/oauth/portal/launch",
+            json={"client_id": client_id},
+            headers=headers,
+        )
+        assert launch_res.status_code == 200, launch_res.text
+        launch_url = launch_res.json()["launch_url"]
+        assert "foo=bar" in launch_url
+        assert "launch=portal" in launch_url
+
+        # 2. GET /api/v1/oauth/logout forwards return_to_portal=1 and allows registered Spoke redirect URI
+        portal_logout = client.get(
+            "/api/v1/oauth/logout",
+            params={
+                "return_to_portal": "1",
+                "post_logout_redirect_uri": "https://launch-spoke.windowasia.com/login",
+            },
+            follow_redirects=False,
+        )
+        assert portal_logout.status_code == 302
+        loc = portal_logout.headers.get("location", "")
+        assert "return_to_portal=1" in loc
+        assert "post_logout_redirect_uri=https%3A%2F%2Flaunch-spoke.windowasia.com%2Flogin" in loc
+
+        # 3. GET /api/v1/oauth/logout strips untrusted external post_logout_redirect_uri (Open Redirect guard)
+        evil_logout = client.get(
+            "/api/v1/oauth/logout",
+            params={
+                "full_logout": "1",
+                "post_logout_redirect_uri": "https://evil.example.com/phish",
+            },
+            follow_redirects=False,
+        )
+        assert evil_logout.status_code == 302
+        evil_loc = evil_logout.headers.get("location", "")
+        assert "evil.example.com" not in evil_loc
+        assert "post_logout_redirect_uri" not in evil_loc
     finally:
         _cleanup_sso_user_and_app(db, username, app_code)
         db.close()

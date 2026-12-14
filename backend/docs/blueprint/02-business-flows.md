@@ -45,9 +45,9 @@ sequenceDiagram
 
     U->>PORTAL: คลิกเปิดแอปพลิเคชัน Spoke
     PORTAL->>CIAM: POST /oauth/portal/launch (เช็ก Active, SSO, Network Policy)
-    CIAM-->>PORTAL: คืน launch_url (/auth/start ของ Spoke)
-    PORTAL->>SPOKE: Redirect ไป Spoke /auth/start
-    SPOKE->>SPOKE: สร้าง PKCE (code_verifier, code_challenge S256) + state
+    CIAM-->>PORTAL: คืน launch_url (/auth/start?launch=portal ของ Spoke)
+    PORTAL->>SPOKE: Redirect ไป Spoke /auth/start?launch=portal
+    SPOKE->>SPOKE: บันทึก launch_origin=portal + สร้าง PKCE (code_verifier, code_challenge S256) + state
     SPOKE->>CIAM: Redirect ไป /oauth/authorize?client_id=...&code_challenge=...
     CIAM->>CIAM: ตรวจ Active CIAM Session (ไม่หมดอายุ 8h, ไม่ Idle > 30m, ไม่ติด prompt=login/idle_timeout)
     alt Session ปกติภายใน 30 นาที

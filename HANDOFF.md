@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 13:03 ICT)  
+> **Date Updated:** 14 ธันวาคม 2026 (Local Time: 16:45 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 146/146 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 83 (Daily Digest Email Spoke Framework Version Reporting)
+> **Test Integrity:** Backend Pytest: 147/147 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 84 (Entry-Origin-Aware Logout, Strict Local Logout Isolation & Spoke Spec v2.19.0)
 
 ---
 
@@ -17,6 +17,15 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0v. **Entry-Origin-Aware Logout, Strict Local Logout Isolation & Spoke Spec `v2.19.0` (Sprint 84):**
+   - **1. แก้ปัญหา Spoke App Logout เด้งกลับ SSO Portal แม้ Login Local หรือไม่ได้เปิดจาก Portal:**
+     - **Central IAM (`oauth.py`, `oauth/logout/page.tsx`):** `POST /api/v1/oauth/portal/launch` แนบ `?launch=portal` เข้าไปใน `portal_launch_url` (และ legacy callback URL) เพื่อระบุตัวตนว่าเปิดจาก Portal จริง; `GET/POST /api/v1/oauth/logout` รองรับ `return_to_portal=1` และตรวจสอบ `post_logout_redirect_uri` กับ Origin ของ Spoke ที่ลงทะเบียนไว้ (Open Redirect Guard); หน้า `/oauth/logout` จะส่งกลับ `/portal` เฉพาะเมื่อยังมี CIAM Session **และ** ได้รับ `return_to_portal=1` เท่านั้น (กรณีอื่นส่งกลับ `post_logout_redirect_uri` หรือ `/login`)
+     - **มาตรฐานกลาง & เอกสาร (`SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` `v2.19.0`, `application.py`, `applications.py`, `applications/page.tsx`, `starter-kit/`, `docs/blueprint/`):** ยกระดับ `CURRENT_SPOKE_FRAMEWORK_VERSION = "2.19.0"`, ปรับข้อ 5.3 / 10.6 / 14.3 / 14.6.1 / 14.7 กำหนด 3 กรณีชัดเจน (`local` ➔ `/login` ของ Spoke เท่านั้น, `sso/direct` ➔ `full_logout=1` กลับ `/login` ของ Spoke, `sso/portal` ➔ `return_to_portal=1`), และห้าม `else -> ciamPortalUrl` หรือเช็กจาก `ciam_enabled`/`ciam_sub`/`is_ad_user`
+   - **2. แก้ไข Spoke Apps ทั้ง 4 ระบบ (`IRM`, `APEX`, `QMS`, `PettyCash`):**
+     - **IRM (`v2.19.0`):** อัปเดต `ciam_config_service.py`, `idle-logout.ts`, `auth/start`, `login`, `auth/callback`, `auth-context.tsx`, `api.ts`, `Header.tsx`, และ `docs/blueprint/`
+     - **APEX:** แก้ `ciam.js` (`handleSsoLogout` เลิกเช็ก `s.ciam_enabled === 'true' || isAdUser`, แยก `launchOrigin` ใน session) และ `ciam-admin-panel.js` (ถอด `portalFallback` และส่ง `reason: 'idle_timeout'` เมื่อ Idle)
+     - **QMS:** เพิ่ม `auth_method` และ `launch_origin` ใน JWT (`authService.js`, `ciamSsoService.js`, `routes/ciamSso.js`, `routes/auth.js`) และอัปเดต Frontend (`SsoStart.jsx`, `Login.jsx`, `SsoCallback.jsx`, `AuthContext.jsx`, `utils/api.js`)
+     - **PettyCash (`v2.19.0`):** เพิ่ม `build_ciam_manual_logout_url` และ `sso_launch_origin` ใน `ciam_sso.py` + `views.py` + `ciam_agent.py` + `docs/blueprint/`
 0u. **Daily Digest Email Spoke Framework Version Reporting (Sprint 83):**
    - **1. Backend Metrics & Email Rendering (`daily_digest_service.py`):**
      - เพิ่มการรายงานเวอร์ชัน Spoke Framework ของแต่ละระบบลูกในส่วน **"🏢 ความพร้อมระบบลูกข่าย & สรุปการซิงก์รอบ 04:00 น."** (ทั้ง `collect_daily_digest_metrics`, `render_daily_digest_html`, และ `text_fallback` ใน `send_daily_digest_email`)

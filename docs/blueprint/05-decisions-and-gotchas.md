@@ -15,6 +15,7 @@
 | **ADR-07** | **Docs-as-Code + Admin-Only Blueprint Viewer** | เก็บพิมพ์เขียวระบบเป็น Markdown + Mermaid ใน `docs/blueprint/` ภายใต้ Git แล้วเสิร์ฟตรงใน `/settings/blueprint` (Admin/Auditor Only) เพื่อให้เอกสารตรงกับโค้ดจริงเสมอ |
 | **ADR-08** | **Zero-Trust Cross-App Idle Timeout & Coordinated SSO Logout (v2.17.0)** | ยกเลิกการ Pause Idle Timeout เมื่อออกจาก Portal ไปยัง Spoke App บังคับตรวจ `last_activity_at` + `session_revoked_before` ฝั่ง Server และรองรับ `prompt=login` / `max_age` / `full_logout=1&reason=idle_timeout` |
 | **ADR-09** | **OWASP API Security Top 10 (2023) Baseline & Zero Dev Auth Fallback (v2.18.0)** | ถอด Dev Auth Fallback ออกจาก `get_current_user` (ไม่มี Token = `401` เสมอ), บังคับ Auth บน Portal/RDP, แยก RBAC (`require_admin_write`, `require_ops_write`, `AUDITOR` Read-Only), เพิ่ม SSRF Guard + Web Push BOLA Filter + Rate Limit + Body Cap (2MB/10MB), ปิด `/docs` & `/openapi.json` บน Production, ล็อค CORS Allowlist และถอด `?token=` ออกจาก MCP |
+| **ADR-10** | **Entry-Origin-Aware Logout & Strict Local Logout Isolation (v2.19.0)** | บันทึกต้นทางการเข้าใช้งาน (`?launch=portal` ➔ `launch_origin="portal"`, เข้า Spoke ตรงๆ ➔ `direct`) และวิธี Login (`auth_provider`) ต่อเซสชัน: Local Login กลับ `/login` ของ Spoke เท่านั้น, Direct SSO เรียก `/api/v1/oauth/logout?full_logout=1` กลับ `/login` ของ Spoke, และ Portal SSO เรียก `return_to_portal=1` กลับ `/portal` เฉพาะเมื่อยังมี CIAM Session พร้อม Allowlist ตรวจ `post_logout_redirect_uri` |
 
 ---
 

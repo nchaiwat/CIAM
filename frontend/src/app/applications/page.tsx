@@ -103,7 +103,7 @@ export default function ApplicationsPage() {
       });
       if (!res.ok) throw new Error(`Download failed with status ${res.status}`);
       // Try to parse filename from Content-Disposition header if available
-      let filename = "CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.18.0.md";
+      let filename = "CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.19.0.md";
       const disposition = res.headers.get("content-disposition");
       if (disposition && disposition.includes("filename=")) {
         const match = disposition.match(/filename=["']?([^"']+)["']?/);
@@ -642,12 +642,12 @@ export default function ApplicationsPage() {
             {isDownloadingSpec ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin text-emerald-600" />
-                <span>กำลังเตรียมไฟล์ (v2.18.0)...</span>
+                <span>กำลังเตรียมไฟล์ (v2.19.0)...</span>
               </>
             ) : (
               <>
                 <Download className="w-4 h-4 text-emerald-600" />
-                <span>📥 สเปกเชื่อมต่อ (.md v2.18.0)</span>
+                <span>📥 สเปกเชื่อมต่อ (.md v2.19.0)</span>
               </>
             )}
           </button>
@@ -657,7 +657,7 @@ export default function ApplicationsPage() {
             onClick={handleDownloadStarterKit}
             disabled={isDownloadingStarterKit}
             className="flex items-center space-x-1.5 px-3 py-2 bg-violet-50 hover:bg-violet-100 disabled:opacity-70 text-violet-900 border border-violet-300 rounded-md text-xs sm:text-sm font-bold transition-colors shadow-2xs cursor-pointer"
-            title="ดาวน์โหลดชุดมาตรฐานเริ่มต้นโปรเจกต์สำหรับทุกทีม Dev (AGENTS.md + Prompts + Checklist + Blueprint Templates + Spec v2.18.0)"
+            title="ดาวน์โหลดชุดมาตรฐานเริ่มต้นโปรเจกต์สำหรับทุกทีม Dev (AGENTS.md + Prompts + Checklist + Blueprint Templates + Spec v2.19.0)"
           >
             {isDownloadingStarterKit ? (
               <>
@@ -887,7 +887,7 @@ export default function ApplicationsPage() {
 
                 {/* Details */}
                 {(() => {
-                  const latestVer = (app.latest_framework_version || "2.18.0").replace(/^v/i, "").trim();
+                  const latestVer = (app.latest_framework_version || "2.19.0").replace(/^v/i, "").trim();
                   const rawFw = app.spoke_framework_version ? app.spoke_framework_version.replace(/^v/i, "").trim() : "";
                   const normFw = rawFw.replace(/\.0$/, "");
                   const normLatest = latestVer.replace(/\.0$/, "");
@@ -3256,7 +3256,7 @@ export default function ApplicationsPage() {
                 <Clock className="w-3.5 h-3.5" />
                 <span>📜 ประวัติการปรับปรุงสเปก (Revision Changelog)</span>
                 <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold ml-1">
-                  v2.18.0
+                  v2.19.0
                 </span>
               </button>
             </div>
@@ -3268,14 +3268,14 @@ export default function ApplicationsPage() {
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center space-x-2.5">
                       <span className="px-2.5 py-1 rounded-md text-xs font-extrabold bg-emerald-500 text-slate-950">
-                        v2.18.0 ล่าสุด
+                        v2.19.0 ล่าสุด
                       </span>
                       <h4 className="font-extrabold text-sm text-white">
                         Enterprise Spoke Integration Standard
                       </h4>
                     </div>
                     <div className="text-[11px] text-slate-300 font-medium">
-                      วันที่มีผล: <span className="font-bold text-white">14 ธันวาคม 2026</span> • มาตรฐานความปลอดภัย ISO 27001 / OWASP API Top 10 (2023)
+                      วันที่มีผล: <span className="font-bold text-white">14 ธันวาคม 2026</span> • Entry-Origin-Aware Logout &amp; Strict Local Isolation
                     </div>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
@@ -3285,15 +3285,31 @@ export default function ApplicationsPage() {
 
                 {/* Changelog Timeline */}
                 <div className="space-y-3">
-                  {/* v2.18.0 */}
+                  {/* v2.19.0 */}
                   <div className="p-3.5 rounded-lg border-2 border-emerald-300 bg-emerald-50/40 space-y-2">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center space-x-2">
-                        <span className="px-2 py-0.5 rounded font-extrabold text-xs bg-emerald-600 text-white">v2.18.0</span>
-                        <span className="font-bold text-emerald-950">หมวด J ข้อ 16: มาตรฐาน OWASP API Security Top 10 (2023) &amp; ประกาศแจ้งเตือน ThaiCERT</span>
+                        <span className="px-2 py-0.5 rounded font-extrabold text-xs bg-emerald-600 text-white">v2.19.0</span>
+                        <span className="font-bold text-emerald-950">ข้อ 5.3, 10.6, 14.3–14.7: Entry-Origin-Aware Logout &amp; Strict Local Logout Isolation</span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
                           Active Current
                         </span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 font-medium">14/12/2026</span>
+                    </div>
+                    <ul className="list-disc list-inside space-y-1 text-slate-700 text-[11.5px] leading-relaxed">
+                      <li><strong>Strict Local Logout Isolation:</strong> ผู้ใช้ที่ล็อกอินตรงด้วยบัญชี Local / Break-Glass (<code>auth_provider = &quot;local&quot;</code>) เมื่อกด Logout หรือโดน Idle Timeout ต้องกลับหน้า <code>/login</code> ของ Spoke เท่านั้น ห้ามเด้งไป <code>/portal</code></li>
+                      <li><strong>Entry-Origin-Aware SSO Logout:</strong> แยกกรณีเข้า Spoke ตรงๆ แล้วกด SSO (<code>launch_origin = &quot;direct&quot;</code>) ➔ เรียก <code>/api/v1/oauth/logout?full_logout=1&amp;post_logout_redirect_uri=...</code> กลับมาหยุดที่ <code>/login</code> ของ Spoke; ส่วนการเปิดจาก Portal (แนบ <code>?launch=portal</code> อัตโนมัติ) ➔ เรียก <code>?return_to_portal=1</code> กลับ <code>/portal</code> เฉพาะเมื่อยังมี CIAM Session</li>
+                      <li><strong>Open Redirect Guard:</strong> ตรวจสอบ <code>post_logout_redirect_uri</code> กับ Origin ของ Spoke ที่ลงทะเบียนไว้ใน CIAM</li>
+                    </ul>
+                  </div>
+
+                  {/* v2.18.0 */}
+                  <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center space-x-2">
+                        <span className="px-2 py-0.5 rounded font-bold text-xs bg-slate-600 text-white">v2.18.0</span>
+                        <span className="font-bold text-slate-800">หมวด J ข้อ 16: มาตรฐาน OWASP API Security Top 10 (2023) &amp; ประกาศแจ้งเตือน ThaiCERT</span>
                       </div>
                       <span className="text-[11px] text-slate-500 font-medium">14/12/2026</span>
                     </div>

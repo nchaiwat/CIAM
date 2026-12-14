@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-14  
 
-**Version:** 2.18.2 (Sprint 83: Daily Digest Email Spoke Framework Version Reporting | Sprint 82: Mobile Native-Like PWA Web Push Hardening)  
+**Version:** 2.19.0 (Sprint 84: Entry-Origin-Aware Logout & Spoke Spec v2.19.0 | Sprint 83: Daily Digest Email Spoke Framework Version Reporting)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

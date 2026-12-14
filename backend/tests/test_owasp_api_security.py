@@ -358,8 +358,8 @@ def test_api8_api9_security_headers_mcp_no_query_token_and_v2_18_spec():
     mcp_hdr_res = client.get("/mcp/messages", headers={"Authorization": f"Bearer {MCP_STATIC_KEY}"})
     assert mcp_hdr_res.status_code != 401
 
-    assert CURRENT_SPOKE_FRAMEWORK_VERSION == "2.18.0"
+    assert CURRENT_SPOKE_FRAMEWORK_VERSION == "2.19.0"
     spec_res = client.get("/api/v1/applications/spec/download", headers=sa_hdrs)
     assert spec_res.status_code == 200
-    assert "2.18.0" in spec_res.text
+    assert "2.19.0" in spec_res.text
     assert "OWASP API Security Top 10 (2023)" in spec_res.text

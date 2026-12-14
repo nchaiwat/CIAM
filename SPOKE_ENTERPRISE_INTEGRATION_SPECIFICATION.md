@@ -1,6 +1,6 @@
 # ข้อกำหนดมาตรฐานกลาง: การเชื่อมต่อระบบลูกกับ Central IAM ผ่าน System Settings & Transaction Logs
 **Standard Specification:** Enterprise Central IAM Integration for Spoke Applications  
-**Current Version:** 2.18.0 (OWASP API Security Top 10 - 2023 Compliance & ThaiCERT Advisory Baseline)  
+**Current Version:** 2.19.0 (Entry-Origin-Aware Logout & Strict Local Logout Isolation)  
 **Effective Date:** 14 ธันวาคม 2026 (14/12/2026)  
 **Organization:** บริษัท วินโดว์ เอเชีย จำกัด (มหาชน) (Window Asia Public Company Limited)  
 **Target Systems:** IRM, QMS, QOL (QT-Online), PettyCash, APEX, FleetSys, SAP B1 Service, MTPulse, ระบบงาน On-Premise ในโรงงาน และระบบงานทั้งหมดที่จะพัฒนาขึ้นใหม่  
@@ -14,7 +14,8 @@
 
 | เวอร์ชัน (Version) | วันที่มีผล (Date) | สถานะ (Status) | สรุปรายการปรับปรุงจากเวอร์ชันก่อนหน้า (Change Summary & Key Differences) |
 | :---: | :---: | :---: | :--- |
-| **v2.18.0** | 14/12/2026 | **Current Active** | • **หมวด J (ข้อ 16): OWASP API Security Top 10 (2023) Compliance & ThaiCERT Advisory Baseline:**<br/>1) **Object / Property / Function Authorization (API1, API3, API5):** บังคับตรวจ Ownership ระดับ Record, ใช้ Schema Allowlist ทั้งขาเข้า/ขาออก (ห้าม Mass Assignment และห้ามหลุด Hash/Secret), แยก Middleware ตาม Role ชัดเจน (`SUPER_ADMIN`, `ADMIN`, `IT_HELPDESK`, `AUDITOR` Read-Only, `USER`) และห้ามมี Dev Auth Bypass/Fallback บน Production เด็ดขาด<br/>2) **Authentication, Token Hygiene & Operational PIN Exception (API2):** ห้ามรับ Token/Key ผ่าน URL Query String (`?token=`), ใช้ Constant-time comparison สำหรับ Secret, และกำหนดเกราะป้องกันบังคับสำหรับบัญชีหน้างาน/คนขับรถที่ใช้ PIN (เฉพาะ Role หน้างานเท่านั้น + `bcrypt`/`argon2` + Lockout + Rate Limit + Audit IP)<br/>3) **Global & Cost-Sensitive Rate Limiting & Payload Caps (API4, API6):** ขยาย Rate Limit จากหน้า Login ไปยัง Endpoint SSO, AI Copilot (`/chat`), การแจ้งเตือน/ส่งอีเมล, และ Export พร้อมกำหนด Max Payload Size และ Pagination Limit สูงสุด<br/>4) **SSRF & Third-Party API Guard (API7, API10):** บล็อก Cloud Metadata (`169.254.169.254`), บังคับ Domain Allowlist สำหรับบริการภายนอก/Web Push, ปิด `follow_redirects`, และกำหนด Timeout<br/>5) **Production Hardening & Mandatory API Inventory (API8, API9):** ปิด Swagger/OpenAPI (`/docs`, `/redoc`, `/openapi.json`) จากอินเทอร์เน็ตสาธารณะบน Production, ห้ามตั้ง CORS `*` คู่กับ `allow_credentials=True`, ใส่ Security Headers, ปิด Stack Trace ใน Error 500, และบังคับจัดทำทะเบียน API (`ACTIVE`/`DEPRECATED`) ใน `docs/blueprint/04-data-and-api.md`<br/>6) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.18.0"` |
+| **v2.19.0** | 14/12/2026 | **Current Active** | • **Entry-Origin-Aware Logout & Strict Local Logout Isolation (หมวด 5.3, 10.6, 14.3, 14.6.1, 14.7):**<br/>1) **Strict Local Logout Isolation:** เมื่อผู้ใช้ล็อกอินเข้า Spoke App ด้วยบัญชี Local / Break-Glass ตรงๆ (`auth_provider = "local"`) ทั้งการกด Logout เองและ Idle Timeout **ต้องกลับไปยังหน้า `/login` ของ Spoke App เท่านั้น** ห้ามเด้งไป Central IAM Portal (`/portal`) หรือผ่าน `/api/v1/oauth/logout` เด็ดขาด (ห้ามเช็คจาก `ciam_enabled`, `user.ciam_sub`, `is_ad_user`, หรือใช้ `else -> ciamPortalUrl`)<br/>2) **Entry-Origin-Aware SSO Logout (`?launch=portal` & `return_to_portal=1`):** แยกต้นทางการเข้าสู่ระบบเป็น 3 กรณีชัดเจน ได้แก่ (ก) Local Login ➔ กลับ Spoke `/login`, (ข) เข้า Spoke ตรงๆ แล้วกดปุ่ม SSO (`launch_origin = "direct"`) ➔ เมื่อ Logout เรียก `/api/v1/oauth/logout?full_logout=1&post_logout_redirect_uri=<spoke_/login>` เพื่อล้าง CIAM Session แล้วกลับมาหยุดที่ `/login` ของ Spoke (ไม่เด้งเข้า `/portal`), (ค) เปิดจาก Central IAM Portal (`/portal` ที่แนบ `?launch=portal` มาให้อัตโนมัติ, `launch_origin = "portal"`) ➔ เมื่อ Manual Logout เรียก `/api/v1/oauth/logout?return_to_portal=1&post_logout_redirect_uri=<spoke_/login>` ให้กลับ `/portal` เฉพาะเมื่อยังมี CIAM Session อยู่จริงเท่านั้น (ถ้าไม่มี CIAM Session จะกลับไป `/login` ของ Spoke)<br/>3) **Open Redirect Protection:** `/api/v1/oauth/logout` ตรวจสอบ `post_logout_redirect_uri` กับ Origin ของ Spoke ที่ลงทะเบียนไว้ใน Central IAM<br/>4) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.19.0"` |
+| **v2.18.0** | 14/12/2026 | Superseded | • **หมวด J (ข้อ 16): OWASP API Security Top 10 (2023) Compliance & ThaiCERT Advisory Baseline:**<br/>1) **Object / Property / Function Authorization (API1, API3, API5):** บังคับตรวจ Ownership ระดับ Record, ใช้ Schema Allowlist ทั้งขาเข้า/ขาออก (ห้าม Mass Assignment และห้ามหลุด Hash/Secret), แยก Middleware ตาม Role ชัดเจน (`SUPER_ADMIN`, `ADMIN`, `IT_HELPDESK`, `AUDITOR` Read-Only, `USER`) และห้ามมี Dev Auth Bypass/Fallback บน Production เด็ดขาด<br/>2) **Authentication, Token Hygiene & Operational PIN Exception (API2):** ห้ามรับ Token/Key ผ่าน URL Query String (`?token=`), ใช้ Constant-time comparison สำหรับ Secret, และกำหนดเกราะป้องกันบังคับสำหรับบัญชีหน้างาน/คนขับรถที่ใช้ PIN (เฉพาะ Role หน้างานเท่านั้น + `bcrypt`/`argon2` + Lockout + Rate Limit + Audit IP)<br/>3) **Global & Cost-Sensitive Rate Limiting & Payload Caps (API4, API6):** ขยาย Rate Limit จากหน้า Login ไปยัง Endpoint SSO, AI Copilot (`/chat`), การแจ้งเตือน/ส่งอีเมล, และ Export พร้อมกำหนด Max Payload Size และ Pagination Limit สูงสุด<br/>4) **SSRF & Third-Party API Guard (API7, API10):** บล็อก Cloud Metadata (`169.254.169.254`), บังคับ Domain Allowlist สำหรับบริการภายนอก/Web Push, ปิด `follow_redirects`, และกำหนด Timeout<br/>5) **Production Hardening & Mandatory API Inventory (API8, API9):** ปิด Swagger/OpenAPI (`/docs`, `/redoc`, `/openapi.json`) จากอินเทอร์เน็ตสาธารณะบน Production, ห้ามตั้ง CORS `*` คู่กับ `allow_credentials=True`, ใส่ Security Headers, ปิด Stack Trace ใน Error 500, และบังคับจัดทำทะเบียน API (`ACTIVE`/`DEPRECATED`) ใน `docs/blueprint/04-data-and-api.md`<br/>6) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.18.0"` |
 | **v2.17.0** | 09/12/2026 | Superseded | • **Zero-Trust Cross-App Idle Timeout Enforcement & Coordinated SSO Logout (หมวด H ข้อ 14.3, 14.6.1, 14.7):** ปิดช่องโหว่กรณีผู้ใช้งานปล่อย Spoke App จนครบ Idle Timeout แล้วกดปุ่ม SSO หรือย้อนกลับ CIAM Portal แล้วกลับเข้าใช้งานต่อได้โดยไม่ต้องกรอกรหัสผ่านใหม่ โดยกำหนดให้:<br/>1) **Coordinated SSO Logout on Idle Timeout:** เมื่อ Spoke App ตัดเซสชันจาก Idle Timeout ต้องล้าง Session/Token ภายในแอป **และ** นำทางผ่าน `GET {ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url>` เพื่อล้าง/เพิกถอน Session กลางที่ Central IAM ทันที<br/>2) **Mandatory `prompt=login` on Idle Re-Login:** หน้า Login ของ Spoke App ที่มี `?reason=idle_timeout` เมื่อผู้ใช้กดปุ่ม **เข้าสู่ระบบด้วย Window Asia SSO** ต้องแนบ `&prompt=login&reason=idle_timeout` ไปที่ `/oauth/authorize` เพื่อให้ CIAM บังคับกรอกรหัสผ่านใหม่เสมอ (ห้ามทำ Seamless SSO อัตโนมัติ)<br/>3) **CIAM Strict 30-Min Idle & Server-Side Revocation:** Central IAM บังคับตรวจ Idle Timeout ทั้งฝั่ง Client และ Server (`last_activity_at`, `POST /api/v1/auth/logout`) โดยไม่หยุดนับเวลาข้ามแอป และรองรับ `prompt=login` / `max_age` ตามมาตรฐาน OIDC Core<br/>4) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.17.0"` |
 | **v2.16.0** | 02/12/2026 | Superseded | • **Clock-Skew-Proof Bot Timing Guard & Password Manager Compatibility (หมวด F.4, F.5):** อัปเกรด Layer 3 Submission Velocity Guard จากการนำเวลา `Date.now()` ฝั่ง Client มาลบเวลากับ Server โดยตรง มาใช้ **Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`)** ที่เปรียบเทียบเฉพาะเวลาฝั่ง Server (`server_now - signed_server_ts >= 350ms`) ตัดปัญหา Clock Skew และเปิดแท็บค้างเกิน 24 ชม. พร้อมกำหนด `autoComplete="username"` / `autoComplete="current-password"` ให้รองรับ Google Password Manager สมบูรณ์<br/>• **Mandatory In-App System Blueprint & AI Docs-as-Code Standard (หมวด I ข้อ 15):** กำหนดให้ทุกระบบงานมีชุดเอกสาร `docs/blueprint/*.md` (5 หมวด + Mermaid Diagrams + Zero Secrets) พร้อม Admin-Only API `GET /api/v1/system/blueprint`, หน้า **System Blueprint** ในหน้า System Settings และไฟล์กฎ `AGENTS.md` บังคับให้ AI ของทีม Dev สร้าง/อัปเดตเอกสารอัตโนมัติทุกครั้งที่แก้โค้ด |
 | **v2.15.0** | 19/11/2026 | Superseded | • **Configurable Per-Application Idle Timeout (หมวด H, 14.1, 14.2):** ปรับปรุงมาตรฐานการตัดเซสชันเมื่อไม่มีการใช้งาน (Inactivity / Idle Timeout) ให้แต่ละระบบลูกสามารถกำหนดระยะเวลาได้อย่างอิสระตามความเหมาะสมของลักษณะงานและความเสี่ยง (Risk Profile) เช่น 30, 60, 120 นาที (ระบุหน่วยเป็น "นาที" เสมอ) โดยสามารถกำหนดค่าผ่านหน้า Setting ของ Spoke App (ตาราง `system_settings` คีย์ `ciam_idle_timeout_minutes`) หรือกำหนดจากศูนย์กลางผ่านหน้า Application Management บน Central IAM (ฟิลด์ `idle_timeout_minutes`) พร้อมระบบแจ้งเตือน Warning Countdown Modal ล่วงหน้า 60 วินาทีก่อนตัดเซสชัน<br/>• **Mandatory Audit Trail Transaction IP Logging (Section 2.2, Section 4):** บังคับให้ตาราง `transaction_logs` ของระบบลูกทุกระบบต้องมีคอลัมน์ `ip_address VARCHAR(50) NOT NULL` พร้อม Index `idx_trans_logs_ip` และใน Log Matrix ทุก Event ต้องบันทึก IP Address จริงของ Client (สกัดจาก Header `X-Forwarded-For` ตัวแรกสุด หรือ `X-Real-IP`) เสมอ สำหรับการทำงานอัตโนมัติของระบบ (System Background Job) ให้บันทึกเป็น `127.0.0.1 (SYSTEM)` ห้ามปล่อยเป็น NULL หรือเว้นว่าง เพื่อให้สอดคล้องตามข้อกำหนด ISO 27001 และ พ.ร.บ. คอมพิวเตอร์ฯ |
@@ -1266,21 +1267,21 @@ export default function SpokeLoginPage() {
 
 ---
 
-### 5.3 มาตรฐานการออกจากระบบและการหมดอายุของเซสชัน (Seamless Logout & Expired Lifecycle)
+### 5.3 มาตรฐานการออกจากระบบและการหมดอายุของเซสชัน (Entry-Origin-Aware Logout & Strict Local Isolation — v2.19.0)
 
-เพื่อให้ประสบการณ์การทำงานข้ามระบบของพนักงาน (Cross-App Experience) เป็นไปอย่างไร้รอยต่อตามหลักการ Enterprise Launchpad:
+เพื่อไม่ให้ผู้ใช้ที่ล็อกอินตรงบน Spoke App (ทั้งแบบ Local Account หรือเข้า URL ของ Spoke ตรงๆ แล้วกดปุ่ม SSO) ถูกดีดกลับไปหน้า **Central IAM SSO Portal (`/portal`)** โดยไม่ได้ตั้งใจ ระบบลูกทุกระบบต้องบันทึก **วิธีการยืนยันตัวตนของเซสชันปัจจุบัน (`auth_provider`)** และ **ต้นทางการเข้าใช้งาน (`launch_origin`)** ไว้ใน Session/Token จริง (ห้ามอนุมานจาก `ciam_enabled`, `user.ciam_sub`, หรือ `is_ad_user`) และปฏิบัติตามตาราง 3 กรณีดังนี้:
 
-1. **เมื่อพนักงานกด "ออกจากระบบ (Logout)" ในระบบลูก:**
-   * **กรณีล็อกอินผ่าน SSO (พนักงาน 99%):**
-     * ระบบลูกทำการล้าง Token และ Session เฉพาะของระบบลูกเอง
-     * นำทางผู้ใช้กลับไปยังหน้า **Central IAM Portal (`https://ciam.windowasia.com/portal`)** ทันที
-     * **ผลลัพธ์:** พนักงานกลับมาที่หน้าโต๊ะทำงานกลาง โดยที่เซสชันของ Central IAM ยังคงอยู่ ทำให้สามารถคลิกเปิดระบบงานอื่น (เช่น SAP B1, QMS, QOL, HR) ต่อได้ทันทีโดยไม่ต้องล็อกอินใหม่
-   * **กรณีล็อกอินผ่าน Local Admin (`admin` กรณีฉุกเฉิน):**
-     * นำทางกลับไปยังหน้า `/login` ของระบบลูกตามเดิม
-2. **เมื่อเซสชันในระบบลูกหมดอายุ (HTTP 401 Unauthorized):**
-   * หาก Request ในระบบลูกได้รับ HTTP 401 (Token Expired):
-     * ให้ล้าง Token ของระบบลูก และนำทางผู้ใช้กลับไปยัง Central IAM Portal (`https://ciam.windowasia.com/portal`) เช่นเดียวกัน
-     * หากเซสชันบน Central IAM ยังไม่หมดอายุ พนักงานสามารถคลิกเปิดระบบลูกใหม่ได้ทันทีใน 1 วินาที (Seamless Re-auth) โดยงานไม่สะดุด
+| กรณีการใช้งาน | ค่าที่ต้องบันทึกใน Session | เมื่อกด Logout เอง (Manual) | เมื่อโดน Idle Timeout / 401 |
+| :--- | :--- | :--- | :--- |
+| **1. Login Local / Break-Glass ตรงที่ Spoke** | `auth_provider = "local"`<br>`launch_origin = "direct"` | ล้าง Session Spoke ➔ **`/login` ของ Spoke เท่านั้น** (ห้ามเรียก CIAM) | ล้าง Session Spoke ➔ **`/login?reason=idle_timeout` ของ Spoke เท่านั้น** (ห้ามเรียก CIAM) |
+| **2. เข้า Spoke ตรงๆ แล้วกดปุ่ม SSO** *(ไม่ได้เปิดจาก `/portal`)* | `auth_provider = "sso"`<br>`launch_origin = "direct"` | ล้าง Session Spoke ➔ เรียก CIAM `/api/v1/oauth/logout?full_logout=1&post_logout_redirect_uri=<encoded_spoke_login_url>` (ล้าง CIAM Session แล้ว**กลับมาหยุดที่ `/login` ของ Spoke**) | ล้าง Session Spoke ➔ เรียก CIAM `/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url?reason=idle_timeout>` |
+| **3. เปิดแอปจาก CIAM SSO Portal (`/portal`)** *(CIAM แนบ `?launch=portal` ให้)* | `auth_provider = "sso"`<br>`launch_origin = "portal"` | ล้าง Session Spoke ➔ เรียก CIAM `/api/v1/oauth/logout?return_to_portal=1&post_logout_redirect_uri=<encoded_spoke_login_url>` *(กลับ `/portal` เฉพาะเมื่อ CIAM Session ยัง Active; ถ้าไม่มี CIAM Session จะกลับไป `/login` ของ Spoke)* | ล้าง Session Spoke ➔ เรียก CIAM `/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url?reason=idle_timeout>` |
+
+> [!CAUTION]
+> **ข้อห้ามเด็ดขาดฝั่ง Spoke App (Anti-Patterns):**
+> 1. **ห้ามใช้ `else { window.location.href = ciamPortalUrl }`:** ค่า Default Fallback เมื่อไม่ทราบที่มาหรือไม่มี Session ต้องกลับไปยัง `/login` ของ Spoke App เสมอ (Positive-Check Only: จะไป `/portal` ได้เฉพาะเมื่อ `auth_provider === "sso"` และ `launch_origin === "portal"` เท่านั้น)
+> 2. **ห้ามเช็คจาก `ciam_enabled`, `user.ciam_sub` หรือ `is_ad_user`:** พนักงานคนเดียวกันอาจมี `ciam_sub` ผูกอยู่ใน DB แต่รอบนี้เข้ามาล็อกอินด้วย Local Password ตรงที่ Spoke App การตัดสินใจต้องอิง **Session ปัจจุบัน** เท่านั้น
+> 3. **ห้าม Redirect ไป `/portal` ตรงๆ ในกรณีเข้า Spoke ตรงๆ:** ผู้ใช้ที่เปิด URL ของ Spoke ตรงๆ แล้วกดปุ่ม SSO เมื่อกด Logout ควรกลับมาที่หน้า `/login` ของ Spoke โดยล้าง Session ทั้ง Spoke และ CIAM (`full_logout=1`) อย่างสมบูรณ์
 
 ---
 
@@ -1964,32 +1965,58 @@ export default function SsoCallbackPage() {
 
 ---
 
-### 10.6 ตัวอย่างการจัดการ Logout และ 401 Session Expired บน Frontend (React / Next.js / Vue)
+### 10.6 ตัวอย่างการจัดการ Logout และ 401 Session Expired บน Frontend (Entry-Origin-Aware v2.19.0)
 
-ตัวอย่างโค้ดฝั่ง Client ของระบบลูกที่ช่วยให้รองรับ Seamless Return to Portal:
+ตัวอย่างโค้ดฝั่ง Client ของระบบลูกที่รองรับการแยกต้นทาง (`local` vs `sso/direct` vs `sso/portal`) อย่างเคร่งครัด:
 
 ```typescript
-// 1. ฟังก์ชัน Logout ในระบบลูก (เช่น ใน Header หรือ User Menu)
-export const handleLogout = () => {
-  const authProvider = typeof window !== 'undefined' ? localStorage.getItem('app_auth_provider') : null;
-  const ciamPortalUrl =
-    (typeof window !== 'undefined' && localStorage.getItem('app_ciam_portal_url')) ||
-    'https://ciam.windowasia.com/portal';
+// 0. ในหน้า /auth/start ของระบบลูก: บันทึกต้นทางก่อน Bounce ไป CIAM
+// const launch = new URLSearchParams(window.location.search).get('launch');
+// sessionStorage.setItem('app_pending_launch_origin', launch === 'portal' ? 'portal' : 'direct');
+// และใน /auth/callback หลังแลก Token สำเร็จ:
+// const origin = sessionStorage.getItem('app_pending_launch_origin') === 'portal' ||
+//   new URLSearchParams(window.location.search).get('launch') === 'portal' ||
+//   (state && state.startsWith('ciam_launch_')) ? 'portal' : 'direct';
+// localStorage.setItem('app_auth_provider', 'sso');
+// localStorage.setItem('app_launch_origin', origin);
+// ส่วนหน้า Local Login ให้บันทึก app_auth_provider = 'local' และ app_launch_origin = 'direct'
 
-  // ล้าง Token เฉพาะของระบบลูก
+// 1. ฟังก์ชัน Logout ในระบบลูก (Positive-Check Only: ค่าเริ่มต้นคือ /login เสมอ)
+export const handleLogout = (reason?: 'idle_timeout') => {
+  const authProvider = typeof window !== 'undefined' ? localStorage.getItem('app_auth_provider') : null;
+  const launchOrigin = typeof window !== 'undefined' ? localStorage.getItem('app_launch_origin') : null;
+  const ciamBaseUrl =
+    (typeof window !== 'undefined' && localStorage.getItem('app_ciam_base_url')) || '';
+
+  // ล้าง Token และสถานะของระบบลูก
   if (typeof window !== 'undefined') {
     localStorage.removeItem('app_access_token');
     localStorage.removeItem('app_refresh_token');
     localStorage.removeItem('app_auth_provider');
+    localStorage.removeItem('app_launch_origin');
   }
 
-  if (authProvider === 'local') {
-    // ผู้ใช้ที่เป็น Local Admin -> เด้งไปหน้า Login ของระบบลูก
-    window.location.href = '/login';
-  } else {
-    // ผู้ใช้ที่เข้าผ่าน SSO -> นำทางกลับสู่ Central IAM Portal กลางอย่างไร้รอยต่อ
-    window.location.href = ciamPortalUrl;
+  const isIdle = reason === 'idle_timeout';
+  const spokeLoginUrl = isIdle
+    ? `${window.location.origin}/login?reason=idle_timeout`
+    : `${window.location.origin}/login`;
+
+  // เฉพาะเซสชัน SSO เท่านั้นที่ต้องผ่าน CIAM End-Session
+  if (authProvider === 'sso' && ciamBaseUrl) {
+    const cleanBase = ciamBaseUrl.replace(/\/+$/, '');
+    if (!isIdle && launchOrigin === 'portal') {
+      // เปิดจาก CIAM Portal: กลับ /portal ได้ต่อเมื่อยังมี CIAM session (ไม่งั้นเด้งกลับ spokeLoginUrl)
+      window.location.href = `${cleanBase}/api/v1/oauth/logout?return_to_portal=1&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+      return;
+    }
+    // เข้า Spoke ตรงๆ แล้วกด SSO หรือโดน Idle Timeout -> ล้าง CIAM session แล้วกลับหน้า /login ของ Spoke
+    const reasonQs = isIdle ? '&reason=idle_timeout' : '';
+    window.location.href = `${cleanBase}/api/v1/oauth/logout?full_logout=1${reasonQs}&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+    return;
   }
+
+  // Local Login หรือไม่มี CIAM Session -> กลับหน้า /login ของระบบลูกเท่านั้น
+  window.location.href = isIdle ? '/login?reason=idle_timeout' : '/login';
 };
 
 // 2. การดักจับ HTTP 401 (Session Expired Interceptor ใน Axios หรือ Fetch)
@@ -2000,7 +2027,8 @@ api.interceptors.response.use(
       const isLoginPage = window.location.pathname === '/login';
       const isAuthCallback = window.location.pathname === '/auth/callback';
       if (!isLoginPage && !isAuthCallback) {
-        handleLogout();
+        const expiredReason = error.response?.headers?.['x-session-expired'];
+        handleLogout(expiredReason === 'idle_timeout' ? 'idle_timeout' : undefined);
       }
     }
     return Promise.reject(error);
@@ -3086,11 +3114,13 @@ export function ForcedPasswordChangeModal({ username, isExpired, onSuccess }: Pa
    - หากนับถอยหลังจนครบกำหนดเวลาโดยไม่มีการโต้ตอบ:
    - ลบ Access Token / In-Memory Session / SessionStorage / LocalStorage และ Cookie เซสชันของ Spoke App
    - เรียก Backend API `/api/auth/logout` ของระบบลูกเพื่อทำลาย Server-Side Session และบันทึก Log `session_idle_timeout`
-   - **Coordinated SSO Logout (ข้อบังคับ v2.17.0):** นำทางผ่าน Central IAM End-Session Endpoint พร้อมแนบ `full_logout=1&reason=idle_timeout`:
-     ```ts
-     const spokeLoginUrl = `${window.location.origin}/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(window.location.pathname)}`;
-     window.location.href = `${ciamBaseUrl}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
-     ```
+   - **Coordinated SSO Logout (เฉพาะเซสชัน SSO — ข้อบังคับ v2.17.0 / v2.19.0):**
+     - **หากเป็นเซสชัน SSO (`auth_provider === "sso"`):** นำทางผ่าน Central IAM End-Session Endpoint พร้อมแนบ `full_logout=1&reason=idle_timeout`:
+       ```ts
+       const spokeLoginUrl = `${window.location.origin}/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(window.location.pathname)}`;
+       window.location.href = `${ciamBaseUrl}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+       ```
+     - **หากเป็นเซสชัน Local (`auth_provider === "local"`):** **ห้าม**ส่งผ่าน `/api/v1/oauth/logout` เด็ดขาด ให้ตรงไปยัง `/login?reason=idle_timeout&redirect_uri=...` ของ Spoke App เท่านั้น
    - *(หมายเหตุ: หากอ่าน `ciam_base_url` ยังไม่ได้ ให้ fallback ไปยัง `/login?reason=idle_timeout&redirect_uri=...` ของ Spoke App)*
    - หน้า Login แสดงแบนเนอร์สีเหลืองแจ้งเตือน: *"เซสชันของคุณหมดอายุเนื่องจากไม่มีการใช้งานระบบเกินระยะเวลาที่กำหนด (Idle Timeout) กรุณาเข้าสู่ระบบใหม่อีกครั้ง"* และเมื่อผู้ใช้กดปุ่ม **เข้าสู่ระบบด้วย Window Asia SSO** ต้องส่ง `&prompt=login&reason=idle_timeout` เพื่อบังคับยืนยันตัวตนใหม่ที่ CIAM (ดูรายละเอียดข้อ 14.7)
 
@@ -3199,11 +3229,14 @@ export function useIdleTimeout({
         if (onTimeout) {
           onTimeout();
         } else {
-          // Default behavior: Clear local session and trigger Coordinated CIAM SSO Logout (v2.17.0)
+          // Clear local session; route through CIAM Coordinated Logout ONLY for active SSO sessions (v2.19.0)
+          const isSsoSession = localStorage.getItem('app_auth_provider') === 'sso';
           localStorage.removeItem('access_token');
+          localStorage.removeItem('app_auth_provider');
+          localStorage.removeItem('app_launch_origin');
           sessionStorage.clear();
           const spokeLoginUrl = `${window.location.origin}/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(window.location.pathname)}`;
-          if (ciamBaseUrl) {
+          if (isSsoSession && ciamBaseUrl) {
             window.location.href = `${ciamBaseUrl.replace(/\/+$/, '')}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
           } else {
             window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(window.location.pathname)}`;
@@ -3333,9 +3366,9 @@ function idleTimeoutGuard(req, res, next) {
 
 เพื่อปิดช่องโหว่กรณีผู้ใช้งานเปิด Spoke App ทิ้งไว้จนเกิด Idle Timeout แล้วมีผู้อื่นมากดปุ่ม **"เข้าสู่ระบบด้วย Window Asia SSO"** หรือย้อนกลับหน้า Central IAM Portal (`/portal`) เพื่อเข้าต่อโดยไม่ต้องกรอกรหัสผ่านใหม่ ระบบลูกทุกระบบต้องปฏิบัติตามกฎ 4 ข้อต่อไปนี้:
 
-1. **Coordinated SSO Logout เมื่อ Spoke เกิด Idle Timeout:**
-   - เมื่อ Spoke App ตัดเซสชันเนื่องจาก Idle Timeout (ทั้งจาก Frontend Countdown หรือ Backend `401 X-Session-Expired: idle_timeout`) ห้ามทำแค่ลบ Token ฝั่ง Spoke แล้วหยุดอยู่ที่หน้า Login ของตนเอง
-   - ให้ล้าง Session ภายใน Spoke แล้วส่งเบราว์เซอร์ผ่าน Central IAM End-Session Endpoint:
+1. **Coordinated SSO Logout เมื่อ Spoke เกิด Idle Timeout (เฉพาะเซสชัน SSO):**
+   - เมื่อ Spoke App ตัดเซสชันเนื่องจาก Idle Timeout (ทั้งจาก Frontend Countdown หรือ Backend `401 X-Session-Expired: idle_timeout`) ห้ามทำแค่ลบ Token ฝั่ง Spoke แล้วหยุดอยู่ที่หน้า Login ของตนเอง **สำหรับผู้ใช้ที่ล็อกอินผ่าน SSO** (ส่วนผู้ใช้ที่ล็อกอินด้วย Local Account ต้องกลับไปที่หน้า `/login?reason=idle_timeout` ของ Spoke โดยตรง ไม่ส่งผ่าน CIAM)
+   - สำหรับเซสชัน SSO ให้ล้าง Session ภายใน Spoke แล้วส่งเบราว์เซอร์ผ่าน Central IAM End-Session Endpoint:
      ```text
      GET {ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url>
      ```
@@ -3448,7 +3481,7 @@ function idleTimeoutGuard(req, res, next) {
 2. **CORS Allowlist ที่รัดกุม:** ห้ามตั้ง `allow_origins=["*"]` คู่กับ `allow_credentials=True` เด็ดขาด ต้องระบุ Domain จริงของแอปเท่านั้น
 3. **Security Headers & Safe Errors:** เพิ่ม `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cache-Control: no-store` บนเส้นทาง Auth/Credentials และปิด Stack Trace ใน Error 500
 4. **API Inventory ใน `docs/blueprint/04-data-and-api.md` (API9):** ทุก Spoke ต้องบันทึกทะเบียน Endpoint ทั้งหมดพร้อม Role ขั้นต่ำและสถานะ (`ACTIVE` / `DEPRECATED`) และถอด Legacy/Debug Endpoint ที่เลิกใช้แล้วออกอย่างเป็นระบบ
-5. **Framework Compliance Handshake (`v2.18.0`):** เมื่อระบบลูกอัปเดตมาตรฐาน OWASP API Security Top 10 (2023) ครบถ้วนแล้ว ให้ส่ง `"framework_version": "2.18.0"` กลับมายัง CIAM
+5. **Framework Compliance Handshake (`v2.19.0`):** เมื่อระบบลูกอัปเดตมาตรฐาน OWASP API Security Top 10 (2023) และ Entry-Origin-Aware Logout ครบถ้วนแล้ว ให้ส่ง `"framework_version": "2.19.0"` กลับมายัง CIAM
 
 ### 16.6 ตัวอย่างการตั้งค่า Traefik / Reverse Proxy ด่านหน้า (Quick-Win Mitigation)
 ```yaml

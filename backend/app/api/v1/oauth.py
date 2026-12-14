@@ -2,7 +2,7 @@ import logging
 import secrets
 from datetime import datetime, timezone
 from typing import Optional, List
-from urllib.parse import urlencode, urlparse, parse_qs, urlunparse
+from urllib.parse import urlencode, urlparse, parse_qs, parse_qsl, urlunparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse, Response
@@ -632,9 +632,21 @@ def launch_portal_app(
     # 1. Dedicated Portal Launch URL (RFC 9700 Seamless SSO Initiation Bounce, e.g. /auth/start)
     if app.portal_launch_url:
         launch_target = app.portal_launch_url
-        if app.app_code == "wa_rdt2" and client_verified:
-            separator = "&" if "?" in launch_target else "?"
-            launch_target = f"{launch_target}{separator}vpn_verified=1"
+        parsed_launch = urlparse(launch_target)
+        launch_params = parse_qsl(parsed_launch.query, keep_blank_values=True)
+        existing_keys = {k for k, _ in launch_params}
+        if app.connector_type != "RDP" and app.app_code != "wa_rdt2" and "launch" not in existing_keys:
+            launch_params.append(("launch", "portal"))
+        if app.app_code == "wa_rdt2" and client_verified and "vpn_verified" not in existing_keys:
+            launch_params.append(("vpn_verified", "1"))
+        launch_target = urlunparse((
+            parsed_launch.scheme,
+            parsed_launch.netloc,
+            parsed_launch.path,
+            parsed_launch.params,
+            urlencode(launch_params),
+            parsed_launch.fragment,
+        ))
 
         logger.info(
             "Portal launch for user '%s' to app '%s' via configured portal_launch_url: %s",
@@ -708,7 +720,7 @@ def launch_portal_app(
 
     state = payload.state or f"ciam_launch_{secrets.token_hex(6)}"
     separator = "&" if "?" in (redirect_uri or "") else "?"
-    launch_url = f"{redirect_uri}{separator}code={code}&state={state}"
+    launch_url = f"{redirect_uri}{separator}code={code}&state={state}&launch=portal"
 
     return PortalLaunchResponse(
         status="SUCCESS",
@@ -769,6 +781,65 @@ def portal_exchange_code(
     )
 
 
+def _is_allowed_post_logout_redirect_uri(
+    uri: Optional[str],
+    db: Session,
+    client_id: Optional[str] = None,
+) -> bool:
+    """Validate post_logout_redirect_uri against registered Spoke origins to prevent Open Redirect."""
+    if not uri or not isinstance(uri, str):
+        return False
+    cleaned = uri.strip()
+    if not cleaned or any(ch in cleaned for ch in ("\r", "\n", "\x00")):
+        return False
+    if cleaned.startswith("/"):
+        return not cleaned.startswith("//") and "\\" not in cleaned
+
+    parsed = urlparse(cleaned)
+    scheme = (parsed.scheme or "").lower()
+    netloc = (parsed.netloc or "").lower()
+    if scheme not in ("http", "https") or not netloc:
+        return False
+
+    allowed_origins = set()
+    frontend_url = getattr(settings, "FRONTEND_URL", "") or ""
+    if frontend_url:
+        fp = urlparse(frontend_url.strip())
+        if fp.scheme in ("http", "https") and fp.netloc:
+            allowed_origins.add((fp.scheme.lower(), fp.netloc.lower()))
+
+    query = db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True)
+    if client_id:
+        matched_app = query.filter(ConnectedApplication.client_id == client_id).all()
+        apps = matched_app if matched_app else query.all()
+    else:
+        apps = query.all()
+
+    for app_row in apps:
+        candidates = []
+        if app_row.base_url:
+            candidates.append(app_row.base_url.strip())
+        if app_row.portal_launch_url:
+            candidates.append(app_row.portal_launch_url.strip())
+        if app_row.redirect_uris:
+            candidates.extend(u.strip() for u in app_row.redirect_uris.split(",") if u.strip())
+        for cand in candidates:
+            cp = urlparse(cand)
+            if cp.scheme in ("http", "https") and cp.netloc:
+                allowed_origins.add((cp.scheme.lower(), cp.netloc.lower()))
+
+    if (scheme, netloc) in allowed_origins:
+        return True
+
+    if (
+        getattr(settings, "ENVIRONMENT", "development").lower() != "production"
+        and (parsed.hostname or "").lower() in ("localhost", "127.0.0.1")
+    ):
+        return True
+
+    return False
+
+
 @router.get("/logout")
 @router.post("/logout")
 def oidc_end_session_logout(
@@ -777,7 +848,9 @@ def oidc_end_session_logout(
     client_id: Optional[str] = Query(None, description="Optional OIDC client_id"),
     state: Optional[str] = Query(None, description="Optional state parameter"),
     full_logout: Optional[str] = Query(None, description="Set '1' to force full CIAM logout"),
+    return_to_portal: Optional[str] = Query(None, description="Set '1' when returning from a portal-launched Spoke App"),
     reason: Optional[str] = Query(None, description="Logout reason e.g. 'idle_timeout'"),
+    db: Session = Depends(get_db),
 ):
     """
     OIDC RP-Initiated Logout (End-Session) Endpoint.
@@ -786,13 +859,21 @@ def oidc_end_session_logout(
     """
     params = {}
     if post_logout_redirect_uri:
-        params["post_logout_redirect_uri"] = post_logout_redirect_uri
+        if _is_allowed_post_logout_redirect_uri(post_logout_redirect_uri, db=db, client_id=client_id):
+            params["post_logout_redirect_uri"] = post_logout_redirect_uri.strip()
+        else:
+            logger.warning(
+                "Rejected untrusted post_logout_redirect_uri in /oauth/logout: %s",
+                post_logout_redirect_uri,
+            )
     if client_id:
         params["client_id"] = client_id
     if state:
         params["state"] = state
     if full_logout:
         params["full_logout"] = full_logout
+    if return_to_portal == "1":
+        params["return_to_portal"] = "1"
     if reason:
         params["reason"] = reason
 

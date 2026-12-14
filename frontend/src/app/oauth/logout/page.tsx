@@ -17,12 +17,18 @@ function OAuthLogoutContent() {
     searchParams.get("redirect_uri") ||
     "";
   const fullLogout = searchParams.get("full_logout") === "1";
+  const returnToPortal = searchParams.get("return_to_portal") === "1";
   const reason = (searchParams.get("reason") || "").trim().toLowerCase();
   const [statusMode, setStatusMode] = useState<"portal" | "full_logout" | "idle_timeout">("portal");
 
   useEffect(() => {
     const sessionCheck = checkSessionExpiration();
     const isIdleTimeout = reason === "idle_timeout" || sessionCheck.reason === "idle_timeout";
+    const hasSafeRedirectUri =
+      Boolean(postLogoutRedirectUri) &&
+      (postLogoutRedirectUri.startsWith("http://") ||
+        postLogoutRedirectUri.startsWith("https://") ||
+        (postLogoutRedirectUri.startsWith("/") && !postLogoutRedirectUri.startsWith("//")));
 
     // Full sign-out if explicitly requested, idle-timed out, or CIAM session is expired/missing
     if (fullLogout || isIdleTimeout || sessionCheck.expired) {
@@ -30,40 +36,34 @@ function OAuthLogoutContent() {
       revokeServerSessionBestEffort(isIdleTimeout ? "idle_timeout" : "manual");
       clearSessionStorage();
       const timer = setTimeout(() => {
-        if (
-          postLogoutRedirectUri &&
-          (postLogoutRedirectUri.startsWith("http://") ||
-            postLogoutRedirectUri.startsWith("https://") ||
-            postLogoutRedirectUri.startsWith("/"))
-        ) {
+        if (hasSafeRedirectUri) {
           window.location.replace(postLogoutRedirectUri);
         } else if (isIdleTimeout) {
           router.replace("/login?expired=1&reason=idle_timeout");
         } else {
           router.replace("/login");
         }
-      }, 300);
+      }, 250);
       return () => clearTimeout(timer);
     }
 
-    // Standard manual logout from a Spoke App within active 30-min CIAM window:
-    // Keep CIAM session without extending an expired one and return to /portal or post_logout_redirect_uri
-    setStatusMode("portal");
-    const timer = setTimeout(() => {
-      if (
-        postLogoutRedirectUri &&
-        (postLogoutRedirectUri.startsWith("http://") ||
-          postLogoutRedirectUri.startsWith("https://") ||
-          postLogoutRedirectUri.startsWith("/"))
-      ) {
-        window.location.replace(postLogoutRedirectUri);
-      } else {
+    // Active CIAM session within 30-min window:
+    // Return to /portal ONLY when explicitly requested via return_to_portal=1 (or when no redirect URI is given)
+    if (returnToPortal || !hasSafeRedirectUri) {
+      setStatusMode("portal");
+      const timer = setTimeout(() => {
         router.replace("/portal");
-      }
+      }, 250);
+      return () => clearTimeout(timer);
+    }
+
+    setStatusMode("full_logout");
+    const timer = setTimeout(() => {
+      window.location.replace(postLogoutRedirectUri);
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [postLogoutRedirectUri, fullLogout, reason, router]);
+  }, [postLogoutRedirectUri, fullLogout, returnToPortal, reason, router]);
 
   return (
     <div className="min-h-[100dvh] bg-gradient-to-br from-[#070d1e] via-[#0b1426] to-[#0f2347] flex flex-col items-center justify-center px-4 py-6 text-slate-100">
