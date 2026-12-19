@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 19 ธันวาคม 2026 (Local Time: 22:40 ICT)  
+> **Date Updated:** 19 ธันวาคม 2026 (Local Time: 23:05 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -2136,11 +2136,13 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 19 ธันวาคม 2026 (Local Time: 22:40 ICT)  
+> **ปรับปรุงล่าสุด:** 19 ธันวาคม 2026 (Local Time: 23:05 ICT)  
 > **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 86: Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `e980876` — `feat(ad-cluster): add multi-VPN monitoring, header AD1/AD2/SAP pills, and verified smart failover` (Sprint 86)
+  - `89f66cd` — `docs(handoff): record Sprint 84-85 commits (604b868, d3ab72f) and next session roadmap`
   - `d3ab72f` — `feat(dashboard): add SSO Spoke Framework compliance summary and version breakdown` (Sprint 85)
   - `604b868` — `feat(oauth,spec): enforce entry-origin-aware logout and strict local isolation (v2.19.0)` (Sprint 84)
   - `a704290` — `docs(handoff): record Sprint 83 commit ee8e4bd and next session roadmap`
@@ -2152,16 +2154,16 @@ docker compose up -d api web
   - **QMS (`D:\Python\Qms\QMS`, branch `Sec1-new`):** เพิ่ม `auth_method` + `launch_origin` ใน JWT และ `sso_launch_origin` ฝั่ง Client (`node --test test/phase6V215Compliance.test.js` ผ่าน 8/8, `vite build` ผ่าน)
   - **PettyCash (`D:\Python\Pettycash`, branch `Sec1`):** อัปเกรด `v2.19.0` Entry-Origin-Aware Logout (`manage.py test` ผ่าน 70/70)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 85 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **148/148 tests (100% Passed)** (รวม `test_dashboard_summary_sso_framework_compliance` และ `test_portal_launch_appends_launch_portal_and_logout_validates_redirect_uri`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 86 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **154/154 tests (100% Passed)** (รวม `test_ad_cluster_failover_and_monitoring.py`, `test_daily_email_digest.py`, `test_dashboard_summary_sso_framework_compliance`, และ `test_portal_launch_appends_launch_portal_and_logout_validates_redirect_uri`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Central-IAM (`d3ab72f`) บน Production VPS (`/var/www/Ciam`):**
-   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วตรวจสอบ Live บน Dashboard (`/`) ว่าแผง **ความสอดคล้องของ Spoke Framework (SSO Apps)** แสดงจำนวน `X/Y ระบบ` และเวอร์ชันจริงของแต่ละ Spoke ถูกต้อง
+1. **Deploy Central-IAM (`e980876`) บน Production VPS (`/var/www/Ciam`) & Live Failover Drill:**
+   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วตรวจสอบ Live บน Header (`AD1`, `AD2`, `SAP`), หน้า `/settings` ตารางรายโหนด, รายงาน Telegram/Daily Digest และทดสอบสลับ Failover จริง (ปิด Primary `:3100` ชั่วคราวเพื่อยืนยันว่า Login สลับไป `:3101` อัตโนมัติ, Audit Log บันทึก `ACTIVE_DIRECTORY_FAILOVER`, และ Telegram แจ้ง `DEGRADED`)
 2. **Deploy IRM (`1fb5f0d`) บน Production VPS (`/var/www/Irm`):**
    - ใช้ชื่อ Service **`irm-backend`** และ **`irm-frontend`** (ตาม `docker-compose.yml`) แล้วทดสอบ End-to-End ครบ 3 กรณี: Local Login ➔ `/login`, Direct SSO ➔ `full_logout=1` ➔ `/login`, และ Portal Launch (`?launch=portal`) ➔ `return_to_portal=1` ➔ `/portal`
 3. **Commit, Push และ Deploy การแก้ไข `v2.19.0` Logout ของ APEX, QMS และ PettyCash + Rollout ระบบลูกที่เหลือ:**
@@ -2169,7 +2171,7 @@ docker compose up -d api web
    - กระจายมาตรฐาน Spoke Spec `v2.19.0` ให้ระบบลูกอื่นที่เหลือ (MTPulse, QOL, FleetSys) เพื่อให้ Dashboard Compliance แสดงครบทุก SSO Spoke
 4. **Pending Cleanup & Ongoing Infra Roadmap:**
    - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจาก Edit Modal ใน `frontend/src/app/applications/page.tsx` (ตามหลัก Single Source of Truth) หรือทำ Push/Pull Policy ลง Spoke จริง
-   - เพิ่ม URL ช่องทาง VPN สำรองในแผง **Redundant AD Gateway & Multi-VPN Cluster** หน้า `/settings` เมื่อพร้อม และสำรวจ **SAP B1 Web Client** / **Apache Guacamole** สำหรับ `WA-RDT2`
+   - สำรวจ **SAP B1 Web Client** / **Apache Guacamole** สำหรับ `WA-RDT2`
 
 ---
 
