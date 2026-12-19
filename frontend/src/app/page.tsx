@@ -27,11 +27,12 @@ import {
   CheckCircle,
   XCircle,
 } from "lucide-react";
-import { ciamApi, DashboardSummary, ConnectedApp } from "@/lib/api";
+import { ciamApi, DashboardSummary, ConnectedApp, LiveHealthSnapshot } from "@/lib/api";
 
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [apps, setApps] = useState<ConnectedApp[]>([]);
+  const [liveHealth, setLiveHealth] = useState<LiveHealthSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -42,12 +43,16 @@ export default function DashboardPage() {
   const fetchDashboardData = async () => {
     try {
       setRefreshing(true);
-      const [summaryRes, appsRes] = await Promise.all([
+      const [summaryRes, appsRes, healthRes] = await Promise.all([
         ciamApi.getDashboardSummary(),
         ciamApi.getApplications(),
+        ciamApi.getHealthMonitorStatus().catch(() => null),
       ]);
       setData(summaryRes);
       setApps(appsRes);
+      if (healthRes?.live_health) {
+        setLiveHealth(healthRes.live_health);
+      }
     } catch (err) {
       console.error("Dashboard fetch error:", err);
     } finally {
@@ -928,24 +933,63 @@ export default function DashboardPage() {
 
       {/* Security Architecture & AD Gateway Overview Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {/* Card 1: AD Sync Agent Gateway */}
+        {/* Card 1: AD Sync Agent Gateway Cluster (Live) */}
         <div className="bg-white p-3.5 rounded-lg border border-slate-300 shadow-2xs space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center space-x-1.5 text-xs font-bold text-slate-900">
-              <Server className="w-4 h-4 text-emerald-600" />
-              <span>AD Sync Agent Gateway</span>
-            </span>
-            <span className="px-2 py-0.2 text-[10px] bg-emerald-100 text-emerald-900 border border-emerald-300 rounded font-bold">
-              ONLINE
-            </span>
-          </div>
-          <p className="text-xs text-slate-600 font-medium leading-relaxed">
-            เชื่อมต่อกับ Active Directory Domain Controller (wa.net) ผ่าน Security Gateway พอร์ต 3100
-          </p>
-          <div className="text-[11px] font-mono text-slate-700 bg-slate-50 p-1.5 rounded border border-slate-200 flex justify-between">
-            <span>Gateway Host:</span>
-            <span className="text-blue-700 font-bold">http://172.18.0.1:3100</span>
-          </div>
+          {(() => {
+            const adInfo = liveHealth?.ad_sync_agent;
+            const adServers = adInfo?.servers || [];
+            const clusterStatus = adInfo?.cluster_status || (adInfo ? (adInfo.is_online ? "ONLINE" : "OFFLINE") : "CHECKING");
+            const onlineCnt = adInfo?.online_count ?? (adInfo?.is_online ? 1 : 0);
+            const totalCnt = adInfo?.total_count ?? (adServers.length || 1);
+            const badgeCls =
+              clusterStatus === "ONLINE"
+                ? "bg-emerald-100 text-emerald-900 border-emerald-300"
+                : clusterStatus === "DEGRADED"
+                ? "bg-amber-100 text-amber-900 border-amber-300"
+                : clusterStatus === "OFFLINE"
+                ? "bg-rose-100 text-rose-900 border-rose-300"
+                : "bg-slate-100 text-slate-600 border-slate-300";
+            return (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center space-x-1.5 text-xs font-bold text-slate-900">
+                    <Server className="w-4 h-4 text-emerald-600" />
+                    <span>AD Sync Agent Gateway</span>
+                  </span>
+                  <span className={`px-2 py-0.2 text-[10px] border rounded font-bold ${badgeCls}`}>
+                    {clusterStatus === "CHECKING" ? "CHECKING..." : `${clusterStatus} ${onlineCnt}/${totalCnt}`}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 font-medium leading-relaxed">
+                  เชื่อมต่อกับ Active Directory Domain Controller (wa.net) พร้อม Smart Failover ข้ามช่องทาง VPN
+                </p>
+                <div className="space-y-1">
+                  {adServers.length > 0 ? (
+                    adServers.map((node, idx) => (
+                      <div
+                        key={node.id || idx}
+                        className="text-[11px] font-mono text-slate-700 bg-slate-50 px-2 py-1 rounded border border-slate-200 flex items-center justify-between gap-2"
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${node.is_online ? "bg-emerald-500" : "bg-rose-500"}`}></span>
+                          <span className="font-bold text-slate-900">{node.short_label || `AD${idx + 1}`}:</span>
+                          <span className="text-blue-700 font-bold truncate">{node.url}</span>
+                        </span>
+                        <span className={`text-[10px] font-bold shrink-0 ${node.is_online ? "text-emerald-700" : "text-rose-700"}`}>
+                          {node.is_online ? `${node.latency_ms}ms` : "OFF"}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-[11px] font-mono text-slate-700 bg-slate-50 p-1.5 rounded border border-slate-200 flex justify-between">
+                      <span>Gateway Host:</span>
+                      <span className="text-blue-700 font-bold">{adInfo?.base_url || "กำลังตรวจสอบ..."}</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         {/* Card 2: Single Sign-On Infrastructure */}

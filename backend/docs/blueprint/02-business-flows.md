@@ -24,8 +24,8 @@ sequenceDiagram
     alt บัญชี Local Admin / PORTAL_USER ใน DB
         BE->>BE: verify_password (bcrypt) + Check Lockout / 90-day Expiry
     else บัญชีพนักงานองค์กร (AD)
-        BE->>AD: POST /api/v2/login (Failover across cluster)
-        AD-->>BE: Authenticated User Profile
+        BE->>AD: authenticate_via_ad_gateway_cluster (POST /api/v2/login + Smart Failover AD1 -> AD2...)
+        AD-->>BE: Authenticated User Profile (หรือหยุดทันทีเมื่อรหัสผิด 401/403 User Lockout)
     end
     BE-->>FE: JWT Access Token + User Metadata (is_ad_user, role, must_change_password)
     Note over FE: PORTAL_USER -> /portal | Admin -> /portal (พร้อมปุ่ม Admin Console)
@@ -122,8 +122,8 @@ flowchart TD
 
 ## 5. Hybrid Operations Alerting (AD / SAP / Daily Digest / Web Push)
 
-- **AD & SAP Real-Time Monitor (`scheduler.py` + `telegram_service.py`):** ตรวจสอบ AD Gateway ตาม Interval (ค่าเริ่มต้น 60s) และ SAP B1 Service Layer (ค่าเริ่มต้น 300s) พร้อม Anti-Flapping Retry (2.5s) เมื่อล่มแจ้งทันที (`OFFLINE_IMMEDIATE`) → แจ้งเตือนซ้ำรายชั่วโมง (`OFFLINE_REMINDER`) → แจ้งกู้คืนพร้อม Downtime (`ONLINE_RECOVERED`)
-- **Daily Email Digest (`daily_digest_service.py`):** ส่งสรุปรายวันเวลา 07:00 น. กรองผู้ส่ง/ผู้รับที่ Disabled และบล็อกโดเมนที่ส่งออกไม่ได้ (`.local`, `.internal` ฯลฯ) พร้อมรายงานบัญชีผี (`AD_GHOST` และ `HR_GHOST`), สถานะและเวอร์ชัน Spoke Framework จริงของแต่ละระบบลูก (`LATEST` / `OUTDATED` / `UNKNOWN` / `Native Infra` เทียบกับ `CURRENT_SPOKE_FRAMEWORK_VERSION`), และสรุปทุกความเคลื่อนไหวของบัญชีในรอบ 24 ชม. (สร้างใหม่, ปิดใช้งาน/ลาออก, เปิดใช้งานคืน, ควบคุมสิทธิ์)
+- **AD Cluster Multi-VPN & SAP Real-Time Monitor (`scheduler.py` + `telegram_service.py` + `ad_proxy.py`):** ตรวจสอบ **ทุกช่องทาง** ใน AD Gateway Cluster พร้อมกันแบบ Concurrent (`probe_ad_gateway_cluster` แยก State Machine รายโหนด `AD1`, `AD2`, ... อิสระจากกัน) และ SAP B1 Service Layer (ค่าเริ่มต้น 300s พร้อม Anti-Flapping Retry 2.5s) สถานะคลัสเตอร์แบ่งเป็น `ONLINE` (ครบทุกช่องทาง), `DEGRADED` (บางช่องทางขัดข้องแต่ยังทำงานผ่าน Failover), และ `OFFLINE` (ขัดข้องทั้งหมด) เมื่อโหนดใดล่มแจ้งทันที (`OFFLINE_IMMEDIATE` พร้อมระบุชื่อโหนดและสถานะ Failover) → แจ้งเตือนซ้ำรายชั่วโมง (`OFFLINE_REMINDER`) → แจ้งกู้คืนพร้อม Downtime (`ONLINE_RECOVERED`) และแสดงป้ายสถานะสดรายโหนด (`AD1`, `AD2`, ..., `SAP`) บน Top Header Bar
+- **Daily Email Digest (`daily_digest_service.py`):** ส่งสรุปรายวันเวลา 07:00 น. กรองผู้ส่ง/ผู้รับที่ Disabled และบล็อกโดเมนที่ส่งออกไม่ได้ (`.local`, `.internal` ฯลฯ) พร้อมรายงานสถานะรายโหนดของ AD Gateway Cluster (`AD1`, `AD2`, ...), บัญชีผี (`AD_GHOST` และ `HR_GHOST`), สถานะและเวอร์ชัน Spoke Framework จริงของแต่ละระบบลูก (`LATEST` / `OUTDATED` / `UNKNOWN` / `Native Infra` เทียบกับ `CURRENT_SPOKE_FRAMEWORK_VERSION`), และสรุปทุกความเคลื่อนไหวของบัญชีในรอบ 24 ชม. (สร้างใหม่, ปิดใช้งาน/ลาออก, เปิดใช้งานคืน, ควบคุมสิทธิ์)
 - **Web Push & Notification Inbox (`web_push_service.py`, `sw.js`, `webPush.ts`):** เข้ารหัส Payload มาตรฐาน RFC 8291 (`aes128gcm`) + VAPID ES256 (RFC 8292) ส่งแจ้งเตือนด้วย `Urgency: high` และ Non-Collapsing `tag` พร้อมแนบ `unread_count` ไปยัง Service Worker (`sw.js`) เพื่อแสดง Banner + สั่นเตือน + อัปเดตตัวเลข App Icon Badge (`setAppBadge`), บันทึก Notification Inbox และตัด Subscription ที่ตอบกลับ `404`/`410` อัตโนมัติ (จำกัด Push Endpoint ด้วย Vendor Allowlist, ป้องกัน BOLA บน Inbox, และซิงก์สถานะอุปกรณ์จริงกับ `/subscriptions/me`)
 
 ---

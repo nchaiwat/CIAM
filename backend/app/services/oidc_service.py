@@ -142,110 +142,22 @@ def verify_employee_credentials(
     ad_auth_success = False
     ad_err_msg = ""
 
-    # Live AD Gateway verification per ADAuthen.md & Spoke Specification
-    import httpx
-    from app.models.application import ConnectedApplication
-    from app.connectors.ad_proxy import get_ad_gateway_candidates, get_ad_gateway_cluster_config
+    # Live AD Gateway verification via shared Cluster Smart Failover engine
+    from app.connectors.ad_proxy import authenticate_via_ad_gateway_cluster
 
-    ad_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == "ad").first()
-    url_candidates = get_ad_gateway_candidates(db, primary_override=ad_app.base_url if ad_app else None)
-    cluster_cfg = get_ad_gateway_cluster_config(db)
-    timeout_map = {s["url"]: float(s.get("timeout_seconds") or 3.5) for s in cluster_cfg.get("servers", [])}
-
-    primary_app_id = (ad_app.client_id if ad_app and ad_app.client_id else settings.AD_APP_ID) or "CIAM"
-    primary_secret = (ad_app.client_secret or ad_app.api_key if ad_app else None) or settings.AD_SECRET_KEY
-    origin_ip = (ad_app.sap_company_db if ad_app and ad_app.sap_company_db else None) or getattr(settings, "AD_ORIGIN_IP", "157.173.219.153")
-
-    utc_timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    try:
-        for ad_base_candidate in url_candidates:
-            ad_url = f"{ad_base_candidate}/api/v2/login"
-            req_timeout = timeout_map.get(ad_base_candidate, 3.5)
-            payload = {
-                "app_id": primary_app_id,
-                "app_name": primary_app_id,
-                "secret_key": primary_secret,
-                "username": clean_username,
-                "password": password,
-                "timestamp": utc_timestamp
-            }
-            headers = {
-                "Content-Type": "application/json",
-                "X-Forwarded-For": origin_ip,
-                "x-forwarded-for": origin_ip,
-                "X-Request-Timestamp": utc_timestamp,
-                "X-Timestamp": utc_timestamp,
-                "timestamp": utc_timestamp,
-                "X-App-Id": primary_app_id,
-                "x-app-id": primary_app_id,
-                "X-Secret-Key": primary_secret,
-                "x-secret-key": primary_secret,
-                "X-Management-API-Key": primary_secret,
-                "x-management-api-key": primary_secret,
-            }
-            try:
-                with httpx.Client(timeout=req_timeout) as client:
-                    resp = client.post(ad_url, json=payload, headers=headers)
-                if resp.status_code == 200:
-                    resp_data = resp.json()
-                    is_ok = (
-                        resp_data.get("status") in ["success", "OK", True]
-                        or resp_data.get("authenticated", False)
-                        or ("data" in resp_data and not resp_data.get("error"))
-                    )
-                    if is_ok and not resp_data.get("error"):
-                        ad_auth_success = True
-                        break
-                    else:
-                        ad_err_msg = resp_data.get("message") or resp_data.get("error") or "Invalid credentials"
-                        break  # AD explicitly rejected credentials
-                elif resp.status_code in (400, 401, 403, 404, 422):
-                    try:
-                        ad_err_msg = resp.json().get("message", f"HTTP {resp.status_code}")
-                    except Exception:
-                        ad_err_msg = f"HTTP {resp.status_code}"
-                    break  # Smart failover: stop on credential/policy failure
-                else:
-                    try:
-                        ad_err_msg = resp.json().get("message", f"HTTP {resp.status_code}")
-                    except Exception:
-                        ad_err_msg = f"HTTP {resp.status_code}"
-                    continue  # 5xx error -> failover to backup channel
-            except Exception as probe_ex:
-                ad_err_msg = str(probe_ex)
-                continue
-    except Exception as e:
-        logger.error("Failed to connect to AD Gateway at %s: %s", url_candidates, e)
-
-    # Fail-safe Direct LDAP Bind Fallback (per HANDOFF.md Section 1)
-    if not ad_auth_success:
-        try:
-            import ldap3
-            ad_host = getattr(settings, "AD_HOST", "172.18.0.1")
-            domain = "wa.net"
-            ldap_candidates = [
-                f"{clean_username}@{domain}",
-                f"WA\\{clean_username}",
-                clean_username
-            ]
-            server = ldap3.Server(ad_host, port=389, connect_timeout=2)
-            for upn_user in ldap_candidates:
-                try:
-                    ldap_conn = ldap3.Connection(server, user=upn_user, password=password, auto_bind=False)
-                    if ldap_conn.bind():
-                        ad_auth_success = True
-                        logger.info("Direct LDAP Bind succeeded in OIDC SSO for user '%s' via %s", clean_username, upn_user)
-                        ldap_conn.unbind()
-                        break
-                except Exception as bind_err:
-                    logger.debug("OIDC LDAP bind candidate '%s' error: %s", upn_user, bind_err)
-        except Exception as ldap_probe_err:
-            logger.debug("OIDC Direct LDAP probe exception: %s", ldap_probe_err)
+    ad_result = authenticate_via_ad_gateway_cluster(db, clean_username, password)
+    ad_auth_success = bool(ad_result.get("authenticated"))
+    ad_err_msg = ad_result.get("error_detail") or ""
+    ad_credential_rejected = bool(ad_result.get("credential_rejected"))
 
     # Development / Test mode simulation fallback (when live AD is unreachable in local dev / pytest)
     if not ad_auth_success:
-        if password in ["admin123", "password", "windowasia2026", clean_username, username]:
+        is_prod = getattr(settings, "ENVIRONMENT", "development").lower() == "production"
+        if (
+            not is_prod
+            and not ad_credential_rejected
+            and password in ["admin123", "password", "windowasia2026", clean_username, username]
+        ):
             ad_auth_success = True
             logger.info("Development simulation fallback accepted credentials for user '%s'", clean_username)
         else:

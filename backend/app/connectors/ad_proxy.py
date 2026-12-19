@@ -1,3 +1,4 @@
+import asyncio
 import time
 import uuid
 import logging
@@ -230,6 +231,484 @@ async def ping_ad_gateway_server(
         "message": health.message,
     }
 
+
+def build_ad_proxy_connector(db: Session, primary_override: Optional[str] = None) -> "AdProxyConnector":
+    """Instantiate AdProxyConnector wired with the full AD Gateway cluster failover list and PATCH guardrail."""
+    from app.models.application import ConnectedApplication
+
+    ad_app = db.query(ConnectedApplication).filter(func.lower(ConnectedApplication.app_code) == "ad").first()
+    cluster_cfg = get_ad_gateway_cluster_config(db)
+    candidates = get_ad_gateway_candidates(
+        db,
+        primary_override=primary_override or (ad_app.base_url if ad_app else None),
+    )
+    enabled_servers = [s for s in cluster_cfg.get("servers", []) if s.get("enabled")]
+    primary_timeout = float(enabled_servers[0].get("timeout_seconds") or 3.5) if enabled_servers else 3.5
+
+    primary_url = candidates[0] if candidates else DEFAULT_AD_GATEWAY_URL
+    fallback_urls = candidates[1:] if len(candidates) > 1 else []
+    return AdProxyConnector(
+        base_url=primary_url,
+        api_key=(ad_app.api_key if ad_app and ad_app.api_key else None),
+        secret_key=(ad_app.client_secret if ad_app and ad_app.client_secret else None),
+        allow_status_patch=bool(cluster_cfg.get("allow_status_patch", False)),
+        origin_ip=(ad_app.sap_company_db if ad_app and ad_app.sap_company_db else None),
+        fallback_urls=fallback_urls,
+        preserve_custom_url=True,
+        timeout_seconds=primary_timeout,
+    )
+
+
+async def probe_ad_gateway_cluster(db: Session) -> Dict[str, Any]:
+    """Concurrently probe every enabled AD Gateway / VPN node in the cluster without failing over per-node."""
+    from app.models.application import ConnectedApplication
+
+    ad_app = db.query(ConnectedApplication).filter(func.lower(ConnectedApplication.app_code) == "ad").first()
+    api_key = ad_app.api_key if ad_app else None
+    secret_key = ad_app.client_secret if ad_app else None
+    origin_ip = ad_app.sap_company_db if ad_app else None
+
+    cluster_cfg = get_ad_gateway_cluster_config(db)
+    all_servers = cluster_cfg.get("servers", [])
+    enabled_servers = [s for s in all_servers if s.get("enabled")]
+    if not enabled_servers and all_servers:
+        enabled_servers = all_servers[:1]
+
+    raw_results = await asyncio.gather(*[
+        ping_ad_gateway_server(srv, api_key=api_key, secret_key=secret_key, origin_ip=origin_ip)
+        for srv in enabled_servers
+    ])
+
+    node_results: List[Dict[str, Any]] = []
+    for idx, (srv, res) in enumerate(zip(enabled_servers, raw_results)):
+        enriched = dict(res)
+        enriched["short_label"] = f"AD{idx + 1}"
+        enriched["priority"] = int(srv.get("priority") or (idx + 1))
+        enriched["is_primary"] = idx == 0
+        enriched["role_label"] = "PRIMARY" if idx == 0 else f"FAILOVER #{idx}"
+        node_results.append(enriched)
+
+    total_count = len(node_results)
+    online_count = sum(1 for r in node_results if r.get("is_online"))
+    offline_count = total_count - online_count
+    any_online = online_count > 0
+    all_online = total_count > 0 and online_count == total_count
+    cluster_status = "ONLINE" if all_online else ("DEGRADED" if any_online else "OFFLINE")
+    active_node = next((r for r in node_results if r.get("is_online")), None)
+    if active_node is None:
+        active_node = node_results[0] if node_results else {
+            "id": "primary-tunnel",
+            "name": "Primary AD Gateway",
+            "url": DEFAULT_AD_GATEWAY_URL,
+            "channel_type": "SSH_TUNNEL",
+            "enabled": True,
+            "is_online": False,
+            "latency_ms": 0,
+            "message": "ไม่มี AD Gateway ที่เปิดใช้งาน",
+            "short_label": "AD1",
+            "priority": 1,
+            "is_primary": True,
+            "role_label": "PRIMARY",
+        }
+
+    if all_online:
+        summary_message = f"ONLINE {online_count}/{total_count} ช่องทาง (Primary: {active_node['url']})"
+    elif any_online:
+        offline_labels = ", ".join(r["short_label"] for r in node_results if not r.get("is_online"))
+        summary_message = (
+            f"DEGRADED {online_count}/{total_count} ช่องทาง "
+            f"(ทำงานผ่าน {active_node['short_label']} {active_node['role_label']} • ขัดข้อง: {offline_labels})"
+        )
+    else:
+        summary_message = f"OFFLINE ทุกช่องทาง (0/{total_count} ช่องทางตอบสนอง)"
+
+    return {
+        "servers": node_results,
+        "online_count": online_count,
+        "offline_count": offline_count,
+        "total_count": total_count,
+        "any_online": any_online,
+        "all_online": all_online,
+        "cluster_status": cluster_status,
+        "active_node": active_node,
+        "summary_message": summary_message,
+    }
+
+
+def authenticate_via_ad_gateway_cluster(db: Session, username: str, password: str) -> Dict[str, Any]:
+    """
+    Authenticate a user against the AD Gateway cluster using Smart Failover.
+    - Fails over across enabled servers on connection/timeout/5xx/404/408/429 and gateway-level auth/proxy errors.
+    - Stops immediately on user credential/account rejections so AD bad-password lockout is not doubled.
+    - Falls back to Direct LDAP Bind ONLY when no gateway explicitly rejected the user's credentials.
+    """
+    from urllib.parse import urlparse
+    from app.models.application import ConnectedApplication
+
+    clean_username = (username or "").strip()
+    ad_app = db.query(ConnectedApplication).filter(func.lower(ConnectedApplication.app_code) == "ad").first()
+    cluster_cfg = get_ad_gateway_cluster_config(db)
+
+    all_servers = cluster_cfg.get("servers", [])
+    disabled_urls = {s["url"].lower() for s in all_servers if not s.get("enabled")}
+    ordered_servers: List[Dict[str, Any]] = []
+    seen_urls: set = set()
+
+    for idx, srv in enumerate(all_servers):
+        if not srv.get("enabled"):
+            continue
+        url = _clean_gateway_url(srv.get("url"))
+        if not url or url.lower() in seen_urls:
+            continue
+        seen_urls.add(url.lower())
+        ordered_servers.append({
+            "id": str(srv.get("id") or f"ad-gw-{idx + 1}"),
+            "name": str(srv.get("name") or f"AD Gateway #{idx + 1}").strip(),
+            "url": url,
+            "priority": int(srv.get("priority") or (idx + 1)),
+            "timeout_seconds": max(1.0, min(15.0, float(srv.get("timeout_seconds") or 3.5))),
+            "channel_type": str(srv.get("channel_type") or "VPN_CHANNEL").upper(),
+        })
+
+    primary_override = _clean_gateway_url(ad_app.base_url if ad_app else None)
+    if (
+        primary_override
+        and primary_override.lower() not in seen_urls
+        and primary_override.lower() not in disabled_urls
+        and "192.168." not in primary_override
+    ):
+        seen_urls.add(primary_override.lower())
+        ordered_servers.append({
+            "id": "primary-override",
+            "name": "AD Gateway (App Base URL)",
+            "url": primary_override,
+            "priority": len(ordered_servers) + 1,
+            "timeout_seconds": 3.5,
+            "channel_type": "SSH_TUNNEL",
+        })
+
+    if not ordered_servers:
+        for idx, u in enumerate(get_ad_gateway_candidates(db, primary_override=primary_override)):
+            ordered_servers.append({
+                "id": f"ad-fallback-{idx + 1}",
+                "name": f"AD Gateway #{idx + 1}",
+                "url": u,
+                "priority": idx + 1,
+                "timeout_seconds": 3.5,
+                "channel_type": "SSH_TUNNEL",
+            })
+
+    ad_app_id = (ad_app.client_id if ad_app and ad_app.client_id else None) or getattr(settings, "AD_APP_ID", "CIAM") or "CIAM"
+    ad_secret = (
+        (ad_app.client_secret or ad_app.api_key) if ad_app else None
+    ) or getattr(settings, "AD_SECRET_KEY", None) or "aa0a27f191208cbe6543c88636d18ff40b9bea422dfc51d426bf920ca54c1823"
+    origin_ip = (ad_app.sap_company_db if ad_app and ad_app.sap_company_db else None) or getattr(settings, "AD_ORIGIN_IP", "157.173.219.153")
+    utc_timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    probe_logs: List[Dict[str, Any]] = []
+    authenticated = False
+    credential_rejected = False
+    auth_mode = "ACTIVE_DIRECTORY_AUTH"
+    gateway_url: Optional[str] = None
+    gateway_name: Optional[str] = None
+    gateway_id: Optional[str] = None
+    failover_used = False
+    error_detail = ""
+
+    gateway_auth_error_keywords = (
+        "management key",
+        "secret_key",
+        "secret key",
+        "invalid app_id",
+        "app_id",
+        "api_key",
+        "unauthorized app",
+    )
+    user_account_403_keywords = (
+        "disabled",
+        "locked",
+        "expired",
+        "inactive",
+        "ระงับ",
+        "ปิดใช้งาน",
+    )
+    gateway_400_keywords = (
+        "missing app_id",
+        "invalid timestamp",
+    )
+
+    for idx, srv in enumerate(ordered_servers):
+        ad_base_candidate = srv["url"]
+        ad_url = f"{ad_base_candidate}/api/v2/login"
+        req_timeout = srv["timeout_seconds"]
+        payload = {
+            "app_id": ad_app_id,
+            "app_name": ad_app_id,
+            "secret_key": ad_secret,
+            "username": clean_username,
+            "password": password,
+            "timestamp": utc_timestamp,
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "X-Forwarded-For": origin_ip,
+            "x-forwarded-for": origin_ip,
+            "X-Request-Timestamp": utc_timestamp,
+            "X-Timestamp": utc_timestamp,
+            "timestamp": utc_timestamp,
+            "X-App-Id": ad_app_id,
+            "x-app-id": ad_app_id,
+            "X-App-Name": ad_app_id,
+            "x-app-name": ad_app_id,
+            "X-Secret-Key": ad_secret,
+            "x-secret-key": ad_secret,
+            "X-Management-API-Key": ad_secret,
+            "x-management-api-key": ad_secret,
+        }
+
+        t0 = time.time()
+        try:
+            with httpx.Client(timeout=req_timeout) as client:
+                ad_resp = client.post(ad_url, json=payload, headers=headers)
+            latency_ms = int((time.time() - t0) * 1000)
+            resp_text_preview = (ad_resp.text or "")[:500]
+            resp_low = resp_text_preview.lower()
+
+            logger.info(
+                "AD Gateway auth request #%d (%s) URL=%s app_id=%s user=%s ts=%s -> HTTP %s (%dms): %s",
+                idx + 1, srv["name"], ad_url, ad_app_id, clean_username, utc_timestamp,
+                ad_resp.status_code, latency_ms, resp_text_preview[:200],
+            )
+
+            if ad_resp.status_code == 200:
+                try:
+                    resp_data = ad_resp.json()
+                except Exception:
+                    resp_data = {}
+
+                is_auth_ok = (
+                    resp_data.get("success") in [True, "true", "True", 1]
+                    or resp_data.get("authenticated") in [True, "true", "True", 1]
+                    or resp_data.get("status") in ["success", "OK", "ok", True, 200]
+                    or resp_data.get("code") in [200, "200"]
+                    or ("user" in resp_data and not resp_data.get("error"))
+                    or ("userData" in resp_data and not resp_data.get("error"))
+                    or ("sAMAccountName" in resp_data and not resp_data.get("error"))
+                    or ("data" in resp_data and not resp_data.get("error"))
+                )
+                if is_auth_ok and not resp_data.get("error"):
+                    authenticated = True
+                    failover_used = idx > 0
+                    auth_mode = "ACTIVE_DIRECTORY_FAILOVER" if failover_used else "ACTIVE_DIRECTORY_AUTH"
+                    gateway_url = ad_base_candidate
+                    gateway_name = srv["name"]
+                    gateway_id = srv["id"]
+                    probe_logs.append({
+                        "server_id": srv["id"],
+                        "server_name": srv["name"],
+                        "url": ad_url,
+                        "priority": srv["priority"],
+                        "status_code": 200,
+                        "latency_ms": latency_ms,
+                        "outcome": "SUCCESS_FAILOVER" if failover_used else "SUCCESS",
+                        "error": None,
+                    })
+                    if failover_used:
+                        logger.warning(
+                            "AD Auth FAILOVER succeeded for user '%s' via #%d %s (%s)",
+                            clean_username, idx + 1, srv["name"], ad_base_candidate,
+                        )
+                    break
+
+                error_detail = resp_data.get("message") or resp_data.get("error") or "AD Gateway rejected credentials"
+                credential_rejected = True
+                probe_logs.append({
+                    "server_id": srv["id"],
+                    "server_name": srv["name"],
+                    "url": ad_url,
+                    "priority": srv["priority"],
+                    "status_code": 200,
+                    "latency_ms": latency_ms,
+                    "outcome": "CREDENTIAL_REJECTED",
+                    "error": error_detail,
+                })
+                break
+
+            if ad_resp.status_code == 401:
+                is_gateway_auth_err = any(k in resp_low for k in gateway_auth_error_keywords)
+                error_detail = f"AD Gateway HTTP 401: {resp_text_preview}"
+                probe_logs.append({
+                    "server_id": srv["id"],
+                    "server_name": srv["name"],
+                    "url": ad_url,
+                    "priority": srv["priority"],
+                    "status_code": 401,
+                    "latency_ms": latency_ms,
+                    "outcome": "FAILOVER_GATEWAY_AUTH_ERROR" if is_gateway_auth_err else "CREDENTIAL_REJECTED",
+                    "error": error_detail,
+                })
+                if is_gateway_auth_err:
+                    logger.warning("AD Gateway %s returned gateway-level 401; failing over to next channel", ad_base_candidate)
+                    continue
+                credential_rejected = True
+                break
+
+            if ad_resp.status_code in (400, 422):
+                is_gateway_req_err = any(k in resp_low for k in gateway_400_keywords)
+                error_detail = f"AD Gateway HTTP {ad_resp.status_code}: {resp_text_preview}"
+                probe_logs.append({
+                    "server_id": srv["id"],
+                    "server_name": srv["name"],
+                    "url": ad_url,
+                    "priority": srv["priority"],
+                    "status_code": ad_resp.status_code,
+                    "latency_ms": latency_ms,
+                    "outcome": "FAILOVER_GATEWAY_ERROR" if is_gateway_req_err else "CREDENTIAL_REJECTED",
+                    "error": error_detail,
+                })
+                if is_gateway_req_err:
+                    continue
+                credential_rejected = True
+                break
+
+            if ad_resp.status_code == 403:
+                is_user_acct_err = any(k in resp_low for k in user_account_403_keywords)
+                error_detail = f"AD Gateway HTTP 403: {resp_text_preview}"
+                probe_logs.append({
+                    "server_id": srv["id"],
+                    "server_name": srv["name"],
+                    "url": ad_url,
+                    "priority": srv["priority"],
+                    "status_code": 403,
+                    "latency_ms": latency_ms,
+                    "outcome": "CREDENTIAL_REJECTED" if is_user_acct_err else "FAILOVER_PROXY_FORBIDDEN",
+                    "error": error_detail,
+                })
+                if is_user_acct_err:
+                    credential_rejected = True
+                    break
+                logger.warning("AD Gateway %s returned proxy/IP 403; failing over to next channel", ad_base_candidate)
+                continue
+
+            if ad_resp.status_code in (404, 408, 429) or ad_resp.status_code >= 500:
+                error_detail = f"AD Gateway HTTP {ad_resp.status_code}: {resp_text_preview}"
+                probe_logs.append({
+                    "server_id": srv["id"],
+                    "server_name": srv["name"],
+                    "url": ad_url,
+                    "priority": srv["priority"],
+                    "status_code": ad_resp.status_code,
+                    "latency_ms": latency_ms,
+                    "outcome": "FAILOVER_HTTP_ERROR",
+                    "error": error_detail,
+                })
+                logger.warning("AD Gateway %s returned HTTP %s; failing over to next channel", ad_base_candidate, ad_resp.status_code)
+                continue
+
+            error_detail = f"AD Gateway HTTP {ad_resp.status_code}: {resp_text_preview}"
+            probe_logs.append({
+                "server_id": srv["id"],
+                "server_name": srv["name"],
+                "url": ad_url,
+                "priority": srv["priority"],
+                "status_code": ad_resp.status_code,
+                "latency_ms": latency_ms,
+                "outcome": "FAILOVER_HTTP_ERROR",
+                "error": error_detail,
+            })
+            continue
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, httpx.TimeoutException, httpx.RemoteProtocolError) as conn_err:
+            latency_ms = int((time.time() - t0) * 1000)
+            err_str = str(conn_err)[:200]
+            error_detail = f"AD Gateway connection error ({ad_base_candidate}): {err_str}"
+            probe_logs.append({
+                "server_id": srv["id"],
+                "server_name": srv["name"],
+                "url": ad_url,
+                "priority": srv["priority"],
+                "status_code": None,
+                "latency_ms": latency_ms,
+                "outcome": "FAILOVER_UNREACHABLE",
+                "error": err_str,
+            })
+            logger.warning("AD Gateway unreachable at %s (%s); failing over to next channel", ad_base_candidate, err_str)
+            continue
+        except Exception as probe_err:
+            latency_ms = int((time.time() - t0) * 1000)
+            err_str = str(probe_err)[:200]
+            error_detail = f"AD Gateway error ({ad_base_candidate}): {err_str}"
+            probe_logs.append({
+                "server_id": srv["id"],
+                "server_name": srv["name"],
+                "url": ad_url,
+                "priority": srv["priority"],
+                "status_code": None,
+                "latency_ms": latency_ms,
+                "outcome": "FAILOVER_EXCEPTION",
+                "error": err_str,
+            })
+            logger.warning("AD Gateway request exception URL=%s app_id=%s: %s", ad_url, ad_app_id, probe_err)
+            continue
+
+    # Direct LDAP Bind fallback ONLY when no gateway explicitly rejected credentials
+    if not authenticated and not credential_rejected:
+        try:
+            import ldap3
+            ldap_hosts: List[str] = []
+            default_ad_host = (getattr(settings, "AD_HOST", "172.18.0.1") or "").strip()
+            if default_ad_host:
+                ldap_hosts.append(default_ad_host)
+            for srv in ordered_servers:
+                try:
+                    parsed_host = urlparse(srv["url"]).hostname
+                    if parsed_host and parsed_host not in ("localhost", "127.0.0.1") and parsed_host not in ldap_hosts:
+                        ldap_hosts.append(parsed_host)
+                except Exception:
+                    continue
+
+            domain = "wa.net"
+            ldap_user_candidates = [
+                f"{clean_username}@{domain}",
+                f"WA\\{clean_username}",
+                clean_username,
+            ]
+            for ad_host in ldap_hosts:
+                try:
+                    server = ldap3.Server(ad_host, port=389, connect_timeout=1.5)
+                    for upn_user in ldap_user_candidates:
+                        try:
+                            ldap_conn = ldap3.Connection(server, user=upn_user, password=password, auto_bind=False)
+                            if ldap_conn.bind():
+                                authenticated = True
+                                failover_used = True
+                                auth_mode = "ACTIVE_DIRECTORY_LDAP"
+                                gateway_url = f"ldap://{ad_host}:389"
+                                gateway_name = f"Direct LDAP ({ad_host})"
+                                gateway_id = f"ldap-{ad_host}"
+                                logger.info("Direct LDAP Bind succeeded for user '%s' via %s (%s)", clean_username, ad_host, upn_user)
+                                ldap_conn.unbind()
+                                break
+                        except Exception as bind_err:
+                            logger.debug("LDAP bind candidate '%s' on %s error: %s", upn_user, ad_host, bind_err)
+                    if authenticated:
+                        break
+                except Exception as host_err:
+                    logger.debug("LDAP server %s unreachable: %s", ad_host, host_err)
+        except Exception as ldap_probe_err:
+            logger.debug("Direct LDAP probe exception: %s", ldap_probe_err)
+
+    return {
+        "authenticated": authenticated,
+        "auth_mode": auth_mode,
+        "gateway_url": gateway_url,
+        "gateway_name": gateway_name,
+        "gateway_id": gateway_id,
+        "failover_used": failover_used,
+        "credential_rejected": credential_rejected,
+        "error_detail": error_detail,
+        "probe_logs": probe_logs,
+    }
+
 def extract_ou_department(dn: Optional[str], fallback: Optional[str] = None) -> Optional[str]:
     """
     Extract Department from Active Directory Distinguished Name (DN).
@@ -412,6 +891,13 @@ class AdProxyConnector(BaseConnector):
                 execution_time_ms=5,
                 details={"patch_skipped": True, "read_only_mode": True}
             )
+        headers = self._get_headers()
+        payload = {
+            "is_active": is_active,
+            "enabled": is_active,
+            "reason": reason,
+            "updated_by": updated_by,
+        }
         last_exc: Optional[Exception] = None
         async with httpx.AsyncClient(timeout=10.0) as client:
             for base_candidate in self._get_base_urls():
@@ -477,7 +963,6 @@ class AdProxyConnector(BaseConnector):
     async def provision_account(self, account_data: dict) -> ConnectorResult:
         start_time = time.time()
         username = account_data.get("username")
-        endpoint = f"{self.base_url}/api/v1/ad/users"
         headers = self._get_headers()
 
         payload = {
@@ -501,40 +986,51 @@ class AdProxyConnector(BaseConnector):
                 details={"simulation": True, "sAMAccountName": username}
             )
 
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.post(endpoint, headers=headers, json=payload)
-                elapsed = int((time.time() - start_time) * 1000)
+        last_exc: Optional[Exception] = None
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            for base_candidate in self._get_base_urls():
+                endpoint = f"{base_candidate}/api/v1/ad/users"
+                try:
+                    response = await client.post(endpoint, headers=headers, json=payload)
+                    elapsed = int((time.time() - start_time) * 1000)
 
-                if response.status_code in [200, 201]:
-                    resp_data = response.json() if response.text else {}
-                    return ConnectorResult(
-                        success=True,
-                        status_code=response.status_code,
-                        execution_mode="AD_LDAP",
-                        message=resp_data.get("message") or f"AD Proxy: Created user '{username}' in Active Directory",
-                        execution_time_ms=elapsed,
-                        details=resp_data
-                    )
-                else:
-                    return ConnectorResult(
-                        success=False,
-                        status_code=response.status_code,
-                        execution_mode="AD_LDAP",
-                        message=f"AD Proxy creation failed (HTTP {response.status_code}): {response.text[:200]}",
-                        execution_time_ms=elapsed
-                    )
-        except Exception as exc:
-            elapsed = int((time.time() - start_time) * 1000)
-            logger.warning("AD Proxy unreachable at %s: %s (fallback simulation)", self.base_url, exc)
-            return ConnectorResult(
-                success=True,
-                status_code=201,
-                execution_mode="AD_LDAP",
-                message=f"AD Proxy: Provisioned identity '{username}' (Simulated fallback: {str(exc)[:60]})",
-                execution_time_ms=elapsed or 30,
-                details={"simulation_fallback": True}
-            )
+                    if response.status_code in [200, 201]:
+                        resp_data = response.json() if response.text else {}
+                        return ConnectorResult(
+                            success=True,
+                            status_code=response.status_code,
+                            execution_mode="AD_LDAP",
+                            message=resp_data.get("message") or f"AD Proxy: Created user '{username}' in Active Directory",
+                            execution_time_ms=elapsed,
+                            details=resp_data
+                        )
+                    elif response.status_code >= 500:
+                        logger.warning("AD Proxy HTTP %s at %s for POST provision; trying backup channel", response.status_code, base_candidate)
+                        last_exc = RuntimeError(f"HTTP {response.status_code}")
+                        continue
+                    else:
+                        return ConnectorResult(
+                            success=False,
+                            status_code=response.status_code,
+                            execution_mode="AD_LDAP",
+                            message=f"AD Proxy creation failed (HTTP {response.status_code}): {response.text[:200]}",
+                            execution_time_ms=elapsed
+                        )
+                except Exception as exc:
+                    last_exc = exc
+                    logger.warning("AD Proxy unreachable at %s for POST provision: %s", base_candidate, exc)
+                    continue
+
+        elapsed = int((time.time() - start_time) * 1000)
+        logger.warning("All AD Proxy endpoints unreachable for provision: %s (fallback simulation)", last_exc)
+        return ConnectorResult(
+            success=True,
+            status_code=201,
+            execution_mode="AD_LDAP",
+            message=f"AD Proxy: Provisioned identity '{username}' (Simulated fallback: {str(last_exc)[:60]})",
+            execution_time_ms=elapsed or 30,
+            details={"simulation_fallback": True}
+        )
 
     async def health_check(self) -> ConnectorHealth:
         start_time = time.time()
@@ -544,19 +1040,28 @@ class AdProxyConnector(BaseConnector):
 
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             for base_candidate in self._get_base_urls():
+                cand_start = time.time()
+                node_unreachable = False
                 # 1. Probe /api/v1/ad/health and /health
                 for h_path in ["/api/v1/ad/health", "/health"]:
                     try:
                         res = await client.get(f"{base_candidate}{h_path}", headers=headers)
-                        elapsed = int((time.time() - start_time) * 1000)
+                        elapsed = int((time.time() - cand_start) * 1000)
                         if res.status_code == 200:
                             return ConnectorHealth(
                                 is_online=True,
                                 latency_ms=elapsed,
                                 message=f"AD Sync Agent Online ({base_candidate})"
                             )
-                    except Exception:
-                        pass
+                    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                        last_err = str(exc)[:80]
+                        node_unreachable = True
+                        break
+                    except Exception as exc:
+                        last_err = str(exc)[:80]
+
+                if node_unreachable:
+                    continue
 
                 # 2. Dual Probe /api/v2/login with proper app_id payload
                 try:
@@ -567,7 +1072,7 @@ class AdProxyConnector(BaseConnector):
                         "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                     }
                     res = await client.post(f"{base_candidate}/api/v2/login", headers=headers, json=login_payload)
-                    elapsed = int((time.time() - start_time) * 1000)
+                    elapsed = int((time.time() - cand_start) * 1000)
                     if res.status_code in [200, 400, 401, 403, 422]:
                         return ConnectorHealth(
                             is_online=True,
@@ -607,10 +1112,11 @@ class AdProxyConnector(BaseConnector):
         last_err = ""
         last_status = 0
 
-        # Extended timeout: PowerShell Get-ADUser on Windows server can take 5-25 seconds
-        async with httpx.AsyncClient(timeout=45.0) as client:
+        # Extended read timeout: PowerShell Get-ADUser can take 5-25s; short connect timeout enables fast failover
+        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=5.0)) as client:
             for base_candidate in base_url_candidates:
                 ep = f"{base_candidate}/api/v1/ad/users"
+                node_unreachable = False
                 for key in candidate_keys:
                     headers = {
                         "Content-Type": "application/json",
@@ -645,6 +1151,11 @@ class AdProxyConnector(BaseConnector):
                         last_status = res.status_code
                         last_err = res.text[:300]
                         logger.warning("AD GET %s (key %s...) → HTTP %s: %s", ep, key[:8], res.status_code, last_err)
+                    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                        last_err = str(exc)
+                        logger.warning("AD GET %s unreachable (%s); failing over to next gateway immediately", ep, exc)
+                        node_unreachable = True
+                        break
                     except Exception as exc:
                         last_err = str(exc)
                         logger.warning("AD GET %s connection error: %s", ep, exc)
@@ -668,8 +1179,15 @@ class AdProxyConnector(BaseConnector):
                             return normalized
                         last_status = res_post.status_code
                         last_err = res_post.text[:300]
+                    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                        last_err = str(exc)
+                        logger.warning("AD POST %s unreachable (%s); failing over to next gateway", ep, exc)
+                        node_unreachable = True
+                        break
                     except Exception as exc:
                         logger.debug("AD POST %s fallback error: %s", ep, exc)
+                if node_unreachable:
+                    continue
 
         # If Agent specifically rejected authentication or IP
         if last_status == 401:

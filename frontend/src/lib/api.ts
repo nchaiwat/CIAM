@@ -1260,6 +1260,40 @@ export interface HealthMonitorConfig {
   next_run_at?: string | null;
 }
 
+export interface AdGatewayNodeHealth {
+  id: string;
+  name: string;
+  short_label: string;
+  role_label: string;
+  priority: number;
+  is_primary: boolean;
+  url: string;
+  channel_type: string;
+  enabled: boolean;
+  is_online: boolean;
+  latency_ms: number;
+  message: string;
+}
+
+export interface AdMonitorNodeState {
+  id: string;
+  name: string;
+  short_label: string;
+  role_label: string;
+  priority: number;
+  is_primary: boolean;
+  url: string;
+  channel_type: string;
+  current_status: "ONLINE" | "OFFLINE";
+  is_online: boolean;
+  offline_since: string | null;
+  last_notified_at: string | null;
+  total_offline_alerts_sent: number;
+  last_check_at: string | null;
+  last_latency_ms: number;
+  last_message: string;
+}
+
 export interface LiveHealthSnapshot {
   timestamp_bkk: string;
   all_healthy: boolean;
@@ -1270,9 +1304,14 @@ export interface LiveHealthSnapshot {
   };
   ad_sync_agent: {
     is_online: boolean;
+    all_online?: boolean;
+    cluster_status?: "ONLINE" | "DEGRADED" | "OFFLINE";
+    online_count?: number;
+    total_count?: number;
     latency_ms: number;
     message: string;
     base_url: string;
+    servers?: AdGatewayNodeHealth[];
   };
   sap_b1?: {
     is_online: boolean;
@@ -1290,8 +1329,11 @@ export interface LiveHealthSnapshot {
 }
 
 export interface AdMonitorState {
-  current_status: "ONLINE" | "OFFLINE";
+  current_status: "ONLINE" | "DEGRADED" | "OFFLINE";
   is_online: boolean;
+  all_online?: boolean;
+  online_count?: number;
+  total_count?: number;
   offline_since: string | null;
   last_notified_at: string | null;
   total_offline_alerts_sent: number;
@@ -1299,6 +1341,8 @@ export interface AdMonitorState {
   last_latency_ms: number;
   last_message: string;
   check_interval_seconds: number;
+  servers?: Record<string, AdMonitorNodeState>;
+  servers_list?: AdMonitorNodeState[];
 }
 
 export interface SapMonitorState {

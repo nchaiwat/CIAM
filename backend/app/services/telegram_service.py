@@ -14,7 +14,12 @@ from app.models.identity import MasterIdentity
 from app.models.user import AdminUser
 from app.models.audit import IamAuditLog
 from app.connectors.base import ConnectorHealth
-from app.connectors.ad_proxy import AdProxyConnector, get_ad_gateway_candidates
+from app.connectors.ad_proxy import (
+    AdProxyConnector,
+    get_ad_gateway_candidates,
+    get_ad_gateway_cluster_config,
+    probe_ad_gateway_cluster,
+)
 
 logger = logging.getLogger("ciam.telegram")
 
@@ -202,26 +207,27 @@ async def check_full_system_health(db: Session) -> Dict[str, Any]:
     except Exception as exc:
         logger.error("DB health check error: %s", exc)
 
-    # 2. AD Sync Agent / AD Gateway Check (cluster-aware)
-    ad_candidates = get_ad_gateway_candidates(db)
-    ad_connector = AdProxyConnector(
-        base_url=ad_candidates[0] if ad_candidates else None,
-        fallback_urls=ad_candidates[1:] if len(ad_candidates) > 1 else None,
-    )
-    ad_health = await ad_connector.health_check()
-
-    # 3. SAP Business One (ERP Service Layer) Check
+    # 2. AD Sync Agent / Multi-VPN Cluster & 3. SAP B1 concurrently
     sap_monitor_cfg = get_sap_monitor_status(db)
     sap_connector, _ = _build_sap_b1_connector(db)
-    try:
-        sap_health = await sap_connector.health_check()
-    except Exception as exc:
-        logger.error("SAP B1 health check error: %s", exc)
-        sap_health = ConnectorHealth(
-            is_online=False,
-            latency_ms=0,
-            message=f"SAP B1 Check Error: {str(exc)[:100]}",
-        )
+
+    async def _safe_sap_check() -> ConnectorHealth:
+        try:
+            return await sap_connector.health_check()
+        except Exception as exc:
+            logger.error("SAP B1 health check error: %s", exc)
+            return ConnectorHealth(
+                is_online=False,
+                latency_ms=0,
+                message=f"SAP B1 Check Error: {str(exc)[:100]}",
+            )
+
+    ad_cluster, sap_health = await asyncio.gather(
+        probe_ad_gateway_cluster(db),
+        _safe_sap_check(),
+    )
+    active_ad_node = ad_cluster["active_node"]
+
     sap_monitor_enabled = bool(sap_monitor_cfg.get("enabled", True))
     sap_healthy_for_overall = bool(sap_health.is_online) if sap_monitor_enabled else True
 
@@ -229,7 +235,7 @@ async def check_full_system_health(db: Session) -> Dict[str, Any]:
     apps = db.query(ConnectedApplication).filter(ConnectedApplication.is_active == True).all()
     online_apps = [a for a in apps if a.health_status == "ONLINE"]
 
-    all_healthy = db_ok and ad_health.is_online and sap_healthy_for_overall
+    all_healthy = db_ok and ad_cluster["all_online"] and sap_healthy_for_overall
 
     return {
         "timestamp_bkk": now_bkk.strftime("%Y-%m-%d %H:%M:%S"),
@@ -240,10 +246,15 @@ async def check_full_system_health(db: Session) -> Dict[str, Any]:
             "engine": "PostgreSQL / SQLite"
         },
         "ad_sync_agent": {
-            "is_online": ad_health.is_online,
-            "latency_ms": ad_health.latency_ms,
-            "message": ad_health.message,
-            "base_url": ad_connector.base_url
+            "is_online": bool(ad_cluster["any_online"]),
+            "all_online": bool(ad_cluster["all_online"]),
+            "cluster_status": ad_cluster["cluster_status"],
+            "online_count": int(ad_cluster["online_count"]),
+            "total_count": int(ad_cluster["total_count"]),
+            "latency_ms": int(active_ad_node.get("latency_ms") or 0),
+            "message": ad_cluster["summary_message"],
+            "base_url": active_ad_node.get("url") or "http://172.18.0.1:3100",
+            "servers": ad_cluster["servers"],
         },
         "sap_b1": {
             "is_online": bool(sap_health.is_online),
@@ -331,9 +342,42 @@ async def send_health_report(
     overall_status_emoji = "🟢" if health["all_healthy"] else "🔴"
     overall_status_text = "ทุกระบบทำงานปกติ (ALL SYSTEMS HEALTHY)" if health["all_healthy"] else "พบความผิดปกติ กรุณาตรวจสอบ (ATTENTION REQUIRED)"
 
-    ad_status_emoji = "🟢" if health["ad_sync_agent"]["is_online"] else "🔴"
-    ad_status_text = "ONLINE (ปกติ)" if health["ad_sync_agent"]["is_online"] else "OFFLINE (ตัดการเชื่อมต่อ)"
-    ad_msg = html.escape(str(health["ad_sync_agent"].get("message") or "-"))
+    ad_info = health.get("ad_sync_agent", {})
+    ad_servers = ad_info.get("servers") or []
+    ad_online_cnt = int(ad_info.get("online_count", 1 if ad_info.get("is_online") else 0))
+    ad_total_cnt = int(ad_info.get("total_count", len(ad_servers) or 1))
+    ad_cluster_status = ad_info.get("cluster_status") or ("ONLINE" if ad_info.get("is_online") else "OFFLINE")
+    if ad_cluster_status == "ONLINE":
+        ad_status_emoji = "🟢"
+        ad_status_text = f"ONLINE ({ad_online_cnt}/{ad_total_cnt})"
+    elif ad_cluster_status == "DEGRADED":
+        ad_status_emoji = "🟡"
+        ad_status_text = f"DEGRADED ({ad_online_cnt}/{ad_total_cnt} • ทำงานผ่าน Failover)"
+    else:
+        ad_status_emoji = "🔴"
+        ad_status_text = f"OFFLINE (0/{ad_total_cnt})"
+
+    if ad_servers:
+        ad_lines = []
+        for idx, srv in enumerate(ad_servers):
+            s_emoji = "🟢" if srv.get("is_online") else "🔴"
+            s_status = "ONLINE" if srv.get("is_online") else "OFFLINE"
+            s_label = html.escape(str(srv.get("short_label") or f"AD{idx + 1}"))
+            s_role = html.escape(str(srv.get("role_label") or ("PRIMARY" if idx == 0 else f"FAILOVER #{idx}")))
+            s_url = html.escape(str(srv.get("url") or "-"))
+            s_lat = srv.get("latency_ms", 0)
+            s_line = f"• {s_emoji} <b>#{idx + 1} {s_role} ({s_label}):</b> <b>{s_status}</b> — <code>{s_url}</code> ({s_lat} ms)"
+            if not srv.get("is_online") and srv.get("message"):
+                s_line += f"\n   ↳ <i>{html.escape(str(srv.get('message')))}</i>"
+            ad_lines.append(s_line)
+        ad_servers_block = "\n".join(ad_lines)
+    else:
+        ad_msg = html.escape(str(ad_info.get("message") or "-"))
+        ad_servers_block = (
+            f"• Gateway Host: <code>{html.escape(str(ad_info.get('base_url') or '-'))}</code>\n"
+            f"• Latency: <b>{ad_info.get('latency_ms', 0)} ms</b>\n"
+            f"• รายละเอียด: <i>{ad_msg}</i>"
+        )
 
     sap_info = health.get("sap_b1", {})
     sap_is_online = bool(sap_info.get("is_online", False))
@@ -348,7 +392,7 @@ async def send_health_report(
 
     # Construct HTML message
     message = (
-        f"{overall_status_emoji} <b>[CIAM] System Health, AD &amp; SAP B1 Report</b>\n"
+        f"{overall_status_emoji} <b>[CIAM] System Health, AD Cluster &amp; SAP B1 Report</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"🏢 <b>องค์กร:</b> Window Asia Public Company Limited\n"
         f"⏰ <b>เวลาตรวจสอบ:</b> {now_str} (Asia/Bangkok)\n"
@@ -357,11 +401,9 @@ async def send_health_report(
         f"<b>1. Central IAM Core Engine</b>\n"
         f"• สถานะระบบ: 🟢 OPERATIONAL\n"
         f"• ฐานข้อมูล: {db_status_emoji} {db_status_text}\n\n"
-        f"<b>2. AD Sync Agent (Active Directory Gateway)</b>\n"
-        f"• สถานะ: {ad_status_emoji} <b>{ad_status_text}</b>\n"
-        f"• Gateway Host: <code>{html.escape(str(health['ad_sync_agent']['base_url']))}</code>\n"
-        f"• Latency: <b>{health['ad_sync_agent']['latency_ms']} ms</b>\n"
-        f"• รายละเอียด: <i>{ad_msg}</i>\n\n"
+        f"<b>2. AD Sync Agent Multi-VPN Cluster</b>\n"
+        f"• สถานะคลัสเตอร์: {ad_status_emoji} <b>{ad_status_text}</b>\n"
+        f"{ad_servers_block}\n\n"
         f"<b>3. SAP Business One (ERP Service Layer)</b>\n"
         f"• สถานะ: {sap_status_emoji} <b>{sap_status_text}</b>\n"
         f"• Service Layer: <code>{sap_base_url}</code>\n"
@@ -420,7 +462,7 @@ async def send_health_report(
             else "🔴 Central IAM Health: พบความผิดปกติ"
         )
         wp_body = (
-            f"AD: {'ONLINE' if health['ad_sync_agent']['is_online'] else 'OFFLINE'} | "
+            f"AD: {ad_online_cnt}/{ad_total_cnt} ONLINE | "
             f"SAP B1: {'ONLINE' if sap_is_online else 'OFFLINE'} | "
             f"Spokes: {health['connected_apps']['online']}/{health['connected_apps']['total']}"
         )
@@ -525,9 +567,13 @@ async def send_ad_status_alert(
     downtime_str: str = "",
     total_alerts_sent: int = 1,
     custom_bot_token: Optional[str] = None,
-    custom_chat_id: Optional[str] = None
+    custom_chat_id: Optional[str] = None,
+    server_name: Optional[str] = None,
+    server_role: Optional[str] = None,
+    cluster_online_count: Optional[int] = None,
+    cluster_total_count: Optional[int] = None,
 ) -> Tuple[bool, str, int]:
-    """Send dedicated Telegram alert for AD Sync Agent status changes and hourly reminders."""
+    """Send dedicated Telegram alert for AD Sync Agent / VPN Gateway status changes and hourly reminders."""
     config = get_health_monitor_config(db)
     bot_token = (custom_bot_token or config.get("bot_token") or getattr(settings, "TELEGRAM_BOT_TOKEN", "")).strip()
     primary_chat_id = (custom_chat_id or config.get("chat_id") or getattr(settings, "TELEGRAM_CHAT_ID", "")).strip()
@@ -541,25 +587,49 @@ async def send_ad_status_alert(
             if tid not in recipients:
                 recipients.append(tid)
 
+    node_display = (
+        f"{server_role} — {server_name}"
+        if (server_role and server_name)
+        else (server_name or server_role or "AD Sync Agent")
+    )
+    resilience_note = ""
+    if cluster_total_count is not None and cluster_online_count is not None:
+        if cluster_online_count == 0:
+            resilience_note = f"🚨 ทุกช่องทาง AD Gateway ขัดข้องทั้งหมด (0/{cluster_total_count} ออนไลน์)!"
+        elif cluster_total_count > 1 and cluster_online_count < cluster_total_count:
+            resilience_note = f"⚡ ระบบยังล็อกอินได้ผ่านช่องทางสำรอง ({cluster_online_count}/{cluster_total_count} ออนไลน์)"
+        elif cluster_total_count > 1 and cluster_online_count == cluster_total_count:
+            resilience_note = f"✅ ทุกช่องทาง AD Gateway ออนไลน์ครบแล้ว ({cluster_online_count}/{cluster_total_count})"
+
+    safe_node_display = html.escape(node_display)
+    safe_base_url = html.escape(str(ad_base_url))
+    safe_msg = html.escape(str(ad_health_message or ""))
+
     # Dispatch hybrid PWA Web Push to Admin devices regardless of Telegram bot config
     try:
         from app.services.web_push_service import dispatch_admin_web_push
 
         if alert_type == "OFFLINE_IMMEDIATE":
-            wp_title = "🚨 AD Sync Agent หลุดการเชื่อมต่อ (OFFLINE)"
-            wp_body = f"AD Gateway {ad_base_url} ไม่ตอบสนอง: {ad_health_message or 'Unreachable'}"
+            wp_title = f"🚨 {node_display} หลุดการเชื่อมต่อ (OFFLINE)"
+            wp_body = f"{ad_base_url}: {ad_health_message or 'Unreachable'}"
+            if resilience_note:
+                wp_body = f"{wp_body} • {resilience_note}"
             wp_sev = "critical"
         elif alert_type == "OFFLINE_REMINDER":
-            wp_title = f"⚠️ AD Sync Agent ยังคง OFFLINE (รอบที่ {total_alerts_sent})"
+            wp_title = f"⚠️ {node_display} ยังคง OFFLINE (รอบที่ {total_alerts_sent})"
             wp_body = f"ขัดข้องต่อเนื่องแล้ว {downtime_str} • {ad_base_url}"
+            if resilience_note:
+                wp_body = f"{wp_body} • {resilience_note}"
             wp_sev = "warning"
         elif alert_type == "ONLINE_RECOVERED":
-            wp_title = "✅ AD Sync Agent กลับมา ONLINE แล้ว"
+            wp_title = f"✅ {node_display} กลับมา ONLINE แล้ว"
             wp_body = f"กู้คืนสำเร็จ (รวมเวลาขัดข้อง {downtime_str}, Latency {latency_ms}ms)"
+            if resilience_note:
+                wp_body = f"{wp_body} • {resilience_note}"
             wp_sev = "success"
         else:
-            wp_title = f"ℹ️ ทดสอบแจ้งเตือน AD Sync Agent ({alert_type})"
-            wp_body = f"ทดสอบการแจ้งเตือนสถานะ AD Sync Agent ({ad_base_url})"
+            wp_title = f"ℹ️ ทดสอบแจ้งเตือน {node_display} ({alert_type})"
+            wp_body = f"ทดสอบการแจ้งเตือนสถานะ {node_display} ({ad_base_url})"
             wp_sev = "info"
 
         await dispatch_admin_web_push(
@@ -582,50 +652,57 @@ async def send_ad_status_alert(
         return False, "No recipient chat IDs configured", 0
 
     now_str = get_bangkok_now().strftime("%d/%m/%Y %H:%M:%S")
+    resilience_html_line = f"\n🛡️ <b>สถานะ Failover:</b> {html.escape(resilience_note)}" if resilience_note else ""
 
     if alert_type == "OFFLINE_IMMEDIATE":
-        title = "🚨 <b>[CIAM ALERT] AD Sync Agent หลุดการเชื่อมต่อ (OFFLINE)</b>"
+        title = f"🚨 <b>[CIAM ALERT] {safe_node_display} หลุดการเชื่อมต่อ (OFFLINE)</b>"
         body = (
             f"{title}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🏢 <b>องค์กร:</b> Window Asia Public Company Limited\n"
             f"⏰ <b>เวลาตรวจพบ:</b> {now_str} (Asia/Bangkok)\n"
+            f"🖥️ <b>โหนด/ช่องทาง:</b> <b>{safe_node_display}</b>\n"
             f"🔌 <b>สถานะ:</b> 🔴 <b>OFFLINE (ตัดการเชื่อมต่อทันที)</b>\n"
-            f"🌐 <b>Gateway Host:</b> <code>{ad_base_url}</code>\n"
-            f"⚠️ <b>สาเหตุ/ข้อผิดพลาด:</b> <i>{ad_health_message or 'ไม่สามารถเชื่อมต่อ AD Proxy ได้'}</i>\n"
+            f"🌐 <b>Gateway Host:</b> <code>{safe_base_url}</code>\n"
+            f"⚠️ <b>สาเหตุ/ข้อผิดพลาด:</b> <i>{safe_msg or 'ไม่สามารถเชื่อมต่อ AD Proxy ได้'}</i>"
+            f"{resilience_html_line}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"📢 <b>หมายเหตุระบบ:</b> Central IAM จะส่งการแจ้งเตือนเตือนซ้ำทุกๆ 1 ชั่วโมง จนกว่า AD จะกลับมา ONLINE"
+            f"📢 <b>หมายเหตุระบบ:</b> Central IAM จะส่งการแจ้งเตือนเตือนซ้ำทุกๆ 1 ชั่วโมง จนกว่าโหนดนี้จะกลับมา ONLINE"
         )
     elif alert_type == "OFFLINE_REMINDER":
-        title = f"⚠️ <b>[CIAM REMINDER] AD Sync Agent ยังคง OFFLINE (เตือนรอบที่ {total_alerts_sent})</b>"
+        title = f"⚠️ <b>[CIAM REMINDER] {safe_node_display} ยังคง OFFLINE (เตือนรอบที่ {total_alerts_sent})</b>"
         body = (
             f"{title}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🏢 <b>องค์กร:</b> Window Asia Public Company Limited\n"
             f"⏰ <b>เวลาแจ้งเตือน:</b> {now_str} (Asia/Bangkok)\n"
+            f"🖥️ <b>โหนด/ช่องทาง:</b> <b>{safe_node_display}</b>\n"
             f"⏱️ <b>ขัดข้องต่อเนื่องแล้ว:</b> <b>{downtime_str}</b>\n"
             f"🔌 <b>สถานะ:</b> 🔴 <b>OFFLINE (ยังไม่สามารถติดต่อได้)</b>\n"
-            f"🌐 <b>Gateway Host:</b> <code>{ad_base_url}</code>\n"
-            f"⚠️ <b>ข้อความล่าสุด:</b> <i>{ad_health_message or 'Unreachable'}</i>\n"
+            f"🌐 <b>Gateway Host:</b> <code>{safe_base_url}</code>\n"
+            f"⚠️ <b>ข้อความล่าสุด:</b> <i>{safe_msg or 'Unreachable'}</i>"
+            f"{resilience_html_line}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"📢 <i>ระบบจะยังคงแจ้งเตือนทุก 1 ชั่วโมง จนกว่า AD จะกลับมาเชื่อมต่อได้ตามปกติ</i>"
+            f"📢 <i>ระบบจะยังคงแจ้งเตือนทุก 1 ชั่วโมง จนกว่าโหนดนี้จะกลับมาเชื่อมต่อได้ตามปกติ</i>"
         )
     elif alert_type == "ONLINE_RECOVERED":
-        title = "✅ <b>[CIAM RECOVERY] AD Sync Agent กลับมา ONLINE ปกติแล้ว</b>"
+        title = f"✅ <b>[CIAM RECOVERY] {safe_node_display} กลับมา ONLINE ปกติแล้ว</b>"
         body = (
             f"{title}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🏢 <b>องค์กร:</b> Window Asia Public Company Limited\n"
             f"⏰ <b>เวลากู้คืนสำเร็จ:</b> {now_str} (Asia/Bangkok)\n"
+            f"🖥️ <b>โหนด/ช่องทาง:</b> <b>{safe_node_display}</b>\n"
             f"⏱️ <b>รวมระยะเวลาที่ขัดข้อง:</b> <b>{downtime_str}</b>\n"
             f"🔌 <b>สถานะปัจจุบัน:</b> 🟢 <b>ONLINE (เชื่อมต่อสำเร็จ)</b>\n"
             f"⚡ <b>Latency:</b> <b>{latency_ms} ms</b>\n"
-            f"🌐 <b>Gateway Host:</b> <code>{ad_base_url}</code>\n"
+            f"🌐 <b>Gateway Host:</b> <code>{safe_base_url}</code>"
+            f"{resilience_html_line}\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"👍 <i>ระบบกลับสู่สภาวะปกติ การยืนยันตัวตนและการซิงก์ข้อมูล AD พร้อมใช้งานแล้ว</i>"
+            f"👍 <i>โหนดนี้กลับสู่สภาวะปกติแล้ว</i>"
         )
     else:
-        title = f"ℹ️ <b>[CIAM] การทดสอบระบบแจ้งเตือน AD Sync Agent ({alert_type})</b>"
+        title = f"ℹ️ <b>[CIAM] การทดสอบระบบแจ้งเตือน {safe_node_display} ({html.escape(alert_type)})</b>"
         body = f"{title}\n⏰ <b>เวลา:</b> {now_str}\n<i>ทดสอบการส่งสัญญาณแจ้งเตือนระบบ AD สำเร็จ</i>"
 
     success_deliveries = 0
@@ -642,7 +719,7 @@ async def send_ad_status_alert(
         affected_app_code="AD",
         execution_mode="REALTIME_MONITOR",
         ip_address="127.0.0.1 (SYSTEM)",
-        reason=f"ส่งแจ้งเตือนสถานะ AD ({alert_type}) สำเร็จ {success_deliveries}/{len(recipients)} ช่องทาง",
+        reason=f"ส่งแจ้งเตือนสถานะ {node_display} ({alert_type}) สำเร็จ {success_deliveries}/{len(recipients)} ช่องทาง",
         status="SUCCESS" if success_deliveries > 0 else "FAILED"
     ))
     db.commit()
@@ -651,11 +728,10 @@ async def send_ad_status_alert(
 
 async def check_and_notify_ad_status(db: Session, force_check: bool = False) -> Dict[str, Any]:
     """
-    Core Real-Time AD Monitor Engine:
-    - Probes AD Sync Agent health
-    - If status changes to OFF -> Immediately notify Telegram
-    - If status remains OFF -> Remind every 1 hour (3600 seconds)
-    - If status recovers to ON -> Immediately notify recovery with downtime summary
+    Core Real-Time Multi-VPN AD Monitor Engine:
+    - Concurrently probes EVERY enabled AD Gateway / VPN node in the cluster
+    - Tracks per-node state machines independently (OFFLINE_IMMEDIATE, OFFLINE_REMINDER every 1h, ONLINE_RECOVERED)
+    - Reports aggregate cluster status: ONLINE (all up), DEGRADED (failover active), OFFLINE (all down)
     - Persists state in SystemSetting: 'ad_status_monitor'
     """
     from sqlalchemy.orm.attributes import flag_modified
@@ -687,141 +763,237 @@ async def check_and_notify_ad_status(db: Session, force_check: bool = False) -> 
                 return {
                     "status": state.get("current_status", "ONLINE"),
                     "is_online": state.get("is_online", True),
+                    "all_online": state.get("all_online", state.get("is_online", True)),
+                    "online_count": state.get("online_count", 1 if state.get("is_online", True) else 0),
+                    "total_count": state.get("total_count", 1),
                     "alert_sent": False,
                     "alert_type": None,
+                    "node_alerts": [],
                     "skipped": True,
-                    "state": state
+                    "state": state,
                 }
         except Exception:
             pass
 
-    ad_candidates = get_ad_gateway_candidates(db)
-    ad_connector = AdProxyConnector(
-        base_url=ad_candidates[0] if ad_candidates else None,
-        fallback_urls=ad_candidates[1:] if len(ad_candidates) > 1 else None,
-    )
-    ad_health = await ad_connector.health_check()
-    is_online = bool(ad_health.is_online)
+    ad_cluster = await probe_ad_gateway_cluster(db)
+    nodes = ad_cluster["servers"]
+    online_count = int(ad_cluster["online_count"])
+    total_count = int(ad_cluster["total_count"])
 
-    prev_status = state.get("current_status", "ONLINE")
-    prev_offline_since = state.get("offline_since")
-    prev_last_notified = state.get("last_notified_at")
-    total_alerts = int(state.get("total_offline_alerts_sent", 0))
+    prev_servers_state = dict(state.get("servers") or {})
+    new_servers_state: Dict[str, Dict[str, Any]] = {}
+    servers_list: List[Dict[str, Any]] = []
+    node_alerts: List[Dict[str, Any]] = []
 
-    alert_sent = False
-    alert_type = None
-
-    if not is_online:
-        # Case 1: Just transitioned to OFFLINE
-        if prev_status != "OFFLINE":
-            state["current_status"] = "OFFLINE"
-            state["is_online"] = False
-            state["offline_since"] = now_iso
-            state["last_notified_at"] = now_iso
-            state["total_offline_alerts_sent"] = 1
-            alert_type = "OFFLINE_IMMEDIATE"
-
-            logger.warning("AD Sync Agent transitioned to OFFLINE! Sending immediate Telegram alert...")
-            await send_ad_status_alert(
-                db=db,
-                alert_type="OFFLINE_IMMEDIATE",
-                ad_health_message=ad_health.message,
-                ad_base_url=ad_connector.base_url,
-                latency_ms=ad_health.latency_ms,
-                downtime_str="เพิ่งเริ่มขัดข้อง",
-                total_alerts_sent=1
-            )
-            alert_sent = True
+    for node in nodes:
+        node_id = str(node.get("id") or node.get("url"))
+        node_online = bool(node.get("is_online"))
+        existing_node = prev_servers_state.get(node_id)
+        if existing_node and isinstance(existing_node, dict):
+            n_state = dict(existing_node)
+        elif len(nodes) == 1:
+            n_state = {
+                "current_status": state.get("current_status", "ONLINE"),
+                "is_online": bool(state.get("is_online", True)),
+                "offline_since": state.get("offline_since"),
+                "last_notified_at": state.get("last_notified_at"),
+                "total_offline_alerts_sent": int(state.get("total_offline_alerts_sent", 0)),
+            }
         else:
-            # Case 2: Still OFFLINE - check 1-hour interval (3,600s)
-            should_remind = False
-            if prev_last_notified:
-                try:
-                    last_notified_dt = datetime.fromisoformat(prev_last_notified).astimezone(BANGKOK_TZ)
-                    elapsed_secs = (now_bkk - last_notified_dt).total_seconds()
-                    if elapsed_secs >= 3600:
-                        should_remind = True
-                except Exception:
-                    should_remind = True
+            n_state = {
+                "current_status": "ONLINE",
+                "is_online": True,
+                "offline_since": None,
+                "last_notified_at": None,
+                "total_offline_alerts_sent": 0,
+            }
+
+        # Backward compatibility: single-node tests may edit top-level last_notified_at directly in DB
+        if (
+            len(nodes) == 1
+            and state.get("last_notified_at")
+            and state.get("last_notified_at") != n_state.get("last_notified_at")
+        ):
+            n_state["last_notified_at"] = state.get("last_notified_at")
+
+        prev_n_status = n_state.get("current_status", "ONLINE")
+        prev_n_offline_since = n_state.get("offline_since")
+        prev_n_last_notified = n_state.get("last_notified_at")
+        n_total_alerts = int(n_state.get("total_offline_alerts_sent", 0))
+        node_role_display = f"{node.get('role_label', 'NODE')} ({node.get('short_label', 'AD')})"
+        node_alert_type: Optional[str] = None
+
+        if not node_online:
+            if prev_n_status != "OFFLINE":
+                n_state["current_status"] = "OFFLINE"
+                n_state["is_online"] = False
+                n_state["offline_since"] = now_iso
+                n_state["last_notified_at"] = now_iso
+                n_state["total_offline_alerts_sent"] = 1
+                node_alert_type = "OFFLINE_IMMEDIATE"
+
+                logger.warning("AD node %s (%s) transitioned to OFFLINE! Sending immediate alert...", node_role_display, node.get("url"))
+                await send_ad_status_alert(
+                    db=db,
+                    alert_type="OFFLINE_IMMEDIATE",
+                    ad_health_message=node.get("message") or "",
+                    ad_base_url=node.get("url") or "http://172.18.0.1:3100",
+                    latency_ms=int(node.get("latency_ms") or 0),
+                    downtime_str="เพิ่งเริ่มขัดข้อง",
+                    total_alerts_sent=1,
+                    server_name=node.get("name"),
+                    server_role=node_role_display,
+                    cluster_online_count=online_count,
+                    cluster_total_count=total_count,
+                )
             else:
-                should_remind = True
-
-            if should_remind:
-                total_alerts += 1
-                state["last_notified_at"] = now_iso
-                state["total_offline_alerts_sent"] = total_alerts
-                alert_type = "OFFLINE_REMINDER"
-
-                # Calculate cumulative downtime
-                downtime_secs = 0
-                if prev_offline_since:
+                should_remind = False
+                if prev_n_last_notified:
                     try:
-                        off_dt = datetime.fromisoformat(prev_offline_since).astimezone(BANGKOK_TZ)
+                        last_notified_dt = datetime.fromisoformat(prev_n_last_notified).astimezone(BANGKOK_TZ)
+                        if (now_bkk - last_notified_dt).total_seconds() >= 3600:
+                            should_remind = True
+                    except Exception:
+                        should_remind = True
+                else:
+                    should_remind = True
+
+                if should_remind:
+                    n_total_alerts += 1
+                    n_state["last_notified_at"] = now_iso
+                    n_state["total_offline_alerts_sent"] = n_total_alerts
+                    node_alert_type = "OFFLINE_REMINDER"
+
+                    downtime_secs = 0.0
+                    if prev_n_offline_since:
+                        try:
+                            off_dt = datetime.fromisoformat(prev_n_offline_since).astimezone(BANGKOK_TZ)
+                            downtime_secs = (now_bkk - off_dt).total_seconds()
+                        except Exception:
+                            pass
+                    downtime_str = format_duration(downtime_secs) if downtime_secs > 0 else "1 ชั่วโมง"
+
+                    logger.warning("AD node %s remains OFFLINE (Round %d). Sending hourly reminder...", node_role_display, n_total_alerts)
+                    await send_ad_status_alert(
+                        db=db,
+                        alert_type="OFFLINE_REMINDER",
+                        ad_health_message=node.get("message") or "",
+                        ad_base_url=node.get("url") or "http://172.18.0.1:3100",
+                        latency_ms=int(node.get("latency_ms") or 0),
+                        downtime_str=downtime_str,
+                        total_alerts_sent=n_total_alerts,
+                        server_name=node.get("name"),
+                        server_role=node_role_display,
+                        cluster_online_count=online_count,
+                        cluster_total_count=total_count,
+                    )
+        else:
+            if prev_n_status == "OFFLINE":
+                downtime_secs = 0.0
+                if prev_n_offline_since:
+                    try:
+                        off_dt = datetime.fromisoformat(prev_n_offline_since).astimezone(BANGKOK_TZ)
                         downtime_secs = (now_bkk - off_dt).total_seconds()
                     except Exception:
                         pass
-                downtime_str = format_duration(downtime_secs) if downtime_secs > 0 else "1 ชั่วโมง"
+                downtime_str = format_duration(downtime_secs) if downtime_secs > 0 else "ไม่เกิน 1 นาที"
 
-                logger.warning("AD Sync Agent remains OFFLINE (Round %d). Sending hourly reminder...", total_alerts)
+                n_state["current_status"] = "ONLINE"
+                n_state["is_online"] = True
+                n_state["offline_since"] = None
+                n_state["last_notified_at"] = now_iso
+                n_state["total_offline_alerts_sent"] = 0
+                node_alert_type = "ONLINE_RECOVERED"
+
+                logger.info("AD node %s RECOVERED to ONLINE! Downtime: %s.", node_role_display, downtime_str)
                 await send_ad_status_alert(
                     db=db,
-                    alert_type="OFFLINE_REMINDER",
-                    ad_health_message=ad_health.message,
-                    ad_base_url=ad_connector.base_url,
-                    latency_ms=ad_health.latency_ms,
+                    alert_type="ONLINE_RECOVERED",
+                    ad_health_message=node.get("message") or "",
+                    ad_base_url=node.get("url") or "http://172.18.0.1:3100",
+                    latency_ms=int(node.get("latency_ms") or 0),
                     downtime_str=downtime_str,
-                    total_alerts_sent=total_alerts
+                    total_alerts_sent=0,
+                    server_name=node.get("name"),
+                    server_role=node_role_display,
+                    cluster_online_count=online_count,
+                    cluster_total_count=total_count,
                 )
-                alert_sent = True
+            else:
+                n_state["current_status"] = "ONLINE"
+                n_state["is_online"] = True
 
-    else:
-        # Case 3: Transitioned back to ONLINE from OFFLINE
-        if prev_status == "OFFLINE":
-            downtime_secs = 0
-            if prev_offline_since:
-                try:
-                    off_dt = datetime.fromisoformat(prev_offline_since).astimezone(BANGKOK_TZ)
-                    downtime_secs = (now_bkk - off_dt).total_seconds()
-                except Exception:
-                    pass
-            downtime_str = format_duration(downtime_secs) if downtime_secs > 0 else "ไม่เกิน 1 นาที"
+        n_state.update({
+            "id": node_id,
+            "name": node.get("name"),
+            "short_label": node.get("short_label"),
+            "role_label": node.get("role_label"),
+            "priority": node.get("priority"),
+            "is_primary": node.get("is_primary"),
+            "url": node.get("url"),
+            "channel_type": node.get("channel_type"),
+            "last_check_at": now_iso,
+            "last_latency_ms": int(node.get("latency_ms") or 0),
+            "last_message": node.get("message") or "",
+        })
+        new_servers_state[node_id] = n_state
+        servers_list.append(n_state)
+        if node_alert_type:
+            node_alerts.append({
+                "id": node_id,
+                "short_label": node.get("short_label"),
+                "name": node.get("name"),
+                "url": node.get("url"),
+                "alert_type": node_alert_type,
+            })
 
-            state["current_status"] = "ONLINE"
-            state["is_online"] = True
-            state["offline_since"] = None
-            state["last_notified_at"] = now_iso
-            state["total_offline_alerts_sent"] = 0
-            alert_type = "ONLINE_RECOVERED"
-
-            logger.info("AD Sync Agent RECOVERED to ONLINE! Downtime: %s. Sending recovery notification...", downtime_str)
-            await send_ad_status_alert(
-                db=db,
-                alert_type="ONLINE_RECOVERED",
-                ad_health_message=ad_health.message,
-                ad_base_url=ad_connector.base_url,
-                latency_ms=ad_health.latency_ms,
-                downtime_str=downtime_str,
-                total_alerts_sent=0
-            )
-            alert_sent = True
-        else:
-            state["current_status"] = "ONLINE"
-            state["is_online"] = True
-
+    offline_nodes = [ns for ns in servers_list if not ns.get("is_online")]
+    state["servers"] = new_servers_state
+    state["servers_list"] = servers_list
+    state["current_status"] = ad_cluster["cluster_status"]
+    state["is_online"] = bool(ad_cluster["any_online"])
+    state["all_online"] = bool(ad_cluster["all_online"])
+    state["online_count"] = online_count
+    state["total_count"] = total_count
     state["last_check_at"] = now_iso
-    state["last_latency_ms"] = ad_health.latency_ms
-    state["last_message"] = ad_health.message
+    state["last_latency_ms"] = int(ad_cluster["active_node"].get("latency_ms") or 0)
+    state["last_message"] = ad_cluster["summary_message"]
+
+    if offline_nodes:
+        earliest_since = min(
+            (ns["offline_since"] for ns in offline_nodes if ns.get("offline_since")),
+            default=now_iso,
+        )
+        latest_notified = max(
+            (ns["last_notified_at"] for ns in offline_nodes if ns.get("last_notified_at")),
+            default=None,
+        )
+        state["offline_since"] = earliest_since
+        state["last_notified_at"] = latest_notified
+        state["total_offline_alerts_sent"] = max(int(ns.get("total_offline_alerts_sent", 0)) for ns in offline_nodes)
+    else:
+        state["offline_since"] = None
+        state["total_offline_alerts_sent"] = 0
+        if node_alerts:
+            state["last_notified_at"] = now_iso
 
     setting.setting_value = dict(state)
     flag_modified(setting, "setting_value")
     db.commit()
 
+    alert_sent = len(node_alerts) > 0
+    alert_type = node_alerts[0]["alert_type"] if node_alerts else None
+
     return {
         "status": state["current_status"],
-        "is_online": is_online,
+        "is_online": bool(ad_cluster["any_online"]),
+        "all_online": bool(ad_cluster["all_online"]),
+        "online_count": online_count,
+        "total_count": total_count,
         "alert_sent": alert_sent,
         "alert_type": alert_type,
-        "state": state
+        "node_alerts": node_alerts,
+        "state": state,
     }
 
 async def trigger_test_ad_alert(
@@ -831,17 +1003,25 @@ async def trigger_test_ad_alert(
     custom_chat_id: Optional[str] = None
 ) -> Dict[str, Any]:
     """Manually test AD status alert format and delivery to Telegram."""
-    connector = AdProxyConnector()
+    cluster_cfg = get_ad_gateway_cluster_config(db)
+    enabled_servers = [s for s in cluster_cfg.get("servers", []) if s.get("enabled")]
+    primary_srv = enabled_servers[0] if enabled_servers else (cluster_cfg.get("servers") or [{}])[0]
+    total_cnt = len(enabled_servers) or 1
+    online_cnt = max(0, total_cnt - 1) if alert_type in ("OFFLINE_IMMEDIATE", "OFFLINE_REMINDER") else total_cnt
     ok, msg, count = await send_ad_status_alert(
         db=db,
         alert_type=alert_type,
         ad_health_message="[ทดสอบ] การจำลองสถานะการขัดข้อง AD Sync Agent",
-        ad_base_url=connector.base_url,
+        ad_base_url=primary_srv.get("url") or "http://172.18.0.1:3100",
         latency_ms=12,
         downtime_str="1 ชั่วโมง 0 นาที",
         total_alerts_sent=1,
         custom_bot_token=custom_bot_token,
-        custom_chat_id=custom_chat_id
+        custom_chat_id=custom_chat_id,
+        server_name=primary_srv.get("name") or "Primary AD Gateway",
+        server_role="PRIMARY (AD1)",
+        cluster_online_count=online_cnt,
+        cluster_total_count=total_cnt,
     )
     return {
         "success": ok,

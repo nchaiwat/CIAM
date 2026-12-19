@@ -1141,16 +1141,38 @@ export default function SettingsPage() {
           </div>
 
           <div className="flex items-center space-x-2">
-            <span
-              className={`px-3 py-1 rounded-full text-xs font-black border flex items-center space-x-1.5 shadow-2xs ${
-                (adMonitor?.is_online ?? liveHealth?.ad_sync_agent.is_online)
+            {(() => {
+              const clusterStatus =
+                adMonitor?.current_status ||
+                liveHealth?.ad_sync_agent?.cluster_status ||
+                ((adMonitor?.is_online ?? liveHealth?.ad_sync_agent.is_online) ? "ONLINE" : "OFFLINE");
+              const onlineCnt = adMonitor?.online_count ?? liveHealth?.ad_sync_agent?.online_count ?? (clusterStatus === "OFFLINE" ? 0 : 1);
+              const totalCnt = adMonitor?.total_count ?? liveHealth?.ad_sync_agent?.total_count ?? 1;
+              const badgeCls =
+                clusterStatus === "ONLINE"
                   ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
-                  : "bg-rose-500/20 text-rose-300 border-rose-400/40"
-              }`}
-            >
-              <span className={`w-2 h-2 rounded-full ${(adMonitor?.is_online ?? liveHealth?.ad_sync_agent.is_online) ? "bg-emerald-400 animate-ping" : "bg-rose-400"}`}></span>
-              <span>{(adMonitor?.is_online ?? liveHealth?.ad_sync_agent.is_online) ? "🟢 ONLINE ปกติ" : "🔴 OFFLINE หลุดการเชื่อมต่อ"}</span>
-            </span>
+                  : clusterStatus === "DEGRADED"
+                  ? "bg-amber-500/20 text-amber-300 border-amber-400/40"
+                  : "bg-rose-500/20 text-rose-300 border-rose-400/40";
+              const dotCls =
+                clusterStatus === "ONLINE"
+                  ? "bg-emerald-400 animate-ping"
+                  : clusterStatus === "DEGRADED"
+                  ? "bg-amber-400 animate-pulse"
+                  : "bg-rose-400";
+              const label =
+                clusterStatus === "ONLINE"
+                  ? `🟢 ONLINE (${onlineCnt}/${totalCnt})`
+                  : clusterStatus === "DEGRADED"
+                  ? `🟡 DEGRADED (${onlineCnt}/${totalCnt} • Failover)`
+                  : `🔴 OFFLINE (0/${totalCnt})`;
+              return (
+                <span className={`px-3 py-1 rounded-full text-xs font-black border flex items-center space-x-1.5 shadow-2xs ${badgeCls}`}>
+                  <span className={`w-2 h-2 rounded-full ${dotCls}`}></span>
+                  <span>{label}</span>
+                </span>
+              );
+            })()}
 
             <button
               type="button"
@@ -1252,9 +1274,19 @@ export default function SettingsPage() {
           {/* Status Metrics Box */}
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div>
-              <div className="text-slate-500 font-medium text-[11px]">สถานะปัจจุบัน:</div>
+              <div className="text-slate-500 font-medium text-[11px]">สถานะคลัสเตอร์:</div>
               <div className="font-mono font-bold text-slate-900 mt-0.5">
-                {(adMonitor?.is_online ?? liveHealth?.ad_sync_agent.is_online) ? "ONLINE (พร้อมใช้งาน)" : "OFFLINE (ตัดการเชื่อมต่อ)"}
+                {(() => {
+                  const st =
+                    adMonitor?.current_status ||
+                    liveHealth?.ad_sync_agent?.cluster_status ||
+                    ((adMonitor?.is_online ?? liveHealth?.ad_sync_agent.is_online) ? "ONLINE" : "OFFLINE");
+                  const oc = adMonitor?.online_count ?? liveHealth?.ad_sync_agent?.online_count ?? (st === "OFFLINE" ? 0 : 1);
+                  const tc = adMonitor?.total_count ?? liveHealth?.ad_sync_agent?.total_count ?? 1;
+                  if (st === "ONLINE") return `ONLINE (${oc}/${tc} พร้อมใช้งาน)`;
+                  if (st === "DEGRADED") return `DEGRADED (${oc}/${tc} ผ่าน Failover)`;
+                  return `OFFLINE (0/${tc} ตัดการเชื่อมต่อ)`;
+                })()}
               </div>
             </div>
 
@@ -1279,6 +1311,91 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+
+          {/* Per-Node AD Gateway / VPN Status Table */}
+          {(() => {
+            const monitorNodes =
+              adMonitor?.servers_list && adMonitor.servers_list.length > 0
+                ? adMonitor.servers_list
+                : liveHealth?.ad_sync_agent?.servers?.map((s) => ({
+                    id: s.id,
+                    name: s.name,
+                    short_label: s.short_label,
+                    role_label: s.role_label,
+                    priority: s.priority,
+                    is_primary: s.is_primary,
+                    url: s.url,
+                    channel_type: s.channel_type,
+                    current_status: (s.is_online ? "ONLINE" : "OFFLINE") as "ONLINE" | "OFFLINE",
+                    is_online: s.is_online,
+                    offline_since: null as string | null,
+                    last_latency_ms: s.latency_ms,
+                    last_message: s.message,
+                  })) || [];
+            if (monitorNodes.length === 0) return null;
+            return (
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+                <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 text-[11px] font-extrabold text-slate-700 flex items-center justify-between">
+                  <span>สถานะรายช่องทาง AD Gateway / VPN Server (Monitor อิสระทุกเครื่อง)</span>
+                  <span className="font-mono text-slate-500">{monitorNodes.length} ช่องทาง</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-[11px]">
+                      <tr>
+                        <th className="px-3 py-2 font-bold">ป้าย / บทบาท</th>
+                        <th className="px-3 py-2 font-bold">ชื่อช่องทาง &amp; Endpoint</th>
+                        <th className="px-3 py-2 font-bold">สถานะ</th>
+                        <th className="px-3 py-2 font-bold">Latency</th>
+                        <th className="px-3 py-2 font-bold">รายละเอียด / ขัดข้องตั้งแต่</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {monitorNodes.map((n, idx) => (
+                        <tr key={n.id || idx} className={n.is_online ? "" : "bg-rose-50/40"}>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold">
+                              {n.short_label || `AD${idx + 1}`}
+                            </span>
+                            <span className="ml-1.5 text-[10px] font-bold text-slate-600">
+                              {n.role_label || (idx === 0 ? "PRIMARY" : `FAILOVER #${idx}`)}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="font-bold text-slate-900">{n.name}</div>
+                            <div className="font-mono text-[11px] text-blue-700">{n.url}</div>
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                n.is_online
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                                  : "bg-rose-50 text-rose-800 border-rose-300"
+                              }`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${n.is_online ? "bg-emerald-500" : "bg-rose-500"}`}></span>
+                              {n.is_online ? "ONLINE" : "OFFLINE"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 font-mono font-bold text-slate-700 whitespace-nowrap">
+                            {n.last_latency_ms ?? 0} ms
+                          </td>
+                          <td className="px-3 py-2 text-[11px] text-slate-600">
+                            <div>{n.last_message || "-"}</div>
+                            {n.offline_since && (
+                              <div className="text-rose-700 font-semibold mt-0.5">
+                                ขัดข้องตั้งแต่: {formatDateTime(n.offline_since)}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Test Alert Buttons */}
           <div className="pt-2 border-t border-slate-200">

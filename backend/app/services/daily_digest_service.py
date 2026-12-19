@@ -24,7 +24,7 @@ from app.models.mapping import AppAccountMapping
 from app.models.user import AdminUser
 from app.models.audit import IamAuditLog
 from app.services.reconciliation import find_account_discrepancies
-from app.connectors.ad_proxy import AdProxyConnector
+from app.connectors.ad_proxy import probe_ad_gateway_cluster
 from app.schemas.application import CURRENT_SPOKE_FRAMEWORK_VERSION
 
 logger = logging.getLogger("ciam.daily_digest")
@@ -513,9 +513,9 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "is_framework_latest": is_fw_latest,
         })
 
-    # 4. AD Sync Agent Health Check
-    ad_connector = AdProxyConnector()
-    ad_health = await ad_connector.health_check()
+    # 4. AD Sync Agent Multi-VPN Cluster Health Check
+    ad_cluster = await probe_ad_gateway_cluster(db)
+    active_ad_node = ad_cluster["active_node"]
 
     # 5. Daily Sync Schedule Result (from 04:00 AM)
     sync_setting = db.query(SystemSetting).filter_by(setting_key="sync_schedule").first()
@@ -657,11 +657,11 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
     )
 
     # 7. Risk Level Determination
-    if len(discrepancies) > 0 or break_glass_count > 0 or not ad_health.is_online:
+    if len(discrepancies) > 0 or break_glass_count > 0 or not ad_cluster["any_online"]:
         risk_level = "HIGH"
         risk_label = "🔴 ระดับความเสี่ยงสูง (HIGH RISK / ATTENTION REQUIRED)"
         risk_color = "#dc2626"
-    elif offline_count > 0 or sync_status in ("PARTIAL_ERROR", "FAILED"):
+    elif offline_count > 0 or sync_status in ("PARTIAL_ERROR", "FAILED") or not ad_cluster["all_online"]:
         risk_level = "MEDIUM"
         risk_label = "🟡 ควรตรวจสอบ (MEDIUM RISK / ATTENTION NEEDED)"
         risk_color = "#d97706"
@@ -695,9 +695,14 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "framework_unknown_count": framework_unknown_count,
         },
         "ad_gateway": {
-            "is_online": ad_health.is_online,
-            "latency_ms": ad_health.latency_ms,
-            "message": ad_health.message,
+            "is_online": bool(ad_cluster["any_online"]),
+            "all_online": bool(ad_cluster["all_online"]),
+            "cluster_status": ad_cluster["cluster_status"],
+            "online_count": int(ad_cluster["online_count"]),
+            "total_count": int(ad_cluster["total_count"]),
+            "latency_ms": int(active_ad_node.get("latency_ms") or 0),
+            "message": ad_cluster["summary_message"],
+            "servers": ad_cluster["servers"],
         },
         "ghost_accounts": ghost_accounts_data,
         "hr_ghost_accounts": hr_ghost_accounts_data,
@@ -1058,7 +1063,24 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
                   </h3>
                   <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 12px; font-size: 12px;">
                     <div style="color: #1e293b; font-weight: 600;">ผลการซิงก์รอบ 04:00 น.: <span style="font-weight: normal; color: #475569;">{daily_sync['summary']}</span></div>
-                    <div style="color: #64748b; margin-top: 4px;">Active Directory Gateway: <span style="font-weight: 600; color: {'#16a34a' if ad_gw['is_online'] else '#dc2626'};">{'🟢 ONLINE' if ad_gw['is_online'] else '🔴 OFFLINE'}</span> ({ad_gw['latency_ms']} ms)</div>
+                    <div style="color: #64748b; margin-top: 4px;">
+                      Active Directory Gateway Cluster:
+                      <span style="font-weight: 700; color: {'#16a34a' if ad_gw.get('all_online', ad_gw['is_online']) else ('#d97706' if ad_gw['is_online'] else '#dc2626')};">
+                        {html_lib.escape(str(ad_gw.get('cluster_status') or ('ONLINE' if ad_gw['is_online'] else 'OFFLINE')))}
+                        ({ad_gw.get('online_count', 1 if ad_gw['is_online'] else 0)}/{ad_gw.get('total_count', 1)})
+                      </span>
+                      ({ad_gw['latency_ms']} ms)
+                    </div>
+                    {"".join(
+                        f'<div style="color: #475569; margin-top: 2px; font-size: 11px; padding-left: 8px;">'
+                        f'{"🟢 ONLINE" if s.get("is_online") else "🔴 OFFLINE"} '
+                        f'<strong>{html_lib.escape(str(s.get("short_label") or f"AD{i+1}"))}</strong> '
+                        f'({html_lib.escape(str(s.get("role_label") or ("PRIMARY" if i == 0 else f"FAILOVER #{i}")))}): '
+                        f'<code style="background:#e2e8f0; padding:1px 4px; border-radius:3px;">{html_lib.escape(str(s.get("url") or "-"))}</code> '
+                        f'({s.get("latency_ms", 0)} ms)'
+                        f'</div>'
+                        for i, s in enumerate(ad_gw.get("servers") or [])
+                    )}
                     <div style="color: #475569; margin-top: 4px;">{fw_summary_html}</div>
                   </div>
                   <div style="border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
@@ -1525,11 +1547,21 @@ async def send_daily_digest_email(
                 f"  - {app_item.get('app_name')} ({app_item.get('app_code')}): {fw_txt} [{app_item.get('health_status', 'UNKNOWN')}]"
             )
         fw_section = "\n".join(fw_lines) if fw_lines else "  (ไม่มีระบบเชื่อมต่อ)"
+        ad_gw_m = metrics.get("ad_gateway", {})
+        ad_gw_servers = ad_gw_m.get("servers") or []
+        ad_gw_lines = [
+            f"  - {s.get('short_label', f'AD{i+1}')} ({s.get('role_label', 'NODE')}): "
+            f"{'ONLINE' if s.get('is_online') else 'OFFLINE'} | {s.get('url', '-')} ({s.get('latency_ms', 0)} ms)"
+            for i, s in enumerate(ad_gw_servers)
+        ]
+        ad_gw_section = "\n".join(ad_gw_lines) if ad_gw_lines else f"  - AD Gateway: {'ONLINE' if ad_gw_m.get('is_online') else 'OFFLINE'} ({ad_gw_m.get('latency_ms', 0)} ms)"
         text_fallback = (
             f"Central IAM Daily Security Digest - {metrics['report_date_thai']}\n"
             f"สถานะ: {metrics['risk_label']}\n"
             f"ตัวตนทั้งหมด: {metrics['kpi']['total_identities']} | Active AD: {metrics['kpi']['active_ad']} | บัญชีผี: {ghost_count} (HR-Ghost: {metrics['kpi'].get('hr_ghost_accounts_count', 0)})\n"
             f"ความเคลื่อนไหว 24 ชม.: สร้างใหม่ {p24.get('created_count', 0)} | ปิดใช้งาน/ลาออก {p24.get('disabled_count', 0)} | เปิดใช้งานคืน {p24.get('enabled_count', 0)} | ควบคุมสิทธิ์ {p24.get('governance_count', 0)}\n"
+            f"AD Gateway Cluster ({ad_gw_m.get('online_count', 1 if ad_gw_m.get('is_online') else 0)}/{ad_gw_m.get('total_count', 1)}):\n"
+            f"{ad_gw_section}\n"
             f"ระบบลูกออนไลน์: {metrics['kpi']['connected_apps_online']}/{metrics['kpi']['connected_apps_total']}\n"
             f"มาตรฐาน Spoke Framework ล่าสุด: v{metrics.get('latest_framework_version', CURRENT_SPOKE_FRAMEWORK_VERSION)}\n"
             f"{fw_section}\n"

@@ -12,7 +12,7 @@ from app.models.application import ConnectedApplication
 from app.models.audit import IamAuditLog
 from app.models.user import AdminUser
 from app.connectors.factory import get_connector_for_app
-from app.connectors.ad_proxy import AdProxyConnector
+from app.connectors.ad_proxy import AdProxyConnector, build_ad_proxy_connector
 from app.schemas.offboarding import (
     OffboardExecuteRequest,
     OffboardExecuteResponse,
@@ -75,7 +75,7 @@ async def execute_one_click_offboard(
             logger.debug("Revoke Web Push subscriptions skipped: %s", wp_err)
     db.commit()
 
-    ad_connector = AdProxyConnector()
+    ad_connector = build_ad_proxy_connector(db)
     ad_conn_res = await ad_connector.deprovision(identity.username, request.reason)
 
     ad_result = AppExecutionResult(
@@ -232,7 +232,7 @@ async def execute_user_activation(
             linked_admin.is_active = True
     db.commit()
 
-    ad_connector = AdProxyConnector()
+    ad_connector = build_ad_proxy_connector(db)
     ad_conn_res = await ad_connector.activate(identity.username, reason)
 
     checklist.append(AppActivationResult(

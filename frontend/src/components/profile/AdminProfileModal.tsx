@@ -30,6 +30,7 @@ interface AdminProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: AdminUserOut | null;
+  initialTab?: "profile" | "telegram";
   onUserUpdated?: (updated: AdminUserOut) => void;
 }
 
@@ -37,9 +38,10 @@ export default function AdminProfileModal({
   isOpen,
   onClose,
   currentUser,
+  initialTab = "profile",
   onUserUpdated,
 }: AdminProfileModalProps) {
-  const [activeTab, setActiveTab] = useState<"profile" | "telegram">("profile");
+  const [activeTab, setActiveTab] = useState<"profile" | "telegram">(initialTab);
 
   // Profile Form State
   const [fullName, setFullName] = useState("");
@@ -87,6 +89,7 @@ export default function AdminProfileModal({
   // Load Health Monitor data when modal opens
   useEffect(() => {
     if (isOpen) {
+      setActiveTab(initialTab || "profile");
       loadHealthMonitor();
       setProfileSuccessMsg("");
       setProfileErrorMsg("");
@@ -94,7 +97,7 @@ export default function AdminProfileModal({
       setMonitorErrorMsg("");
       setTestResult(null);
     }
-  }, [isOpen]);
+  }, [isOpen, initialTab]);
 
   const loadHealthMonitor = async () => {
     setMonitorLoading(true);
@@ -430,31 +433,61 @@ export default function AdminProfileModal({
                   </button>
                 </div>
 
-                <div className={`grid grid-cols-1 ${liveHealth?.sap_b1 ? "md:grid-cols-3" : "md:grid-cols-2"} gap-3 text-xs`}>
-                  {/* AD Sync Agent */}
-                  <div className="p-3 rounded-lg bg-white/10 border border-white/10">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-slate-300 font-bold">AD Sync Agent (Gateway)</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                          liveHealth?.ad_sync_agent.is_online
-                            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
-                            : "bg-rose-500/20 text-rose-300 border border-rose-400/40"
-                        }`}
-                      >
-                        {liveHealth?.ad_sync_agent.is_online ? "🟢 ONLINE" : "🔴 OFFLINE"}
-                      </span>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  {/* AD Sync Agent Multi-VPN Cluster Nodes */}
+                  {liveHealth?.ad_sync_agent?.servers && liveHealth.ad_sync_agent.servers.length > 0 ? (
+                    liveHealth.ad_sync_agent.servers.map((node, idx) => (
+                      <div key={node.id || idx} className="p-3 rounded-lg bg-white/10 border border-white/10">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="text-slate-200 font-bold truncate">
+                            #{idx + 1} {node.role_label} ({node.short_label || `AD${idx + 1}`})
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                              node.is_online
+                                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
+                                : "bg-rose-500/20 text-rose-300 border border-rose-400/40"
+                            }`}
+                          >
+                            {node.is_online ? "🟢 ONLINE" : "🔴 OFFLINE"}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-blue-200 truncate">
+                          {node.url}
+                        </div>
+                        <div className="text-[11px] text-slate-300 mt-1">
+                          Latency: <b className="text-white">{node.latency_ms ?? 0} ms</b> • {node.name}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                          {node.message || "กำลังตรวจวัด..."}
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="p-3 rounded-lg bg-white/10 border border-white/10">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-slate-300 font-bold">AD Sync Agent (Gateway)</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            liveHealth?.ad_sync_agent.is_online
+                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
+                              : "bg-rose-500/20 text-rose-300 border border-rose-400/40"
+                          }`}
+                        >
+                          {liveHealth?.ad_sync_agent.is_online ? "🟢 ONLINE" : "🔴 OFFLINE"}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono text-blue-200">
+                        {liveHealth?.ad_sync_agent.base_url || "http://172.18.0.1:3100"}
+                      </div>
+                      <div className="text-[11px] text-slate-300 mt-1">
+                        Latency: <b className="text-white">{liveHealth?.ad_sync_agent.latency_ms ?? 0} ms</b>
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                        {liveHealth?.ad_sync_agent.message || "กำลังตรวจวัด..."}
+                      </div>
                     </div>
-                    <div className="text-[11px] font-mono text-blue-200">
-                      {liveHealth?.ad_sync_agent.base_url || "http://172.18.0.1:3100"}
-                    </div>
-                    <div className="text-[11px] text-slate-300 mt-1">
-                      Latency: <b className="text-white">{liveHealth?.ad_sync_agent.latency_ms ?? 0} ms</b>
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                      {liveHealth?.ad_sync_agent.message || "กำลังตรวจวัด..."}
-                    </div>
-                  </div>
+                  )}
 
                   {/* SAP Business One */}
                   {liveHealth?.sap_b1 && (

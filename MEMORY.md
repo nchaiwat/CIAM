@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-15  
+**Last Updated:** 2026-12-19  
 
-**Version:** 2.19.1 (Sprint 85: Dashboard SSO Spoke Framework Compliance Panel | Sprint 84: Entry-Origin-Aware Logout & Spoke Spec v2.19.0)  
+**Version:** 2.19.2 (Sprint 86: Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

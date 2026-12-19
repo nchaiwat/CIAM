@@ -264,164 +264,31 @@ def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_d
     auth_mode = "PASSWORD_AUTH"
     is_valid = user and verify_password(login_req.password, user.hashed_password)
 
-    # If local admin auth failed or user not in AdminUser, attempt Active Directory verification
+    # If local admin auth failed or user not in AdminUser, attempt Active Directory verification via Cluster Smart Failover
+    ad_probe_logs: list = []
+    ad_err_detail = ""
+    ad_gateway_used: Optional[str] = None
+    ad_failover_used = False
     if not is_valid:
         ad_auth_success = False
-        ad_err_detail = ""
+        ad_auth_mode = "ACTIVE_DIRECTORY_AUTH"
         try:
-            from app.models.application import ConnectedApplication
-            from app.connectors.ad_proxy import get_ad_gateway_candidates, get_ad_gateway_cluster_config
-            import httpx
+            from app.connectors.ad_proxy import authenticate_via_ad_gateway_cluster
 
-            ad_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == "ad").first()
-            url_candidates = get_ad_gateway_candidates(db, primary_override=ad_app.base_url if ad_app else None)
-            cluster_cfg = get_ad_gateway_cluster_config(db)
-            timeout_map = {s["url"]: float(s.get("timeout_seconds") or 3.5) for s in cluster_cfg.get("servers", [])}
-
-            # Active Directory Authentication for Central IAM
-            # Strict Enterprise Rule: When authenticating from Central IAM, identify strictly as 'CIAM'.
-            # Do NOT probe other spoke applications.
-            ad_app_id = (ad_app.client_id if ad_app and ad_app.client_id else None) or getattr(settings, "AD_APP_ID", "CIAM") or "CIAM"
-            ad_secret = (
-                (ad_app.client_secret or ad_app.api_key) if ad_app else None
-            ) or getattr(settings, "AD_SECRET_KEY", None) or "aa0a27f191208cbe6543c88636d18ff40b9bea422dfc51d426bf920ca54c1823"
-            origin_ip = (ad_app.sap_company_db if ad_app and ad_app.sap_company_db else None) or getattr(settings, "AD_ORIGIN_IP", "157.173.219.153")
-
-            # Standard ISO 8601 UTC timestamp per AD Gateway requirements (avoids clock drift 403)
-            utc_timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-            ad_probe_logs: list = []
-
-            for ad_base_candidate in url_candidates:
-                ad_url = f"{ad_base_candidate}/api/v2/login"
-                req_timeout = timeout_map.get(ad_base_candidate, 3.5)
-                payload = {
-                    "app_id": ad_app_id,
-                    "app_name": ad_app_id,
-                    "secret_key": ad_secret,
-                    "username": clean_username,
-                    "password": login_req.password,
-                    "timestamp": utc_timestamp
-                }
-                headers = {
-                    "Content-Type": "application/json",
-                    "X-Forwarded-For": origin_ip,
-                    "x-forwarded-for": origin_ip,
-                    "X-Request-Timestamp": utc_timestamp,
-                    "X-Timestamp": utc_timestamp,
-                    "timestamp": utc_timestamp,
-                    "X-App-Id": ad_app_id,
-                    "x-app-id": ad_app_id,
-                    "X-App-Name": ad_app_id,
-                    "x-app-name": ad_app_id,
-                    "X-Secret-Key": ad_secret,
-                    "x-secret-key": ad_secret,
-                    "X-Management-API-Key": ad_secret,
-                    "x-management-api-key": ad_secret,
-                }
-                try:
-                    with httpx.Client(timeout=req_timeout) as client:
-                        ad_resp = client.post(ad_url, json=payload, headers=headers)
-                    resp_text_preview = ad_resp.text[:500]
-                    ad_probe_logs.append({
-                        "url": ad_url,
-                        "app_id": ad_app_id,
-                        "user": clean_username,
-                        "status_code": ad_resp.status_code,
-                        "response": resp_text_preview,
-                        "timestamp": utc_timestamp
-                    })
-                    logger.info(
-                        "AD Gateway auth request URL=%s app_id=%s user=%s ts=%s → HTTP %s: %s",
-                        ad_url, ad_app_id, clean_username, utc_timestamp, ad_resp.status_code, resp_text_preview[:200]
-                    )
-                    if ad_resp.status_code == 200:
-                        try:
-                            resp_data = ad_resp.json()
-                        except Exception:
-                            resp_data = {}
-
-                        is_auth_ok = (
-                            resp_data.get("success") in [True, "true", "True", 1]
-                            or resp_data.get("authenticated") in [True, "true", "True", 1]
-                            or resp_data.get("status") in ["success", "OK", "ok", True, 200]
-                            or resp_data.get("code") in [200, "200"]
-                            or ("user" in resp_data and not resp_data.get("error"))
-                            or ("userData" in resp_data and not resp_data.get("error"))
-                            or ("sAMAccountName" in resp_data and not resp_data.get("error"))
-                            or ("data" in resp_data and not resp_data.get("error"))
-                        )
-                        if is_auth_ok and not resp_data.get("error"):
-                            ad_auth_success = True
-                            break  # success — authenticated via AD Gateway
-                        else:
-                            ad_err_detail = resp_data.get("message") or resp_data.get("error") or "AD Gateway rejected credentials"
-                            break  # AD explicitly rejected credentials — do not double-count against Domain Controller
-                    elif ad_resp.status_code in (400, 401, 403, 404, 422):
-                        ad_err_detail = f"AD Gateway HTTP {ad_resp.status_code}: {resp_text_preview}"
-                        break  # Smart failover: stop on credential/policy error so AD bad-password lockout counter isn't doubled
-                    else:
-                        ad_err_detail = f"AD Gateway HTTP {ad_resp.status_code}: {resp_text_preview}"
-                        continue  # 5xx server error -> try next VPN / AD Gateway channel
-                except (httpx.ConnectError, httpx.ConnectTimeout) as conn_err:
-                    err_str = str(conn_err)
-                    ad_probe_logs.append({
-                        "url": ad_url,
-                        "app_id": ad_app_id,
-                        "user": clean_username,
-                        "error": f"Connection unreachable: {err_str}",
-                        "timestamp": utc_timestamp
-                    })
-                    ad_err_detail = f"AD Gateway connection error ({ad_base_candidate}): {err_str[:120]}"
-                except Exception as probe_err:
-                    err_str = str(probe_err)
-                    ad_probe_logs.append({
-                        "url": ad_url,
-                        "app_id": ad_app_id,
-                        "user": clean_username,
-                        "error": err_str,
-                        "timestamp": utc_timestamp
-                    })
-                    ad_err_detail = f"AD Gateway connection error ({ad_base_candidate}): {err_str[:120]}"
-                    logger.warning("AD Gateway request exception URL=%s app_id=%s: %s", ad_url, ad_app_id, probe_err)
-                if ad_auth_success:
-                    break
-
-            # Fail-safe Direct LDAP Bind Fallback (per HANDOFF.md Section 1)
-            # If REST Gateway probe didn't succeed (e.g. app_id not found in registry.json or group restriction in index.js),
-            # attempt direct LDAP bind against the Domain Controller (172.18.0.1:389).
-            if not ad_auth_success:
-                try:
-                    import ldap3
-                    ad_host = getattr(settings, "AD_HOST", "172.18.0.1")
-                    domain = "wa.net"
-                    ldap_user_candidates = [
-                        f"{clean_username}@{domain}",
-                        f"WA\\{clean_username}",
-                        clean_username
-                    ]
-                    server = ldap3.Server(ad_host, port=389, connect_timeout=1)
-                    for upn_user in ldap_user_candidates:
-                        try:
-                            ldap_conn = ldap3.Connection(server, user=upn_user, password=login_req.password, auto_bind=False)
-                            if ldap_conn.bind():
-                                ad_auth_success = True
-                                auth_mode = "ACTIVE_DIRECTORY_LDAP"
-                                logger.info("Direct LDAP Bind succeeded for user '%s' via %s", clean_username, upn_user)
-                                ldap_conn.unbind()
-                                break
-                        except Exception as bind_err:
-                            logger.debug("LDAP bind candidate '%s' error: %s", upn_user, bind_err)
-                except Exception as ldap_probe_err:
-                    logger.debug("Direct LDAP probe exception: %s", ldap_probe_err)
-
+            ad_result = authenticate_via_ad_gateway_cluster(db, clean_username, login_req.password)
+            ad_auth_success = bool(ad_result.get("authenticated"))
+            ad_auth_mode = ad_result.get("auth_mode") or "ACTIVE_DIRECTORY_AUTH"
+            ad_err_detail = ad_result.get("error_detail") or ""
+            ad_probe_logs = list(ad_result.get("probe_logs") or [])
+            ad_gateway_used = ad_result.get("gateway_url")
+            ad_failover_used = bool(ad_result.get("failover_used"))
         except Exception as ad_err:
             logger.warning("Active Directory login verification exception: %s", ad_err)
             ad_err_detail = str(ad_err)[:150]
 
         if ad_auth_success:
             is_valid = True
-            auth_mode = "ACTIVE_DIRECTORY_AUTH"
+            auth_mode = ad_auth_mode
             # Check if this user should have admin privileges
             is_default_admin = clean_username.lower() in ["admin", "superadmin", "chaiwat.n"]
 
@@ -582,8 +449,11 @@ def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_d
         "role": user.role,
         "ip": client_ip,
         "user_agent": user_agent,
-        "ad_gateway_probes": locals().get("ad_probe_logs", []),
+        "ad_gateway_probes": ad_probe_logs,
+        "ad_gateway_used": ad_gateway_used,
+        "ad_failover_used": ad_failover_used,
     }
+    failover_note = f", Failover via {ad_gateway_used}" if ad_failover_used and ad_gateway_used else ""
     db.add(IamAuditLog(
         actor_username=f"user:{user.username}",
         action_type="ADMIN_LOGIN_SUCCESS",
@@ -591,7 +461,7 @@ def login(login_req: LoginRequest, request: Request, db: Session = Depends(get_d
         execution_mode=auth_mode,
         ip_address=client_ip,
         status="SUCCESS",
-        reason=f"User '{user.username}' authenticated successfully via {auth_mode} (Role: {user.role}, IP: {client_ip})",
+        reason=f"User '{user.username}' authenticated successfully via {auth_mode}{failover_note} (Role: {user.role}, IP: {client_ip})",
         details=json.dumps(success_details_obj, ensure_ascii=False)
     ))
     db.commit()

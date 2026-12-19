@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 15 ธันวาคม 2026 (Local Time: 00:42 ICT)  
+> **Date Updated:** 19 ธันวาคม 2026 (Local Time: 22:40 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 148/148 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 85 (Dashboard SSO Spoke Framework Compliance Panel)
+> **Test Integrity:** Backend Pytest: 154/154 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 86 (Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover)
 
 ---
 
@@ -17,6 +17,19 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0x. **Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover (Sprint 86):**
+   - **1. Unified AD Smart Failover Engine & Bug Fixes (`backend/app/connectors/ad_proxy.py`, `auth.py`, `oidc_service.py`, `deprovisioning.py`, `factory.py`, `pfsense.py`):**
+     - เพิ่ม `build_ad_proxy_connector`, `probe_ad_gateway_cluster`, และ `authenticate_via_ad_gateway_cluster` เป็น Single Source of Truth สำหรับทั้ง Login (`/api/v1/auth/login`) และ OIDC (`verify_employee_credentials`) พร้อมบันทึก `ACTIVE_DIRECTORY_FAILOVER`, `ad_gateway_used`, `ad_failover_used` ใน `IamAuditLog`
+     - **Smart Failover:** Failover ข้ามโหนดทันทีเมื่อ `ConnectError`, Timeout, HTTP `404/408/429/5xx`, หรือ Proxy/Gateway Auth Error แต่ **หยุดทันที** เมื่อรหัสผิด (`401` credential rejection) หรือบัญชีผู้ใช้ถูกปิด/ล็อก (`403` account status) และป้องกัน Direct LDAP fallback ยิงซ้ำเมื่อรหัสผิด (รวมถึงปิด dev password simulation fallback บน Production)
+     - **แก้บั๊ก Failover สำคัญที่ตรวจพบ:** แก้ `NameError` ของ `headers`/`payload` ใน `AdProxyConnector.set_account_status` (เมื่อเปิด `allow_status_patch=True`), เพิ่ม Failover ใน `AdProxyConnector.provision_account`, ปรับ `health_check` และ `sync_inventory` ให้กระโดดข้ามโหนดที่ `ConnectError`/`ConnectTimeout` ทันที, ปรับ `deprovisioning.py` ให้ใช้ `build_ad_proxy_connector(db)`, และเพิ่ม `fallback_base_urls` ใน `PfSenseConnector` + `factory.py` (`:3100` ➔ `:3101`)
+   - **2. Multi-VPN Per-Node Monitoring, Alerts & Daily Digest (`telegram_service.py`, `daily_digest_service.py`):**
+     - `check_full_system_health` ตรวจทุกโหนดใน AD Gateway Cluster (`AD1`, `AD2`, ...) + SAP B1 พร้อมกันแบบ Concurrent คืน `cluster_status` (`ONLINE`/`DEGRADED`/`OFFLINE`), `online_count`, `total_count`, `servers[]`
+     - `check_and_notify_ad_status` แยก State Machine รายโหนดอิสระ (กฎแจ้งเตือนทันที / เตือนซ้ำทุก 1 ชม. / แจ้งกู้คืน พร้อมระบุชื่อโหนดและสถานะ Failover ว่ายังล็อกอินผ่านช่องทางสำรองได้หรือไม่)
+     - อัปเกรดรายงาน Telegram 4 ชม. และ Daily Email Digest 07:00 น. ให้แสดงสถานะ Latency และ URL ของทุกโหนด `AD1`, `AD2`, ... (`DEGRADED` ยกระดับความเสี่ยงเป็น `MEDIUM`, `OFFLINE` ทั้งหมดเป็น `HIGH`)
+   - **3. Frontend Live Status Pills & Cluster Views (`api.ts`, `Header.tsx`, `AdminProfileModal.tsx`, `settings/page.tsx`, `page.tsx`):**
+     - แถบด้านบน (`Header.tsx`) แสดงป้ายสถานะสดแยกทุกช่องทาง **`AD1`**, **`AD2`**, ... และ **`SAP`** (ออนไลน์สีเขียว / ออฟไลน์สีแดง พร้อม Latency และ Tooltip รายละเอียด URL/Role คลิกเปิดแท็บ Live Health ใน Modal ได้ทันที; ยกเลิกค่าเริ่มต้นจำลอง `ONLINE 2ms`)
+     - อัปเดต `AdminProfileModal.tsx`, ตารางสถานะรายโหนดในหน้า `/settings`, และการ์ด `AD Sync Agent Gateway` บน Dashboard (`/`) ให้แสดงทุกโหนดจากข้อมูลสดจริง
+   - **4. การตรวจสอบ & เอกสาร:** เพิ่ม `backend/tests/test_ad_cluster_failover_and_monitoring.py` (6 tests), อัปเดต `docs/blueprint/02-business-flows.md` และ `03-functions-catalog.md` (+ mirror ใน `backend/`) — Backend Pytest **154/154 passed**, Frontend `npx tsc --noEmit` **0 errors**
 0w. **Dashboard SSO Spoke Framework Compliance Panel (Sprint 85):**
    - **1. Backend Summary API (`schemas/dashboard.py`, `api/v1/dashboard.py`):**
      - เพิ่ม `SpokeFrameworkItem` และ `FrameworkComplianceSummary` (`framework_compliance`) ใน `GET /api/v1/dashboard/summary`
@@ -2123,8 +2136,8 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 15 ธันวาคม 2026 (Local Time: 00:42 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 85: Dashboard SSO Spoke Framework Compliance Panel + Sprint 84: Entry-Origin-Aware Logout & Spoke Spec v2.19.0) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam` และ `/var/www/Irm`)
+> **ปรับปรุงล่าสุด:** 19 ธันวาคม 2026 (Local Time: 22:40 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 86: Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
