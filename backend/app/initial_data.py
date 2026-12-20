@@ -10,6 +10,7 @@ from app.models.audit import IamAuditLog
 from app.models.oauth import OAuthAuthorizationCode
 from app.models.setting import SystemSetting
 from app.models.hr_offboarding import HrResignationBatch, HrResignationRecord
+from app.models.webauthn import UserPasskey, WebAuthnChallenge
 from sqlalchemy import func
 from app.core.config import settings
 

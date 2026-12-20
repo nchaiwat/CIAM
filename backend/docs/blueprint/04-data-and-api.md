@@ -12,6 +12,7 @@ erDiagram
     connected_applications ||--o{ app_account_mappings : "hosts"
     central_iam_admins ||--o{ web_push_subscriptions : "subscribes"
     central_iam_admins ||--o{ in_app_notifications : "receives"
+    central_iam_admins ||--o{ user_passkeys : "enrolls"
 
     master_identities {
         int id PK
@@ -146,6 +147,32 @@ erDiagram
         string title
         boolean is_read
     }
+
+    user_passkeys {
+        int id PK
+        int user_id FK
+        string username
+        string credential_id UK
+        text public_key_pem
+        int algorithm
+        int sign_count
+        string device_label
+        boolean backup_eligible
+        boolean backup_state
+        boolean is_active
+        datetime created_at
+        datetime last_used_at
+    }
+
+    webauthn_challenges {
+        int id PK
+        string challenge UK
+        string challenge_type
+        string username
+        string rp_id
+        datetime expires_at
+        boolean is_used
+    }
 ```
 
 > **ข้อบังคับฐานข้อมูลสำคัญ:** ตาราง `app_account_mappings` มี Unique Constraint `uq_app_username_per_app (application_id, app_username)` ต้อง Match หรือ Query ก่อน Insert เสมอ
@@ -157,7 +184,8 @@ erDiagram
 | กลุ่ม Endpoint | เส้นทางหลัก | สิทธิ์ขั้นต่ำ (RBAC) | วัตถุประสงค์ | สถานะ |
 | :--- | :--- | :--- | :--- | :---: |
 | **Authentication** | `/api/v1/auth/login-challenge`, `POST /login`, `POST /logout`, `GET /me`, `PUT /profile`, `PUT /portal-preferences`, `GET /admins`, `PATCH /admins/{u}/role` | Public (Login/Challenge) / `get_current_user` / `require_admin_write` (`role`) | ล็อกอินกลาง, ออก HMAC Challenge, เพิกถอนเซสชัน, จัดการโปรไฟล์ (`PORTAL_USER` แก้ email/name ของ AD ไม่ได้) | `ACTIVE` |
-| **OIDC / Portal** | `/.well-known/*`, `/api/v1/oauth/authorize*`, `/token`, `/userinfo`, `/portal/apps`, `/portal/launch`, `/portal/rdp/{file}`, `/logout` | Public (OIDC/Logout + `post_logout_redirect_uri` Allowlist) / `get_current_user` (Portal & RDP) + Rate Limit | มาตรฐาน SSO OIDC PKCE + App Portal Launcher (`?launch=portal`) + Entry-Origin-Aware Logout (`return_to_portal=1`) + Dynamic `.rdp` | `ACTIVE` |
+| **WebAuthn / Passkeys** | `/api/v1/auth/webauthn/register/*`, `/credentials*`, `/login/*` | `get_current_user` (Register/Manage + BOLA) / Public + Rate Limit (Login) | ลงทะเบียน จัดการ และเข้าสู่ระบบด้วย Face ID / Touch ID / Biometrics / Windows Hello (ES256 & RS256) | `ACTIVE` |
+| **OIDC / Portal** | `/.well-known/*`, `/api/v1/oauth/authorize*` (รวม `/authorize/passkey`), `/token`, `/userinfo`, `/portal/apps`, `/portal/launch`, `/portal/rdp/{file}`, `/logout` | Public (OIDC/Logout + `post_logout_redirect_uri` Allowlist) / `get_current_user` (Portal & RDP) + Rate Limit | มาตรฐาน SSO OIDC PKCE + App Portal Launcher (`?launch=portal`) + Entry-Origin-Aware Logout (`return_to_portal=1`) + Dynamic `.rdp` | `ACTIVE` |
 | **Governance & Directory** | `/api/v1/directory/*`, `/api/v1/offboarding/*`, `/api/v1/hr-offboarding/*`, `/api/v1/applications/*` | Read & Spec: `get_current_admin` / Ops Write: `require_ops_write` / Config & Creds: `require_admin_write` | ทะเบียนผู้ใช้ ข้อยกเว้น ล็อคสิทธิ์ Offboarding, HR Watchtower, ดู Key (มี Audit Log) และจัดการ Spoke | `ACTIVE` |
 | **Mode C Agent** | `/api/v1/agent/heartbeat` | Spoke Key (`X-Spoke-API-Key`) | รับ Inventory และจ่าย Command Queue ให้ระบบ On-Premise | `ACTIVE` |
 | **Monitoring & Alerts** | `/api/v1/dashboard/*`, `/api/v1/notifications/*`, `/api/v1/audit-logs/*` | Read: `get_current_admin` / Inbox: `get_current_user` (BOLA Filtered) / Config & Broadcast: `require_admin_write` | Monitor AD/SAP, Email Digest, Web Push (Domain Allowlist), Inbox, Audit CSV | `ACTIVE` |

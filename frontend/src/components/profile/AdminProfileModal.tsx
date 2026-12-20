@@ -17,8 +17,10 @@ import {
   Activity,
   Radio,
   ExternalLink,
-  MessageSquare
+  MessageSquare,
+  ScanFace,
 } from "lucide-react";
+import PasskeyManagerModal from "@/components/auth/PasskeyManagerModal";
 import {
   api,
   AdminUserOut,
@@ -68,6 +70,7 @@ export default function AdminProfileModal({
   const [showBotToken, setShowBotToken] = useState(false);
   const [monitorSuccessMsg, setMonitorSuccessMsg] = useState("");
   const [monitorErrorMsg, setMonitorErrorMsg] = useState("");
+  const [passkeyModalOpen, setPasskeyModalOpen] = useState(false);
 
   // Test Alert State
   const [testingAlert, setTestingAlert] = useState(false);
@@ -361,6 +364,30 @@ export default function AdminProfileModal({
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+              </div>
+
+              {/* Face ID / Passkey Management Shortcut */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                    <ScanFace className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-slate-800">
+                      Face ID / Touch ID / Passkey
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      จัดการอุปกรณ์สำหรับเข้าสู่ระบบแบบไร้รหัสผ่าน (WebAuthn)
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPasskeyModalOpen(true)}
+                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shrink-0 cursor-pointer transition"
+                >
+                  จัดการ Passkey
+                </button>
               </div>
 
               {/* Submit Button */}
@@ -755,6 +782,11 @@ export default function AdminProfileModal({
           )}
         </div>
       </div>
+
+      <PasskeyManagerModal
+        isOpen={passkeyModalOpen}
+        onClose={() => setPasskeyModalOpen(false)}
+      />
     </div>
   );
 }

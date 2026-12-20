@@ -31,6 +31,34 @@ sequenceDiagram
     Note over FE: PORTAL_USER -> /portal | Admin -> /portal (พร้อมปุ่ม Admin Console)
 ```
 
+### 1.1 WebAuthn / Passkey (Face ID / Touch ID / Biometrics) Login Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as ผู้ใช้ (iOS PWA / Android / PC)
+    participant FE as Next.js (/login, /oauth/authorize, /portal)
+    participant BE as FastAPI (/auth/webauthn/* & /oauth/authorize/passkey)
+    participant DB as PostgreSQL (user_passkeys, webauthn_challenges)
+
+    Note over U,DB: Enrollment (หลังล็อกอินด้วย AD/Local แล้ว)
+    FE->>BE: POST /auth/webauthn/register/options (Bearer JWT)
+    BE->>DB: บันทึก single-use registration challenge (TTL 180s)
+    FE->>U: navigator.credentials.create() -> Face ID / Touch ID
+    FE->>BE: POST /auth/webauthn/register/verify (attestationObject)
+    BE->>BE: ตรวจ origin, rpIdHash, UP/UV/AT flags, แปลง COSE -> PEM (ES256/RS256)
+    BE->>DB: บันทึก user_passkeys + Audit PASSKEY_REGISTERED
+
+    Note over U,DB: Passwordless Login (Face ID)
+    FE->>BE: POST /auth/webauthn/login/options
+    BE->>DB: บันทึก single-use authentication challenge
+    FE->>U: navigator.credentials.get() -> แตะปุ่มและสแกน Face ID
+    FE->>BE: POST /auth/webauthn/login/verify (หรือ /oauth/authorize/passkey)
+    BE->>BE: ตรวจ origin, rpIdHash, UP/UV, ลายเซ็นดิจิทัล, sign_count (รองรับ iCloud 0->0)
+    BE->>DB: ตรวจ Zero-Trust: is_active, hr_status != RESIGNED, AD Active (Offboard = Auto-Revoke)
+    BE-->>FE: ออก JWT Access Token (หรือ OIDC auth code) + Audit PASSKEY_LOGIN_SUCCESS
+```
+
 ---
 
 ## 2. OIDC PKCE + RFC 9700 Seamless SSO Bounce Flow

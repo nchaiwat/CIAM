@@ -1,11 +1,12 @@
 import logging
 import secrets
 from datetime import datetime, timezone
-from typing import Optional, List
+from typing import Any, Dict, Optional, List
 from urllib.parse import urlencode, urlparse, parse_qs, parse_qsl, urlunparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse, Response
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -189,6 +190,112 @@ def authorize_post(
             "full_name": user["full_name"],
             "department": user["department"]
         }
+    }
+
+
+class OAuthPasskeyAuthorizeRequest(BaseModel):
+    client_id: str
+    redirect_uri: str
+    scope: Optional[str] = "openid profile email"
+    state: Optional[str] = None
+    nonce: Optional[str] = None
+    code_challenge: Optional[str] = None
+    code_challenge_method: Optional[str] = "S256"
+    assertion: Dict[str, Any]
+
+
+@router.post("/authorize/passkey")
+def authorize_passkey(
+    request: Request,
+    payload: OAuthPasskeyAuthorizeRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    OIDC Interactive Authorization via Face ID / Passkey (WebAuthn).
+    Verifies assertion + Zero-Trust AD/HR guardrails + app entitlement, then issues auth code and session JWT.
+    """
+    from app.services.webauthn_service import verify_authentication_assertion
+
+    client_ip = extract_client_ip(request)
+    is_allowed, _, retry_after = oauth_rate_limiter.is_allowed(client_ip)
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ตรวจพบคำขอเข้าสู่ระบบ SSO ถี่เกินไป กรุณารอ {retry_after} วินาทีแล้วลองใหม่อีกครั้ง",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    app = validate_client_and_redirect_uri(
+        db=db, client_id=payload.client_id, redirect_uri=payload.redirect_uri
+    )
+
+    user_agent = request.headers.get("user-agent", "")[:250]
+    current_user, _ = verify_authentication_assertion(
+        db=db,
+        payload=payload.assertion,
+        client_ip=client_ip,
+        user_agent=user_agent,
+    )
+
+    launch_username = current_user.username
+    department = "IT Security & Administration" if current_user.role in ["SUPER_ADMIN", "ADMIN"] else "Employee"
+    ident = db.query(MasterIdentity).filter(MasterIdentity.username.ilike(current_user.username)).first()
+    if ident and ident.department:
+        department = ident.department
+
+    if current_user.role not in ["SUPER_ADMIN", "ADMIN"] and ident:
+        mapping = db.query(AppAccountMapping).filter(
+            AppAccountMapping.identity_id == ident.id,
+            AppAccountMapping.application_id == app.id,
+            AppAccountMapping.is_active_in_app == True,
+        ).first()
+        if not mapping:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"ท่านไม่ได้รับสิทธิ์เข้าใช้งานระบบ '{app.app_name}' กรุณาติดต่อฝ่ายเทคโนโลยีสารสนเทศ",
+            )
+        launch_username = mapping.app_username or current_user.username
+
+    code = create_authorization_code(
+        db=db,
+        client_id=payload.client_id,
+        username=launch_username,
+        redirect_uri=payload.redirect_uri,
+        scope=payload.scope or "openid profile email",
+        code_challenge=payload.code_challenge,
+        code_challenge_method=payload.code_challenge_method or "S256",
+        nonce=payload.nonce,
+    )
+
+    parsed_url = urlparse(payload.redirect_uri)
+    query_dict = parse_qs(parsed_url.query)
+    query_dict["code"] = [code]
+    if payload.state:
+        query_dict["state"] = [payload.state]
+    flattened_query = {k: v[0] if isinstance(v, list) else v for k, v in query_dict.items()}
+    redirect_to = urlunparse((
+        parsed_url.scheme,
+        parsed_url.netloc,
+        parsed_url.path,
+        parsed_url.params,
+        urlencode(flattened_query),
+        parsed_url.fragment,
+    ))
+
+    session_token = create_access_token(subject=current_user.username)
+    return {
+        "status": "SUCCESS",
+        "code": code,
+        "state": payload.state,
+        "redirect_to": redirect_to,
+        "access_token": session_token,
+        "token_type": "bearer",
+        "user": {
+            "username": current_user.username,
+            "full_name": current_user.full_name,
+            "department": department,
+            "role": current_user.role,
+        },
     }
 
 

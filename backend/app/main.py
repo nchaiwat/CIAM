@@ -8,6 +8,7 @@ from app.initial_data import init_db
 from app.api.deps import get_current_admin
 from app.models.user import AdminUser
 from app.api.v1.auth import router as auth_router
+from app.api.v1.webauthn import router as webauthn_router
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.directory import router as directory_router
 from app.api.v1.offboarding import router as offboarding_router
@@ -162,6 +163,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 # Register API v1 Routers
 app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
+app.include_router(webauthn_router, prefix=settings.API_V1_PREFIX)
 app.include_router(dashboard_router, prefix=settings.API_V1_PREFIX)
 app.include_router(directory_router, prefix=settings.API_V1_PREFIX)
 app.include_router(offboarding_router, prefix=settings.API_V1_PREFIX)

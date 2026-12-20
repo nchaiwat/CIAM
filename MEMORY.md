@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-19  
+**Last Updated:** 2026-12-20  
 
-**Version:** 2.19.2 (Sprint 86: Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover)  
+**Version:** 2.19.3 (Sprint 87: WebAuthn / Passkeys — Face ID, Touch ID & Zero-Dependency Biometric Login)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

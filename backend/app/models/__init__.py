@@ -6,6 +6,7 @@ from app.models.audit import IamAuditLog
 from app.models.setting import SystemSetting
 from app.models.web_push import WebPushSubscription, InAppNotification
 from app.models.hr_offboarding import HrResignationBatch, HrResignationRecord
+from app.models.webauthn import UserPasskey, WebAuthnChallenge
 
 __all__ = [
     "AdminUser",
@@ -18,5 +19,7 @@ __all__ = [
     "InAppNotification",
     "HrResignationBatch",
     "HrResignationRecord",
+    "UserPasskey",
+    "WebAuthnChallenge",
 ]
 

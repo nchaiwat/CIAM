@@ -14,11 +14,18 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
+  ScanFace,
   RefreshCw,
   Info,
   UserCheck,
 } from "lucide-react";
 import { api, AuthorizeMeta } from "@/lib/api";
+import {
+  authenticateOidcWithPasskey,
+  getBiometricLabel,
+  isPasskeyEnrolledOnDevice,
+  isWebAuthnSupported,
+} from "@/lib/webauthn";
 import {
   checkSessionExpiration,
   clearSessionStorage,
@@ -64,6 +71,16 @@ function AuthorizeContent() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [redirecting, setRedirecting] = useState(false);
   const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
+  const [passkeySupported, setPasskeySupported] = useState(false);
+  const [passkeyEnrolled, setPasskeyEnrolled] = useState(false);
+  const [biometricLabel, setBiometricLabel] = useState("Face ID / Passkey");
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+
+  useEffect(() => {
+    setPasskeySupported(isWebAuthnSupported());
+    setPasskeyEnrolled(isPasskeyEnrolledOnDevice());
+    setBiometricLabel(getBiometricLabel());
+  }, []);
 
   useEffect(() => {
     if (!clientId || !redirectUri) {
@@ -266,6 +283,41 @@ function AuthorizeContent() {
       console.error("Authorize login failed:", err);
       setLoginError(err.message || "ชื่อผู้ใช้หรือรหัสผ่าน Active Directory ไม่ถูกต้อง");
       setSubmitting(false);
+    }
+  };
+
+  const handlePasskeyLogin = async () => {
+    setPasskeyLoading(true);
+    setLoginError(null);
+    try {
+      const res = await authenticateOidcWithPasskey(
+        {
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          scope,
+          state: state || undefined,
+          nonce: nonce || undefined,
+          code_challenge: codeChallenge || undefined,
+          code_challenge_method: codeChallengeMethod || undefined,
+        },
+        username.trim() || undefined
+      );
+      if (res.status === "SUCCESS" && res.redirect_to) {
+        if (typeof window !== "undefined") {
+          if (res.access_token) localStorage.setItem("ciam_token", res.access_token);
+          if (res.user) localStorage.setItem("ciam_user", JSON.stringify(res.user));
+          markSessionActivity();
+        }
+        if (res.user) setSeamlessUser(res.user);
+        setRedirecting(true);
+        setRedirectTarget(res.redirect_to);
+        setTimeout(() => {
+          window.location.href = res.redirect_to;
+        }, 700);
+      }
+    } catch (err: any) {
+      setLoginError(err.message || "ไม่สามารถยืนยันตัวตนด้วย Face ID / Passkey ได้");
+      setPasskeyLoading(false);
     }
   };
 
@@ -508,6 +560,42 @@ function AuthorizeContent() {
                     </>
                   )}
                 </button>
+
+                {passkeySupported && (
+                  <div className="pt-1 space-y-2.5">
+                    <div className="relative flex items-center justify-center">
+                      <div className="border-t border-slate-700/80 w-full" />
+                      <span className="px-2.5 text-[11px] text-slate-400 shrink-0">หรือ</span>
+                      <div className="border-t border-slate-700/80 w-full" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handlePasskeyLogin}
+                      disabled={submitting || passkeyLoading}
+                      className={`w-full min-h-[48px] py-3 sm:py-2.5 px-4 rounded-xl border text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-98 disabled:opacity-60 cursor-pointer ${
+                        passkeyEnrolled
+                          ? "bg-sky-500/20 hover:bg-sky-500/30 border-sky-400/50 text-sky-200"
+                          : "bg-slate-800/80 hover:bg-slate-800 border-slate-700 text-slate-200"
+                      }`}
+                    >
+                      {passkeyLoading ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>กำลังสแกน {biometricLabel}...</span>
+                        </>
+                      ) : (
+                        <>
+                          {biometricLabel.includes("Face ID") || biometricLabel.includes("Touch ID") ? (
+                            <ScanFace className="w-4 h-4 text-sky-300" />
+                          ) : (
+                            <Fingerprint className="w-4 h-4 text-sky-300" />
+                          )}
+                          <span>เข้าสู่ระบบด้วย {biometricLabel}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </form>
             </>
           )}

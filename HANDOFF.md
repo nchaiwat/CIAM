@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 19 ธันวาคม 2026 (Local Time: 23:05 ICT)  
+> **Date Updated:** 20 ธันวาคม 2026 (Local Time: 10:35 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 154/154 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 86 (Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover)
+> **Test Integrity:** Backend Pytest: 157/157 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 87 (WebAuthn / Passkeys — Face ID, Touch ID & Zero-Dependency Biometric Login)
 
 ---
 
@@ -17,6 +17,15 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0y. **WebAuthn / Passkeys — Face ID, Touch ID & Biometric Login (Sprint 87):**
+   - **1. Zero-Dependency Backend FIDO2/WebAuthn Engine (`models/webauthn.py`, `services/webauthn_service.py`, `api/v1/webauthn.py`, `oauth.py`, `main.py`):**
+     - เพิ่มตาราง `user_passkeys` และ `webauthn_challenges` (Auto-created via `initial_data.py`) รองรับทั้ง **ES256 (ECDSA P-256)** และ **RS256 (RSA)** ด้วย `cryptography` ที่มีอยู่แล้ว + ตัวถอดรหัส RFC 8949 CBOR ในตัว (**ไม่เพิ่ม Python/npm dependencies ใหม่**)
+     - เปิด API `/api/v1/auth/webauthn/*` (`POST /register/options`, `/register/verify`, `GET /credentials`, `PATCH/DELETE /credentials/{id}` พร้อม BOLA Check, `POST /login/options`, `/login/verify` + Rate Limit) และ `POST /api/v1/oauth/authorize/passkey` สำหรับ OIDC SSO
+     - **Zero-Trust Security Guardrails:** บังคับตรวจ `origin` Allowlist, `rpIdHash`, `UP`+`UV` (บังคับ Face ID/Biometrics), Single-use Challenge (Anti-Replay), Clone Detection (`sign_count` โดยอนุญาต `0->0` สำหรับ iCloud Keychain Synced Passkey), ตรวจ `hr_status != "RESIGNED"` และ `is_active_in_ad == True`, พร้อมเพิกถอน Passkey อัตโนมัติใน One-Click Offboarding ([deprovisioning.py](file:///d:/Python/Central-IAM/backend/app/services/deprovisioning.py)) และ HR Resignation ([hr_offboarding_service.py](file:///d:/Python/Central-IAM/backend/app/services/hr_offboarding_service.py))
+   - **2. Frontend PWA Biometric Experience (`lib/webauthn.ts`, `lib/api.ts`, `PasskeyManagerModal.tsx`, `login/page.tsx`, `oauth/authorize/page.tsx`, `portal/page.tsx`, `AdminProfileModal.tsx`):**
+     - เพิ่มปุ่ม **"เข้าสู่ระบบด้วย Face ID / Touch ID"** (ปรับข้อความอัตโนมัติตาม iOS / Android / Mac / Windows) ในหน้า `/login` และ `/oauth/authorize`
+     - เพิ่มหน้าต่าง `PasskeyManagerModal` (ปุ่มบน Header ของ `/portal`, Banner แนะนำครั้งเดียวเมื่อยังไม่ได้ผูกอุปกรณ์, และปุ่มลัดใน `AdminProfileModal`) แสดงป้าย `iCloud / Synced`, วันที่ใช้งานล่าสุด, และปุ่มยกเลิกอุปกรณ์
+   - **3. การตรวจสอบ & เอกสาร:** เพิ่ม `backend/tests/test_webauthn_passkeys.py` (3 cryptographic suites: ES256 + iCloud `0->0` + BOLA + anti-replay/tamper/origin/rpId/UV, RS256 clone detection + HR revocation, OIDC passkey entitlement), อัปเดต `docs/blueprint/02`–`04` (+ mirror ใน `backend/`) — Backend Pytest **157/157 passed**, Frontend `npx tsc --noEmit` **0 errors**
 0x. **Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover (Sprint 86):**
    - **1. Unified AD Smart Failover Engine & Bug Fixes (`backend/app/connectors/ad_proxy.py`, `auth.py`, `oidc_service.py`, `deprovisioning.py`, `factory.py`, `pfsense.py`):**
      - เพิ่ม `build_ad_proxy_connector`, `probe_ad_gateway_cluster`, และ `authenticate_via_ad_gateway_cluster` เป็น Single Source of Truth สำหรับทั้ง Login (`/api/v1/auth/login`) และ OIDC (`verify_employee_credentials`) พร้อมบันทึก `ACTIVE_DIRECTORY_FAILOVER`, `ad_gateway_used`, `ad_failover_used` ใน `IamAuditLog`
@@ -2136,11 +2145,12 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 19 ธันวาคม 2026 (Local Time: 23:05 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 86: Multi-VPN AD Gateway Monitoring, Header AD1/AD2/SAP Status Pills & Verified End-to-End Failover) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 20 ธันวาคม 2026 (Local Time: 10:35 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 87: WebAuthn / Passkeys — Face ID, Touch ID & Zero-Dependency Biometric Login) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `ab10423` — `docs(handoff): record Sprint 86 commit e980876 and next session roadmap`
   - `e980876` — `feat(ad-cluster): add multi-VPN monitoring, header AD1/AD2/SAP pills, and verified smart failover` (Sprint 86)
   - `89f66cd` — `docs(handoff): record Sprint 84-85 commits (604b868, d3ab72f) and next session roadmap`
   - `d3ab72f` — `feat(dashboard): add SSO Spoke Framework compliance summary and version breakdown` (Sprint 85)
@@ -2154,16 +2164,18 @@ docker compose up -d api web
   - **QMS (`D:\Python\Qms\QMS`, branch `Sec1-new`):** เพิ่ม `auth_method` + `launch_origin` ใน JWT และ `sso_launch_origin` ฝั่ง Client (`node --test test/phase6V215Compliance.test.js` ผ่าน 8/8, `vite build` ผ่าน)
   - **PettyCash (`D:\Python\Pettycash`, branch `Sec1`):** อัปเกรด `v2.19.0` Entry-Origin-Aware Logout (`manage.py test` ผ่าน 70/70)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 86 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **154/154 tests (100% Passed)** (รวม `test_ad_cluster_failover_and_monitoring.py`, `test_daily_email_digest.py`, `test_dashboard_summary_sso_framework_compliance`, และ `test_portal_launch_appends_launch_portal_and_logout_validates_redirect_uri`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 87 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **157/157 tests (100% Passed)** (รวม `test_webauthn_passkeys.py`, `test_ad_cluster_failover_and_monitoring.py`, `test_daily_email_digest.py`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Central-IAM (`e980876`) บน Production VPS (`/var/www/Ciam`) & Live Failover Drill:**
-   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วตรวจสอบ Live บน Header (`AD1`, `AD2`, `SAP`), หน้า `/settings` ตารางรายโหนด, รายงาน Telegram/Daily Digest และทดสอบสลับ Failover จริง (ปิด Primary `:3100` ชั่วคราวเพื่อยืนยันว่า Login สลับไป `:3101` อัตโนมัติ, Audit Log บันทึก `ACTIVE_DIRECTORY_FAILOVER`, และ Telegram แจ้ง `DEGRADED`)
+1. **Deploy Central-IAM (Sprint 86–87) บน Production VPS (`/var/www/Ciam`) & Live Drills:**
+   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วทดสอบ:
+     - **Face ID / Passkey บน iPhone PWA:** ล็อกอินครั้งแรก ➔ แตะปุ่ม Face ID บน `/portal` เพื่อลงทะเบียน ➔ Logout ➔ แตะปุ่ม **"เข้าสู่ระบบด้วย Face ID / Touch ID"** บน `/login` และ `/oauth/authorize`
+     - **Multi-VPN Failover & Monitoring:** ตรวจป้าย Header (`AD1`, `AD2`, `SAP`), หน้า `/settings` ตารางรายโหนด, รายงาน Telegram/Daily Digest และทดสอบสลับ Failover จริง (`:3100` ➔ `:3101`)
 2. **Deploy IRM (`1fb5f0d`) บน Production VPS (`/var/www/Irm`):**
    - ใช้ชื่อ Service **`irm-backend`** และ **`irm-frontend`** (ตาม `docker-compose.yml`) แล้วทดสอบ End-to-End ครบ 3 กรณี: Local Login ➔ `/login`, Direct SSO ➔ `full_logout=1` ➔ `/login`, และ Portal Launch (`?launch=portal`) ➔ `return_to_portal=1` ➔ `/portal`
 3. **Commit, Push และ Deploy การแก้ไข `v2.19.0` Logout ของ APEX, QMS และ PettyCash + Rollout ระบบลูกที่เหลือ:**

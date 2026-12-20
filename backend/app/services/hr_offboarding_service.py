@@ -981,6 +981,11 @@ async def enforce_hr_resignation_for_identity(
         revoke_user_push_subscriptions(db, identity.username)
     except Exception as wp_err:
         logger.debug("Revoke Web Push subscriptions skipped: %s", wp_err)
+    try:
+        from app.services.webauthn_service import revoke_user_passkeys
+        revoke_user_passkeys(db, identity.username)
+    except Exception as pk_err:
+        logger.debug("Revoke Passkeys skipped: %s", pk_err)
 
     db.commit()
 

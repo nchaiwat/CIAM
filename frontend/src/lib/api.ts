@@ -1051,7 +1051,68 @@ export const ciamApi = {
       "/system/blueprint/starter-kit/download",
       "WindowAsia_Enterprise_Dev_Starter_Kit.zip"
     ),
+
+  // WebAuthn / Passkeys (Face ID / Touch ID / Android Biometrics / Windows Hello)
+  getPasskeyRegisterOptions: () =>
+    fetchApi<Record<string, any>>("/auth/webauthn/register/options", { method: "POST" }),
+  verifyPasskeyRegister: (payload: Record<string, any>) =>
+    fetchApi<PasskeyCredentialItem>("/auth/webauthn/register/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listMyPasskeys: () => fetchApi<PasskeyCredentialItem[]>("/auth/webauthn/credentials"),
+  renameMyPasskey: (id: number, device_label: string) =>
+    fetchApi<PasskeyCredentialItem>(`/auth/webauthn/credentials/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ device_label }),
+    }),
+  deleteMyPasskey: (id: number) =>
+    fetchApi<{ status: string; id: number }>(`/auth/webauthn/credentials/${id}`, {
+      method: "DELETE",
+    }),
+  getPasskeyLoginOptions: (username?: string) =>
+    fetchApi<Record<string, any>>("/auth/webauthn/login/options", {
+      method: "POST",
+      body: JSON.stringify(username ? { username } : {}),
+    }),
+  verifyPasskeyLogin: (payload: Record<string, any>) =>
+    fetchApi<AdminTokenResponse>("/auth/webauthn/login/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  submitOidcAuthorizePasskey: (payload: {
+    client_id: string;
+    redirect_uri: string;
+    scope?: string;
+    state?: string;
+    nonce?: string;
+    code_challenge?: string;
+    code_challenge_method?: string;
+    assertion: Record<string, any>;
+  }) =>
+    fetchApi<{
+      status: string;
+      code: string;
+      state?: string;
+      redirect_to: string;
+      access_token: string;
+      token_type: string;
+      user: { username: string; full_name: string; department?: string; role?: string };
+    }>("/oauth/authorize/passkey", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
+
+export interface PasskeyCredentialItem {
+  id: number;
+  credential_id: string;
+  device_label: string;
+  backup_eligible: boolean;
+  backup_state: boolean;
+  created_at: string | null;
+  last_used_at: string | null;
+}
 
 async function fetchAuthenticatedBlob(
   endpoint: string,

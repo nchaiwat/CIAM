@@ -16,8 +16,16 @@ import {
   KeyRound,
   Check,
   QrCode,
+  ScanFace,
+  Fingerprint,
 } from "lucide-react";
 import { ciamApi } from "@/lib/api";
+import {
+  authenticateWithPasskey,
+  getBiometricLabel,
+  isPasskeyEnrolledOnDevice,
+  isWebAuthnSupported,
+} from "@/lib/webauthn";
 import {
   checkSessionExpiration,
   clearSessionStorage,
@@ -38,6 +46,10 @@ export default function EmployeeLoginPage() {
   const [redirectTarget, setRedirectTarget] = useState("/portal");
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [passkeySupported, setPasskeySupported] = useState(false);
+  const [passkeyEnrolled, setPasskeyEnrolled] = useState(false);
+  const [biometricLabel, setBiometricLabel] = useState("Face ID / Passkey");
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
 
   // Anti-Bot Decoy Honeypot Trap & Server-Signed Challenge Timing Guard
   const [corporateFax, setCorporateFax] = useState("");
@@ -60,6 +72,9 @@ export default function EmployeeLoginPage() {
   useEffect(() => {
     mountPerfRef.current = typeof performance !== "undefined" ? performance.now() : 0;
     refreshLoginChallenge();
+    setPasskeySupported(isWebAuthnSupported());
+    setPasskeyEnrolled(isPasskeyEnrolledOnDevice());
+    setBiometricLabel(getBiometricLabel());
     if (typeof window !== "undefined") {
       if (window.innerWidth >= 1024) {
         usernameInputRef.current?.focus();
@@ -180,6 +195,30 @@ export default function EmployeeLoginPage() {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handlePasskeyLogin = async () => {
+    setPasskeyLoading(true);
+    setErrorMsg(null);
+    setSessionNotice(null);
+    try {
+      const res = await authenticateWithPasskey(username.trim() || undefined);
+      localStorage.setItem("ciam_token", res.access_token);
+      localStorage.setItem("ciam_user", JSON.stringify(res.user));
+      markSessionActivity();
+      setSuccess(true);
+      setTimeout(() => {
+        if (res.user?.role === "PORTAL_USER" || redirectTarget === "/" || redirectTarget === "/admin") {
+          router.push("/portal");
+        } else {
+          router.push(redirectTarget);
+        }
+      }, 400);
+    } catch (err: any) {
+      setErrorMsg(err.message || "ไม่สามารถยืนยันตัวตนด้วย Face ID / Passkey ได้");
+    } finally {
+      setPasskeyLoading(false);
     }
   };
 
@@ -457,6 +496,44 @@ export default function EmployeeLoginPage() {
                 </>
               )}
             </button>
+
+            {passkeySupported && (
+              <div className="pt-2 space-y-2.5">
+                <div className="relative flex items-center justify-center">
+                  <div className="border-t border-slate-200 w-full" />
+                  <span className="bg-white px-2.5 text-[11px] font-semibold text-slate-400 shrink-0">
+                    หรือ
+                  </span>
+                  <div className="border-t border-slate-200 w-full" />
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePasskeyLogin}
+                  disabled={submitting || passkeyLoading || success}
+                  className={`w-full min-h-[48px] py-3 sm:py-2.5 px-4 rounded-xl border text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                    passkeyEnrolled
+                      ? "bg-gradient-to-r from-sky-50 to-indigo-50 hover:from-sky-100 hover:to-indigo-100 border-blue-300 text-blue-800 shadow-xs"
+                      : "bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-700"
+                  }`}
+                >
+                  {passkeyLoading ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>กำลังสแกน {biometricLabel}...</span>
+                    </>
+                  ) : (
+                    <>
+                      {biometricLabel.includes("Face ID") || biometricLabel.includes("Touch ID") ? (
+                        <ScanFace className="w-4 h-4 text-blue-600" />
+                      ) : (
+                        <Fingerprint className="w-4 h-4 text-blue-600" />
+                      )}
+                      <span>เข้าสู่ระบบด้วย {biometricLabel}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </form>
 
           {/* Helpdesk Notice */}

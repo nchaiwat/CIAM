@@ -4,6 +4,12 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import NotificationBell from "@/components/notifications/NotificationBell";
+import PasskeyManagerModal from "@/components/auth/PasskeyManagerModal";
+import {
+  getBiometricLabel,
+  isPlatformAuthenticatorAvailable,
+  markPasskeyEnrolledOnDevice,
+} from "@/lib/webauthn";
 import {
   ExternalLink,
   ShieldCheck,
@@ -21,6 +27,8 @@ import {
   Inbox,
   Lock,
   Key,
+  ScanFace,
+  Fingerprint,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -71,6 +79,12 @@ export default function PortalPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // WebAuthn / Passkey (Face ID / Touch ID) State
+  const [isPasskeyModalOpen, setIsPasskeyModalOpen] = useState(false);
+  const [passkeyCount, setPasskeyCount] = useState<number>(0);
+  const [showPasskeyBanner, setShowPasskeyBanner] = useState(false);
+  const [biometricLabel, setBiometricLabel] = useState("Face ID / Passkey");
 
   // Per-user Personalization State: Light/Dark Theme & Drag-and-Drop Card Order
   const [portalTheme, setPortalTheme] = useState<"light" | "dark">("light");
@@ -236,6 +250,22 @@ export default function PortalPage() {
       .catch(() => {});
 
     loadApps();
+
+    // Check Passkey / Face ID status best-effort
+    setBiometricLabel(getBiometricLabel());
+    Promise.all([
+      api.listMyPasskeys().catch(() => null),
+      isPlatformAuthenticatorAvailable().catch(() => false),
+    ]).then(([items, platformOk]) => {
+      if (Array.isArray(items)) {
+        setPasskeyCount(items.length);
+        markPasskeyEnrolledOnDevice(items.length > 0);
+        const dismissed = localStorage.getItem("ciam_passkey_prompt_dismissed") === "1";
+        if (platformOk && items.length === 0 && !dismissed) {
+          setShowPasskeyBanner(true);
+        }
+      }
+    });
   }, [router]);
 
   const loadApps = async () => {
@@ -607,6 +637,28 @@ export default function PortalPage() {
           {/* PWA Web Push & Notification Inbox */}
           <NotificationBell variant={isDark ? "dark" : "light"} />
 
+          {/* Face ID / Passkey Manager Trigger */}
+          <button
+            type="button"
+            onClick={() => setIsPasskeyModalOpen(true)}
+            className={`relative inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1.5 gap-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              isDark
+                ? "bg-slate-800 hover:bg-slate-700 text-sky-300 border-slate-700"
+                : "bg-sky-50/90 hover:bg-sky-100/90 text-sky-700 border-sky-200"
+            }`}
+            title={`ตั้งค่า ${biometricLabel} (Passkey)`}
+          >
+            {biometricLabel.includes("Face ID") || biometricLabel.includes("Touch ID") ? (
+              <ScanFace className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+            ) : (
+              <Fingerprint className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+            )}
+            <span className="hidden lg:inline">{biometricLabel.includes("Face ID") ? "Face ID" : "Passkey"}</span>
+            {passkeyCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
+            )}
+          </button>
+
           {/* Light / Dark Mode Toggle */}
           <button
             onClick={togglePortalTheme}
@@ -725,6 +777,55 @@ export default function PortalPage() {
 
       {/* ─── Main Portal Content (Offset for fixed header) ─────────────────── */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-[4.5rem] sm:pt-20 pb-8 space-y-3.5 sm:space-y-4">
+        {/* ─── Slim One-Tap Face ID / Passkey Setup Banner ────────────────── */}
+        {showPasskeyBanner && passkeyCount === 0 && (
+          <div
+            className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-2xs ${
+              isDark
+                ? "bg-sky-950/60 border-sky-800 text-sky-100"
+                : "bg-gradient-to-r from-sky-50 via-blue-50 to-indigo-50 border-sky-200 text-slate-800"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-blue-600/15 text-blue-600 flex items-center justify-center shrink-0">
+                {biometricLabel.includes("Face ID") || biometricLabel.includes("Touch ID") ? (
+                  <ScanFace className="w-4 h-4" />
+                ) : (
+                  <Fingerprint className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <span className="font-bold">เปิดใช้ {biometricLabel} บนเครื่องนี้</span>
+                <span className={`block sm:inline sm:ml-1.5 text-[11px] ${isDark ? "text-sky-300" : "text-slate-600"}`}>
+                  ครั้งหน้าเข้า App Portal ได้ทันทีโดยไม่ต้องพิมพ์รหัสผ่าน
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsPasskeyModalOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs cursor-pointer transition"
+              >
+                เปิดใช้งาน
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem("ciam_passkey_prompt_dismissed", "1");
+                  setShowPasskeyBanner(false);
+                }}
+                className={`p-1.5 rounded-lg cursor-pointer transition ${
+                  isDark ? "text-slate-400 hover:bg-slate-800" : "text-slate-400 hover:bg-white"
+                }`}
+                title="ปิดข้อความนี้"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ─── 2. Compact, Friendly Greeting Bar (No technical jargon) ───────── */}
         <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-2.5 border-b ${isDark ? "border-slate-800" : "border-sky-200/60"}`}>
           <div>
@@ -1432,6 +1533,16 @@ export default function PortalPage() {
           </div>
         </div>
       )}
+
+      {/* Face ID / Passkey Manager Modal */}
+      <PasskeyManagerModal
+        isOpen={isPasskeyModalOpen}
+        onClose={() => setIsPasskeyModalOpen(false)}
+        onCountChanged={(cnt) => {
+          setPasskeyCount(cnt);
+          if (cnt > 0) setShowPasskeyBanner(false);
+        }}
+      />
     </div>
   );
 }
