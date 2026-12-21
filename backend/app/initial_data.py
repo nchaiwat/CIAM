@@ -465,17 +465,26 @@ def init_db():
                 ).delete()
             db.flush()
 
-        # Prune duplicate AppAccountMapping records for the same (identity_id, application_id)
+        # Prune duplicate AppAccountMapping records for the same (application_id, lower(app_username))
+        # so distinct multi-account usernames sharing (identity_id, application_id) survive restarts.
         duplicate_groups = (
-            db.query(AppAccountMapping.identity_id, AppAccountMapping.application_id, func.count(AppAccountMapping.id))
-            .group_by(AppAccountMapping.identity_id, AppAccountMapping.application_id)
+            db.query(
+                AppAccountMapping.application_id,
+                func.lower(AppAccountMapping.app_username),
+                func.count(AppAccountMapping.id),
+            )
+            .filter(AppAccountMapping.app_username.isnot(None))
+            .group_by(AppAccountMapping.application_id, func.lower(AppAccountMapping.app_username))
             .having(func.count(AppAccountMapping.id) > 1)
             .all()
         )
-        for ident_id, app_id, count in duplicate_groups:
+        for app_id, low_username, count in duplicate_groups:
             records = (
                 db.query(AppAccountMapping)
-                .filter(AppAccountMapping.identity_id == ident_id, AppAccountMapping.application_id == app_id)
+                .filter(
+                    AppAccountMapping.application_id == app_id,
+                    func.lower(AppAccountMapping.app_username) == low_username,
+                )
                 .order_by(AppAccountMapping.is_active_in_app.desc(), AppAccountMapping.id.desc())
                 .all()
             )
@@ -652,9 +661,11 @@ def init_db():
                 logger.info("Auto-healing duplicate %s into canonical %s...", dup_u, canon_u)
                 dup_mappings = db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == duplicate_ident.id).all()
                 for dm in dup_mappings:
+                    dm_low = (dm.app_username or "").strip().lower()
                     existing_cm = db.query(AppAccountMapping).filter(
                         AppAccountMapping.identity_id == canonical_ident.id,
-                        AppAccountMapping.application_id == dm.application_id
+                        AppAccountMapping.application_id == dm.application_id,
+                        func.lower(AppAccountMapping.app_username) == dm_low,
                     ).first()
                     if not existing_cm:
                         dm.identity_id = canonical_ident.id
@@ -759,9 +770,11 @@ def init_db():
                 # Reassign all spoke mappings from julaluk.b to Julaluck.B
                 j_maps = db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == julaluk_ident.id).all()
                 for jm in j_maps:
+                    jm_low = (jm.app_username or "").strip().lower()
                     existing_tm = db.query(AppAccountMapping).filter(
                         AppAccountMapping.identity_id == julaluck_ident.id,
                         AppAccountMapping.application_id == jm.application_id,
+                        func.lower(AppAccountMapping.app_username) == jm_low,
                         AppAccountMapping.id != jm.id
                     ).first()
                     if existing_tm:

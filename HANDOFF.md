@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 20 ธันวาคม 2026 (Local Time: 10:35 ICT)  
+> **Date Updated:** 21 ธันวาคม 2026 (Local Time: 10:59 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 157/157 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 87 (WebAuthn / Passkeys — Face ID, Touch ID & Zero-Dependency Biometric Login)
+> **Test Integrity:** Backend Pytest: 158/158 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 88 (Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link)
 
 ---
 
@@ -17,6 +17,13 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0z. **Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link (Sprint 88):**
+   - **สาเหตุ (False-Positive `SPOKE_ACCOUNT_DISCOVERED` บน `SAP_B1`):** แม้ `persist_spoke_inventory` จะรองรับหลาย `app_username` ภายใต้ `(identity_id, application_id)` เดียวกันแล้ว แต่ยังมีจุดยุบ/ลบเก่า 5 จุดที่กรองแค่ `(identity_id, application_id)` โดยไม่เทียบ `func.lower(app_username)` ทำให้เมื่อ `api` Restart หรือ Merge ตัวตน บัญชีรอง (เช่น `Duanghathai.P` และ `Nattcha.S` ใน `SAP_B1`) ถูกลบและถูกค้นพบใหม่เป็น `🟢 สร้างบัญชีใหม่` ในรอบซิงก์ 04:00 น.
+   - **การแก้ไข:**
+     - [initial_data.py](file:///d:/Python/Central-IAM/backend/app/initial_data.py): เปลี่ยน Startup Deduplication ใน `init_db()` ให้ group by `(application_id, func.lower(app_username))` (กรอง `app_username IS NOT NULL`) และเพิ่มเงื่อนไข `func.lower(app_username)` ใน Phonetic Auto-Heal (`wachirawoot.b`/`wachirawut.b`, `duanghathai.p`/`duanghatai.p`, `natcha.s`/`nattcha.s`) และ `julaluk.b` ➔ `Julaluck.B`
+     - [scheduler.py](file:///d:/Python/Central-IAM/backend/app/services/scheduler.py): เพิ่มเงื่อนไข `func.lower(app_username)` ใน `_reconcile_canonical_ad_identities()`
+     - [directory.py](file:///d:/Python/Central-IAM/backend/app/api/v1/directory.py): เพิ่มเงื่อนไข `func.lower(app_username)` ใน `link_account_to_identity()` และ `merge_and_link_identity()`
+   - **การตรวจสอบ & เอกสาร:** เพิ่ม `test_startup_init_db_and_canonical_reconcile_preserve_multi_account_mappings` ใน [test_ad_sync_safety.py](file:///d:/Python/Central-IAM/backend/tests/test_ad_sync_safety.py), อัปเดต [05-decisions-and-gotchas.md](file:///d:/Python/Central-IAM/docs/blueprint/05-decisions-and-gotchas.md) (+ mirror ใน `backend/`) — Backend Pytest **158/158 passed**
 0y. **WebAuthn / Passkeys — Face ID, Touch ID & Biometric Login (Sprint 87):**
    - **1. Zero-Dependency Backend FIDO2/WebAuthn Engine (`models/webauthn.py`, `services/webauthn_service.py`, `api/v1/webauthn.py`, `oauth.py`, `main.py`):**
      - เพิ่มตาราง `user_passkeys` และ `webauthn_challenges` (Auto-created via `initial_data.py`) รองรับทั้ง **ES256 (ECDSA P-256)** และ **RS256 (RSA)** ด้วย `cryptography` ที่มีอยู่แล้ว + ตัวถอดรหัส RFC 8949 CBOR ในตัว (**ไม่เพิ่ม Python/npm dependencies ใหม่**)

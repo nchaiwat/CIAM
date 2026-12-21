@@ -223,9 +223,11 @@ def _reconcile_canonical_ad_identities(db: Session) -> None:
         if canonical_ident and dup_ident and canonical_ident.id != dup_ident.id:
             dup_mappings = db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == dup_ident.id).all()
             for dm in dup_mappings:
+                dm_low = (dm.app_username or "").strip().lower()
                 existing_cm = db.query(AppAccountMapping).filter(
                     AppAccountMapping.identity_id == canonical_ident.id,
                     AppAccountMapping.application_id == dm.application_id,
+                    func.lower(AppAccountMapping.app_username) == dm_low,
                 ).first()
                 if not existing_cm:
                     dm.identity_id = canonical_ident.id

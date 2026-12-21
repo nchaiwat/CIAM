@@ -27,8 +27,8 @@
    - ต้องรัน `pytest` จากโฟลเดอร์ `backend/` เพื่อให้ `pyproject.toml` (`pythonpath = ["."]`) ทำงาน และ `tests/conftest.py` มี `autouse` fixture บล็อกการยิง HTTP ออกไปยัง Production Spokes อัตโนมัติ
 3. **Next.js Build Lock:**
    - หลีกเลี่ยงการรัน `npm run build` ซ้อนกับ `npm run dev` บนเครื่องเดียวกัน ให้ใช้ `npx tsc --noEmit` ตรวจ TypeScript ระหว่างพัฒนา
-4. **Multi-Account per Identity in Same Spoke (`scheduler.py`, `agent.py`):**
-   - ห้ามยุบ `AppAccountMapping` ด้วย `identity_id` หากทั้งสอง `app_username` ยังอยู่ใน `live_usernames` ของรอบซิงก์เดียวกัน (เช่น `Tanasit.C` ปิดใช้งาน + `Tanasit.Ch` เปิดใช้งานใน SAP B1) เพื่อป้องกันการเขียนทับสถานะสลับกันทุกวัน
+4. **Multi-Account per Identity in Same Spoke (`scheduler.py`, `agent.py`, `initial_data.py`, `directory.py`):**
+   - ห้ามยุบหรือลบ `AppAccountMapping` ด้วย `(identity_id, application_id)` เพียงอย่างเดียวในทุกจุด (`init_db()`, `_reconcile_canonical_ad_identities()`, `persist_spoke_inventory()`, `agent.py`, และ `directory.py` link/merge flows) ต้องเทียบ `func.lower(app_username)` เสมอ เพื่อรักษาบัญชีรองที่ชื่อต่างกันภายใต้ตัวตนเดียวกัน (เช่น `Duanghatai.P` + `Duanghathai.P`, `Natcha.S` + `Nattcha.S`, `Tanasit.C` + `Tanasit.Ch` ใน SAP B1) ไม่ให้ถูกลบตอน Restart/Merge จนเกิดแจ้งเตือน False-Positive `SPOKE_ACCOUNT_DISCOVERED` ในรอบซิงก์ถัดไป
    - การอัปเดต JSON ใน `system_settings` (เช่น `sync_schedule.last_run_date`) ต้องเรียก `flag_modified(setting, "setting_value")` และสร้างแถวหากยังไม่มี เพื่อป้องกันรอบ 04:00 น. รันซ้ำในนาทีเดียวกัน
 5. **Disabled-on-Discovery & Daily Digest (`scheduler.py`, `daily_digest_service.py`):**
    - ไม่บันทึก `SPOKE_ACCOUNT_DISCOVERED` / `AD_ACCOUNT_DISCOVERED` เมื่อพบบัญชีที่ `is_active = False` อยู่แล้ว และคัดกรอง `new_status == "DISABLED"` ออกจากกลุ่ม `🟢 สร้างบัญชีใหม่` ใน Daily Digest เพื่อไม่ให้รายงานสับสนกับบัญชีเก่าที่ปิดใช้งานอยู่ก่อนแล้ว

@@ -790,12 +790,14 @@ def link_account_to_identity(
     old_identity_id = mapping.identity_id
     old_username = old_identity.username if old_identity else "Unknown"
 
-    # Check if target already has an account mapping for this application
+    # Check if target already has the same app_username mapping for this application
+    mapping_low = (mapping.app_username or "").strip().lower()
     existing_target_mapping = (
         db.query(AppAccountMapping)
         .filter(
             AppAccountMapping.identity_id == target_identity.id,
             AppAccountMapping.application_id == mapping.application_id,
+            func.lower(AppAccountMapping.app_username) == mapping_low,
             AppAccountMapping.id != mapping.id
         )
         .first()
@@ -878,12 +880,14 @@ def merge_and_link_identity(
     reassigned_count = 0
 
     for m in source_mappings:
-        # Check if target already has an account mapping for this application
+        # Check if target already has the same app_username mapping for this application
+        m_low = (m.app_username or "").strip().lower()
         existing_target_mapping = (
             db.query(AppAccountMapping)
             .filter(
                 AppAccountMapping.identity_id == target_identity.id,
                 AppAccountMapping.application_id == m.application_id,
+                func.lower(AppAccountMapping.app_username) == m_low,
                 AppAccountMapping.id != m.id
             )
             .first()

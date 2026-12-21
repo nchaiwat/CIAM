@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-20  
+**Last Updated:** 2026-12-21  
 
-**Version:** 2.19.3 (Sprint 87: WebAuthn / Passkeys — Face ID, Touch ID & Zero-Dependency Biometric Login)  
+**Version:** 2.19.4 (Sprint 88: Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
@@ -1986,6 +1986,17 @@ FRONTEND_URL=http://localhost:3000
     - `UNKNOWN` (`ยังไม่ระบุ`): ระบบลูกยังไม่รายงานเวอร์ชันเข้ามา (ห้ามสร้างค่าเริ่มต้นสมมติ)
     - `DIRECT_INFRA` (`🛠️ Native Infra`): ตัวเชื่อมต่อโครงสร้างพื้นฐานโดยตรง (`AD_PROXY`, `SAP_B1`, `M365`, `PFSENSE`, `RDP`)
   - **Verification:** เพิ่ม `test_daily_digest_reports_spoke_framework_versions` ใน `backend/tests/test_daily_email_digest.py` — Backend Pytest **146/146 passed**, Frontend `npx tsc --noEmit` **0 errors**
+
+---
+
+## 41. Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link (Sprint 88)
+
+* **Root Cause:** Even after `persist_spoke_inventory` allowed multiple distinct `app_username` rows under the same `(identity_id, application_id)` (e.g., `Duanghatai.P` + `Duanghathai.P` and `Natcha.S` + `Nattcha.S` in `SAP_B1`), 5 older dedup/delete sites still filtered solely by `(identity_id, application_id)` without checking `func.lower(app_username)`. Every `api` restart (`init_db()`) or merge pruned secondary accounts, triggering false-positive `SPOKE_ACCOUNT_DISCOVERED` ("🟢 สร้างบัญชีใหม่") alerts on the next 04:00 sync.
+* **Fix:**
+  - `backend/app/initial_data.py`: `init_db()` startup deduplication now groups by `(application_id, func.lower(app_username))` (excluding `NULL`), and phonetic / `julaluk.b` auto-heal merges check `func.lower(app_username)` before deleting.
+  - `backend/app/services/scheduler.py`: `_reconcile_canonical_ad_identities()` checks `func.lower(app_username)` before deleting `dm`.
+  - `backend/app/api/v1/directory.py`: `link_account_to_identity()` and `merge_and_link_identity()` check `func.lower(app_username)` before deleting `existing_target_mapping`.
+* **Verification:** Added `test_startup_init_db_and_canonical_reconcile_preserve_multi_account_mappings` in `backend/tests/test_ad_sync_safety.py`; updated `docs/blueprint/05-decisions-and-gotchas.md` (+ mirror in `backend/docs/blueprint/05-decisions-and-gotchas.md`). Backend Pytest **158/158 passed**.
 
 
 

@@ -583,3 +583,200 @@ def test_disabled_spoke_discovery_no_audit_log_and_detail_shows_all_multi_accoun
                 db.delete(old_ident)
         db.commit()
         db.close()
+
+
+def test_startup_init_db_and_canonical_reconcile_preserve_multi_account_mappings():
+    """
+    Ensure init_db() startup deduplication and _reconcile_canonical_ad_identities()
+    preserve distinct app_username mappings under the same (identity_id, application_id)
+    while still pruning genuine case-insensitive duplicate (application_id, lower(app_username)) rows.
+    """
+    from app.initial_data import init_db
+    from app.services.scheduler import _reconcile_canonical_ad_identities
+
+    db = SessionLocal()
+    app_code = "sap_b1_restart_test"
+    ident_uname = "restart.multi.test"
+    created_canon = False
+    canon_uname = "duanghathai.p"
+    dup_uname = "duanghatai.p"
+    try:
+        # Pre-clean any leftover state from interrupted runs
+        old_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == app_code).first()
+        if old_app:
+            db.query(AppAccountMapping).filter(AppAccountMapping.application_id == old_app.id).delete(synchronize_session=False)
+            db.delete(old_app)
+        old_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == ident_uname).first()
+        if old_ident:
+            db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == old_ident.id).delete(synchronize_session=False)
+            db.delete(old_ident)
+        db.query(IamAuditLog).filter(IamAuditLog.affected_app_code == app_code).delete(synchronize_session=False)
+        db.commit()
+
+        sap_app = ConnectedApplication(
+            app_code=app_code,
+            app_name="SAP B1 Restart Test",
+            connector_type="SAP_B1",
+            base_url="https://sapb1-restart.example.local",
+            is_active=True,
+            sso_enabled=False,
+        )
+        ident = MasterIdentity(
+            username=ident_uname,
+            full_name="Restart Multi Test",
+            is_active_in_ad=True,
+        )
+        db.add_all([sap_app, ident])
+        db.flush()
+
+        # Two distinct active accounts under same (identity_id, application_id)
+        db.add(AppAccountMapping(
+            identity_id=ident.id,
+            application_id=sap_app.id,
+            app_username="restart.a",
+            is_active_in_app=True,
+            status_origin="SPOKE_APP",
+            last_sync_status="IN_SYNC",
+        ))
+        db.add(AppAccountMapping(
+            identity_id=ident.id,
+            application_id=sap_app.id,
+            app_username="restart.b",
+            is_active_in_app=True,
+            status_origin="SPOKE_APP",
+            last_sync_status="IN_SYNC",
+        ))
+        # Genuine case-insensitive duplicate pair on the same app
+        db.add(AppAccountMapping(
+            identity_id=ident.id,
+            application_id=sap_app.id,
+            app_username="restart.dup",
+            is_active_in_app=False,
+            status_origin="SPOKE_APP",
+            last_sync_status="IN_SYNC",
+        ))
+        db.add(AppAccountMapping(
+            identity_id=ident.id,
+            application_id=sap_app.id,
+            app_username="Restart.Dup",
+            is_active_in_app=True,
+            status_origin="SPOKE_APP",
+            last_sync_status="IN_SYNC",
+        ))
+        db.commit()
+
+        # Simulate api container restart
+        init_db()
+        db.expire_all()
+
+        after_init = (
+            db.query(AppAccountMapping)
+            .filter(AppAccountMapping.application_id == sap_app.id)
+            .all()
+        )
+        after_init_names = [m.app_username for m in after_init]
+        assert "restart.a" in after_init_names
+        assert "restart.b" in after_init_names
+        dup_rows = [m for m in after_init if m.app_username.lower() == "restart.dup"]
+        assert len(dup_rows) == 1
+        assert dup_rows[0].is_active_in_app is True
+
+        # Subsequent sync must NOT emit false-positive SPOKE_ACCOUNT_DISCOVERED
+        persist_spoke_inventory(
+            sap_app,
+            [
+                {"username": "restart.a", "full_name": "Restart Multi Test", "is_active": True},
+                {"username": "restart.b", "full_name": "Restart Multi Test", "is_active": True},
+                {"username": "Restart.Dup", "full_name": "Restart Multi Test", "is_active": True},
+            ],
+            db,
+            actor_username="Test-Restart-Sync",
+        )
+        db.commit()
+
+        disc_logs = (
+            db.query(IamAuditLog)
+            .filter(
+                IamAuditLog.affected_app_code == app_code,
+                IamAuditLog.action_type == "SPOKE_ACCOUNT_DISCOVERED",
+            )
+            .all()
+        )
+        assert len(disc_logs) == 0
+
+        # Test _reconcile_canonical_ad_identities preserves distinct app_usernames
+        canon_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == canon_uname).first()
+        if not canon_ident:
+            canon_ident = MasterIdentity(
+                username="Duanghathai.P",
+                full_name="Duanghathai P",
+                is_active_in_ad=True,
+            )
+            db.add(canon_ident)
+            db.flush()
+            created_canon = True
+
+        dup_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == dup_uname).first()
+        if not dup_ident:
+            dup_ident = MasterIdentity(
+                username="Duanghatai.P",
+                full_name="Duanghatai P",
+                is_active_in_ad=False,
+            )
+            db.add(dup_ident)
+            db.flush()
+
+        db.add(AppAccountMapping(
+            identity_id=canon_ident.id,
+            application_id=sap_app.id,
+            app_username="Duanghathai.P",
+            is_active_in_app=True,
+            status_origin="SPOKE_APP",
+            last_sync_status="IN_SYNC",
+        ))
+        db.add(AppAccountMapping(
+            identity_id=dup_ident.id,
+            application_id=sap_app.id,
+            app_username="Duanghatai.P",
+            is_active_in_app=False,
+            status_origin="SPOKE_APP",
+            last_sync_status="IN_SYNC",
+        ))
+        db.commit()
+
+        _reconcile_canonical_ad_identities(db)
+        db.commit()
+        db.expire_all()
+
+        assert db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == dup_uname).first() is None
+        canon_maps = (
+            db.query(AppAccountMapping)
+            .filter(
+                AppAccountMapping.application_id == sap_app.id,
+                AppAccountMapping.identity_id == canon_ident.id,
+            )
+            .all()
+        )
+        assert {m.app_username.lower() for m in canon_maps} == {"duanghathai.p", "duanghatai.p"}
+    finally:
+        db.rollback()
+        db.query(IamAuditLog).filter(IamAuditLog.affected_app_code == app_code).delete(synchronize_session=False)
+        old_app = db.query(ConnectedApplication).filter(ConnectedApplication.app_code == app_code).first()
+        if old_app:
+            db.query(AppAccountMapping).filter(AppAccountMapping.application_id == old_app.id).delete(synchronize_session=False)
+            db.delete(old_app)
+        old_ident = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == ident_uname).first()
+        if old_ident:
+            db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == old_ident.id).delete(synchronize_session=False)
+            db.delete(old_ident)
+        leftover_dup = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == dup_uname).first()
+        if leftover_dup:
+            db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == leftover_dup.id).delete(synchronize_session=False)
+            db.delete(leftover_dup)
+        if created_canon:
+            leftover_canon = db.query(MasterIdentity).filter(func.lower(MasterIdentity.username) == canon_uname).first()
+            if leftover_canon:
+                db.query(AppAccountMapping).filter(AppAccountMapping.identity_id == leftover_canon.id).delete(synchronize_session=False)
+                db.delete(leftover_canon)
+        db.commit()
+        db.close()
