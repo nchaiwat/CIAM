@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 21 ธันวาคม 2026 (Local Time: 10:59 ICT)  
+> **Date Updated:** 21 ธันวาคม 2026 (Local Time: 11:03 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -2152,11 +2152,13 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 20 ธันวาคม 2026 (Local Time: 10:35 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 87: WebAuthn / Passkeys — Face ID, Touch ID & Zero-Dependency Biometric Login) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 21 ธันวาคม 2026 (Local Time: 11:03 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 88: `dc1a24c` — Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `dc1a24c` — `fix(sync): preserve multi-account spoke mappings across restart and canonical merge` (Sprint 88)
+  - `62e17a2` — `feat(webauthn): add zero-dependency Face ID / Passkey login and device management` (Sprint 87)
   - `ab10423` — `docs(handoff): record Sprint 86 commit e980876 and next session roadmap`
   - `e980876` — `feat(ad-cluster): add multi-VPN monitoring, header AD1/AD2/SAP pills, and verified smart failover` (Sprint 86)
   - `89f66cd` — `docs(handoff): record Sprint 84-85 commits (604b868, d3ab72f) and next session roadmap`
@@ -2171,24 +2173,28 @@ docker compose up -d api web
   - **QMS (`D:\Python\Qms\QMS`, branch `Sec1-new`):** เพิ่ม `auth_method` + `launch_origin` ใน JWT และ `sso_launch_origin` ฝั่ง Client (`node --test test/phase6V215Compliance.test.js` ผ่าน 8/8, `vite build` ผ่าน)
   - **PettyCash (`D:\Python\Pettycash`, branch `Sec1`):** อัปเกรด `v2.19.0` Entry-Origin-Aware Logout (`manage.py test` ผ่าน 70/70)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 87 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **157/157 tests (100% Passed)** (รวม `test_webauthn_passkeys.py`, `test_ad_cluster_failover_and_monitoring.py`, `test_daily_email_digest.py`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 88 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **158/158 tests (100% Passed)** (รวม `test_ad_sync_safety.py`, `test_webauthn_passkeys.py`, `test_ad_cluster_failover_and_monitoring.py`, `test_daily_email_digest.py`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Central-IAM (Sprint 86–87) บน Production VPS (`/var/www/Ciam`) & Live Drills:**
-   - Build และ Restart ทั้ง **`api`** และ **`web`** แล้วทดสอบ:
-     - **Face ID / Passkey บน iPhone PWA:** ล็อกอินครั้งแรก ➔ แตะปุ่ม Face ID บน `/portal` เพื่อลงทะเบียน ➔ Logout ➔ แตะปุ่ม **"เข้าสู่ระบบด้วย Face ID / Touch ID"** บน `/login` และ `/oauth/authorize`
-     - **Multi-VPN Failover & Monitoring:** ตรวจป้าย Header (`AD1`, `AD2`, `SAP`), หน้า `/settings` ตารางรายโหนด, รายงาน Telegram/Daily Digest และทดสอบสลับ Failover จริง (`:3100` ➔ `:3101`)
-2. **Deploy IRM (`1fb5f0d`) บน Production VPS (`/var/www/Irm`):**
+1. **Deploy Central-IAM (Sprint 88 `dc1a24c` — Backend `api`) & Re-Sync `SAP_B1`:**
+   - Rebuild และ Restart **`api`** บน `/var/www/Ciam` (หากยังไม่ได้ Deploy Sprint 87 ฝั่ง **`web`** ให้ build/up ทั้ง `api` และ `web`)
+   - กดซิงก์ `SAP_B1` 1 รอบเพื่อให้บัญชีรอง (`Duanghathai.P`, `Nattcha.S`) กลับมาครบถ้วน และตรวจสอบ Daily Digest รอบ `04:00` ถัดไปว่าไม่มี False-Positive `SPOKE_ACCOUNT_DISCOVERED`
+2. **ตรวจสอบ `AD Mass-Disable Safety Guard` ที่ทำงานรอบ `21/12 04:00`:**
+   - ตรวจรายละเอียด Audit Log (`ACTIVE_DIRECTORY_ALL` / `AD_SYNC_MASS_DISABLE_BLOCKED`) และ Payload จาก AD Proxy Gateway รอบ `21/12 04:00` เพื่อยืนยันสาเหตุที่ AD Gateway รายงานบัญชีถูกปิดจำนวนมาก (เช่น ข้อมูลตอบกลับไม่ครบ/ว่าง หรือความแตกต่างระหว่าง Primary/Backup VPN Gateway)
+3. **ทดสอบ Live Drills (Sprint 86–87) บน Production VPS (`/var/www/Ciam`):**
+   - **Face ID / Passkey บน iPhone PWA:** ล็อกอินครั้งแรก ➔ แตะปุ่ม Face ID บน `/portal` เพื่อลงทะเบียน ➔ Logout ➔ แตะปุ่ม **"เข้าสู่ระบบด้วย Face ID / Touch ID"** บน `/login` และ `/oauth/authorize`
+   - **Multi-VPN Failover & Monitoring:** ตรวจป้าย Header (`AD1`, `AD2`, `SAP`), หน้า `/settings` ตารางรายโหนด, รายงาน Telegram/Daily Digest และทดสอบสลับ Failover จริง (`:3100` ➔ `:3101`)
+4. **Deploy IRM (`1fb5f0d`) บน Production VPS (`/var/www/Irm`):**
    - ใช้ชื่อ Service **`irm-backend`** และ **`irm-frontend`** (ตาม `docker-compose.yml`) แล้วทดสอบ End-to-End ครบ 3 กรณี: Local Login ➔ `/login`, Direct SSO ➔ `full_logout=1` ➔ `/login`, และ Portal Launch (`?launch=portal`) ➔ `return_to_portal=1` ➔ `/portal`
-3. **Commit, Push และ Deploy การแก้ไข `v2.19.0` Logout ของ APEX, QMS และ PettyCash + Rollout ระบบลูกที่เหลือ:**
+5. **Commit, Push และ Deploy การแก้ไข `v2.19.0` Logout ของ APEX, QMS และ PettyCash + Rollout ระบบลูกที่เหลือ:**
    - ตรวจสอบและ Commit/Push Branch ของ **APEX** (`feat/sec-account-expiry-2fa`), **QMS** (`Sec1-new`), และ **PettyCash** (`Sec1`) แล้ว Deploy ขึ้น VPS ของแต่ละระบบ
    - กระจายมาตรฐาน Spoke Spec `v2.19.0` ให้ระบบลูกอื่นที่เหลือ (MTPulse, QOL, FleetSys) เพื่อให้ Dashboard Compliance แสดงครบทุก SSO Spoke
-4. **Pending Cleanup & Ongoing Infra Roadmap:**
+6. **Pending Cleanup & Ongoing Infra Roadmap:**
    - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจาก Edit Modal ใน `frontend/src/app/applications/page.tsx` (ตามหลัก Single Source of Truth) หรือทำ Push/Pull Policy ลง Spoke จริง
    - สำรวจ **SAP B1 Web Client** / **Apache Guacamole** สำหรับ `WA-RDT2`
 
