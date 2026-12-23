@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin, get_current_user, require_admin_write
+from app.api.deps import get_current_admin, get_current_user, require_admin_write, require_system_admin
 from app.core.bot_defense import notification_rate_limiter
 from app.core.database import get_db
 from app.core.url_security import validate_web_push_endpoint
@@ -349,7 +349,7 @@ def mark_all_notifications_read(
 @router.get("/config")
 def get_web_push_admin_config(
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin),
+    current_admin: AdminUser = Depends(require_system_admin),
 ):
     """Admin endpoint: retrieve public Web Push settings and subscription statistics."""
     return get_public_web_push_config(db)

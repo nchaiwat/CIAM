@@ -176,6 +176,9 @@ def require_roles(*allowed_roles: str):
     return _dependency
 
 
+ADMIN_ONLY_ROLES = {"SUPER_ADMIN", "ADMIN"}
+
 require_super_admin = require_roles("SUPER_ADMIN")
+require_system_admin = require_roles("SUPER_ADMIN", "ADMIN")
 require_admin_write = require_roles("SUPER_ADMIN", "ADMIN")
 require_ops_write = require_roles("SUPER_ADMIN", "ADMIN", "IT_HELPDESK")

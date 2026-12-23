@@ -1,7 +1,7 @@
 # ข้อกำหนดมาตรฐานกลาง: การเชื่อมต่อระบบลูกกับ Central IAM ผ่าน System Settings & Transaction Logs
 **Standard Specification:** Enterprise Central IAM Integration for Spoke Applications  
-**Current Version:** 2.19.0 (Entry-Origin-Aware Logout & Strict Local Logout Isolation)  
-**Effective Date:** 14 ธันวาคม 2026 (14/12/2026)  
+**Current Version:** 2.20.0 (Admin-Only Settings, Windows-Aligned Event IDs, Centralized Spoke Log Ingestion & External SIEM Forwarding)  
+**Effective Date:** 23 ธันวาคม 2026 (23/12/2026)  
 **Organization:** บริษัท วินโดว์ เอเชีย จำกัด (มหาชน) (Window Asia Public Company Limited)  
 **Target Systems:** IRM, QMS, QOL (QT-Online), PettyCash, APEX, FleetSys, SAP B1 Service, MTPulse, ระบบงาน On-Premise ในโรงงาน และระบบงานทั้งหมดที่จะพัฒนาขึ้นใหม่  
 **Compliance:** ISO 27001 (A.9.4.2) / NIST SP 800-63B / OWASP API Security Top 10 (2023) / OWASP Session Management / OpenID Connect (OIDC) / OAuth 2.0 with PKCE (RFC 7636) / OAuth 2.0 Security BCP (RFC 9700) / Model Context Protocol (MCP)
@@ -14,7 +14,8 @@
 
 | เวอร์ชัน (Version) | วันที่มีผล (Date) | สถานะ (Status) | สรุปรายการปรับปรุงจากเวอร์ชันก่อนหน้า (Change Summary & Key Differences) |
 | :---: | :---: | :---: | :--- |
-| **v2.19.0** | 14/12/2026 | **Current Active** | • **Entry-Origin-Aware Logout & Strict Local Logout Isolation (หมวด 5.3, 10.6, 14.3, 14.6.1, 14.7):**<br/>1) **Strict Local Logout Isolation:** เมื่อผู้ใช้ล็อกอินเข้า Spoke App ด้วยบัญชี Local / Break-Glass ตรงๆ (`auth_provider = "local"`) ทั้งการกด Logout เองและ Idle Timeout **ต้องกลับไปยังหน้า `/login` ของ Spoke App เท่านั้น** ห้ามเด้งไป Central IAM Portal (`/portal`) หรือผ่าน `/api/v1/oauth/logout` เด็ดขาด (ห้ามเช็คจาก `ciam_enabled`, `user.ciam_sub`, `is_ad_user`, หรือใช้ `else -> ciamPortalUrl`)<br/>2) **Entry-Origin-Aware SSO Logout (`?launch=portal` & `return_to_portal=1`):** แยกต้นทางการเข้าสู่ระบบเป็น 3 กรณีชัดเจน ได้แก่ (ก) Local Login ➔ กลับ Spoke `/login`, (ข) เข้า Spoke ตรงๆ แล้วกดปุ่ม SSO (`launch_origin = "direct"`) ➔ เมื่อ Logout เรียก `/api/v1/oauth/logout?full_logout=1&post_logout_redirect_uri=<spoke_/login>` เพื่อล้าง CIAM Session แล้วกลับมาหยุดที่ `/login` ของ Spoke (ไม่เด้งเข้า `/portal`), (ค) เปิดจาก Central IAM Portal (`/portal` ที่แนบ `?launch=portal` มาให้อัตโนมัติ, `launch_origin = "portal"`) ➔ เมื่อ Manual Logout เรียก `/api/v1/oauth/logout?return_to_portal=1&post_logout_redirect_uri=<spoke_/login>` ให้กลับ `/portal` เฉพาะเมื่อยังมี CIAM Session อยู่จริงเท่านั้น (ถ้าไม่มี CIAM Session จะกลับไป `/login` ของ Spoke)<br/>3) **Open Redirect Protection:** `/api/v1/oauth/logout` ตรวจสอบ `post_logout_redirect_uri` กับ Origin ของ Spoke ที่ลงทะเบียนไว้ใน Central IAM<br/>4) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.19.0"` |
+| **v2.20.0** | 23/12/2026 | **Current Active** | • **หมวด K (ข้อ 17): Admin-Only Settings Visibility, Standard Event ID Taxonomy, Centralized Spoke Log Ingestion & External SIEM Interoperability:**<br/>1) **Strict Admin-Only Settings Visibility & RBAC (ข้อ 17.1):** เมนูและ API การตั้งค่าระบบทั้งหมด (`System Settings` / `AI` / `SIEM` / `Sync` / `AD Cluster` / `Web Push Config` / `Daily Digest`) **ต้องมองเห็นและเข้าถึงได้เฉพาะ `SUPER_ADMIN` และ `ADMIN` เท่านั้น** (ซ่อนเมนูบน UI และตอบ `403 Forbidden` ฝั่ง Backend สำหรับ `IT_HELPDESK`, `AUDITOR`, `USER`)<br/>2) **Standard Windows-Aligned Numeric Event ID Taxonomy (ข้อ 17.2):** กำหนดรหัสเหตุการณ์มาตรฐานแบบตัวเลขอิง **Microsoft Windows Security Event IDs** (`4624` Login Success, `4625` Login Failed, `4634` Logoff, `4647` Idle Timeout, `4648` SSO/OIDC, `4719` Policy/Setting Changed, `4720`–`4740` Identity & Lockout) พร้อมรหัส CIAM `5101`–`5603` เพื่อการกรองและการเชื่อมโยงข้ามระบบ<br/>3) **Centralized Spoke-to-CIAM Log Ingestion (ข้อ 17.3):** เปิด Endpoint กลาง `POST /api/v1/logs/ingest` (Mode A/B/C) และรองรับ `logs[]` ใน `POST /api/v1/agent/heartbeat` (Mode C) พร้อม Idempotency (`external_event_id`), Rate Limit (`120/min`), และ Automatic Secret Redaction<br/>4) **Standard External SIEM Forwarding (ข้อ 17.4):** Central IAM รองรับการส่งต่อ Log (ทั้ง CIAM และ Spoke) แบบ Real-time Non-blocking ไปยังระบบ Log ภายนอกด้วยมาตรฐาน **Syslog RFC 5424 (UDP/TCP/TLS)**, **CEF**, **ECS 8.11 JSON**, และ **Splunk HEC** รวมถึง Export `CSV` / `JSON (ECS)` / `CEF`<br/>5) **Expandable Audit Log Explorer & Handshake:** อัปเกรดหน้า `/audit-logs` เป็นตารางแบบคลิกขยายแถว (Expandable Drawer) แยก Filter ตาม **Source App**, **Event ID**, **Category**, **Severity** และอัปเดต `"framework_version": "2.20.0"` |
+| **v2.19.0** | 14/12/2026 | Superseded | • **Entry-Origin-Aware Logout & Strict Local Logout Isolation (หมวด 5.3, 10.6, 14.3, 14.6.1, 14.7):**<br/>1) **Strict Local Logout Isolation:** เมื่อผู้ใช้ล็อกอินเข้า Spoke App ด้วยบัญชี Local / Break-Glass ตรงๆ (`auth_provider = "local"`) ทั้งการกด Logout เองและ Idle Timeout **ต้องกลับไปยังหน้า `/login` ของ Spoke App เท่านั้น** ห้ามเด้งไป Central IAM Portal (`/portal`) หรือผ่าน `/api/v1/oauth/logout` เด็ดขาด (ห้ามเช็คจาก `ciam_enabled`, `user.ciam_sub`, `is_ad_user`, หรือใช้ `else -> ciamPortalUrl`)<br/>2) **Entry-Origin-Aware SSO Logout (`?launch=portal` & `return_to_portal=1`):** แยกต้นทางการเข้าสู่ระบบเป็น 3 กรณีชัดเจน ได้แก่ (ก) Local Login ➔ กลับ Spoke `/login`, (ข) เข้า Spoke ตรงๆ แล้วกดปุ่ม SSO (`launch_origin = "direct"`) ➔ เมื่อ Logout เรียก `/api/v1/oauth/logout?full_logout=1&post_logout_redirect_uri=<spoke_/login>` เพื่อล้าง CIAM Session แล้วกลับมาหยุดที่ `/login` ของ Spoke (ไม่เด้งเข้า `/portal`), (ค) เปิดจาก Central IAM Portal (`/portal` ที่แนบ `?launch=portal` มาให้อัตโนมัติ, `launch_origin = "portal"`) ➔ เมื่อ Manual Logout เรียก `/api/v1/oauth/logout?return_to_portal=1&post_logout_redirect_uri=<spoke_/login>` ให้กลับ `/portal` เฉพาะเมื่อยังมี CIAM Session อยู่จริงเท่านั้น (ถ้าไม่มี CIAM Session จะกลับไป `/login` ของ Spoke)<br/>3) **Open Redirect Protection:** `/api/v1/oauth/logout` ตรวจสอบ `post_logout_redirect_uri` กับ Origin ของ Spoke ที่ลงทะเบียนไว้ใน Central IAM<br/>4) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.19.0"` |
 | **v2.18.0** | 14/12/2026 | Superseded | • **หมวด J (ข้อ 16): OWASP API Security Top 10 (2023) Compliance & ThaiCERT Advisory Baseline:**<br/>1) **Object / Property / Function Authorization (API1, API3, API5):** บังคับตรวจ Ownership ระดับ Record, ใช้ Schema Allowlist ทั้งขาเข้า/ขาออก (ห้าม Mass Assignment และห้ามหลุด Hash/Secret), แยก Middleware ตาม Role ชัดเจน (`SUPER_ADMIN`, `ADMIN`, `IT_HELPDESK`, `AUDITOR` Read-Only, `USER`) และห้ามมี Dev Auth Bypass/Fallback บน Production เด็ดขาด<br/>2) **Authentication, Token Hygiene & Operational PIN Exception (API2):** ห้ามรับ Token/Key ผ่าน URL Query String (`?token=`), ใช้ Constant-time comparison สำหรับ Secret, และกำหนดเกราะป้องกันบังคับสำหรับบัญชีหน้างาน/คนขับรถที่ใช้ PIN (เฉพาะ Role หน้างานเท่านั้น + `bcrypt`/`argon2` + Lockout + Rate Limit + Audit IP)<br/>3) **Global & Cost-Sensitive Rate Limiting & Payload Caps (API4, API6):** ขยาย Rate Limit จากหน้า Login ไปยัง Endpoint SSO, AI Copilot (`/chat`), การแจ้งเตือน/ส่งอีเมล, และ Export พร้อมกำหนด Max Payload Size และ Pagination Limit สูงสุด<br/>4) **SSRF & Third-Party API Guard (API7, API10):** บล็อก Cloud Metadata (`169.254.169.254`), บังคับ Domain Allowlist สำหรับบริการภายนอก/Web Push, ปิด `follow_redirects`, และกำหนด Timeout<br/>5) **Production Hardening & Mandatory API Inventory (API8, API9):** ปิด Swagger/OpenAPI (`/docs`, `/redoc`, `/openapi.json`) จากอินเทอร์เน็ตสาธารณะบน Production, ห้ามตั้ง CORS `*` คู่กับ `allow_credentials=True`, ใส่ Security Headers, ปิด Stack Trace ใน Error 500, และบังคับจัดทำทะเบียน API (`ACTIVE`/`DEPRECATED`) ใน `docs/blueprint/04-data-and-api.md`<br/>6) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.18.0"` |
 | **v2.17.0** | 09/12/2026 | Superseded | • **Zero-Trust Cross-App Idle Timeout Enforcement & Coordinated SSO Logout (หมวด H ข้อ 14.3, 14.6.1, 14.7):** ปิดช่องโหว่กรณีผู้ใช้งานปล่อย Spoke App จนครบ Idle Timeout แล้วกดปุ่ม SSO หรือย้อนกลับ CIAM Portal แล้วกลับเข้าใช้งานต่อได้โดยไม่ต้องกรอกรหัสผ่านใหม่ โดยกำหนดให้:<br/>1) **Coordinated SSO Logout on Idle Timeout:** เมื่อ Spoke App ตัดเซสชันจาก Idle Timeout ต้องล้าง Session/Token ภายในแอป **และ** นำทางผ่าน `GET {ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=<encoded_spoke_login_url>` เพื่อล้าง/เพิกถอน Session กลางที่ Central IAM ทันที<br/>2) **Mandatory `prompt=login` on Idle Re-Login:** หน้า Login ของ Spoke App ที่มี `?reason=idle_timeout` เมื่อผู้ใช้กดปุ่ม **เข้าสู่ระบบด้วย Window Asia SSO** ต้องแนบ `&prompt=login&reason=idle_timeout` ไปที่ `/oauth/authorize` เพื่อให้ CIAM บังคับกรอกรหัสผ่านใหม่เสมอ (ห้ามทำ Seamless SSO อัตโนมัติ)<br/>3) **CIAM Strict 30-Min Idle & Server-Side Revocation:** Central IAM บังคับตรวจ Idle Timeout ทั้งฝั่ง Client และ Server (`last_activity_at`, `POST /api/v1/auth/logout`) โดยไม่หยุดนับเวลาข้ามแอป และรองรับ `prompt=login` / `max_age` ตามมาตรฐาน OIDC Core<br/>4) **Framework Compliance Handshake:** อัปเดตค่า `"framework_version": "2.17.0"` |
 | **v2.16.0** | 02/12/2026 | Superseded | • **Clock-Skew-Proof Bot Timing Guard & Password Manager Compatibility (หมวด F.4, F.5):** อัปเกรด Layer 3 Submission Velocity Guard จากการนำเวลา `Date.now()` ฝั่ง Client มาลบเวลากับ Server โดยตรง มาใช้ **Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`)** ที่เปรียบเทียบเฉพาะเวลาฝั่ง Server (`server_now - signed_server_ts >= 350ms`) ตัดปัญหา Clock Skew และเปิดแท็บค้างเกิน 24 ชม. พร้อมกำหนด `autoComplete="username"` / `autoComplete="current-password"` ให้รองรับ Google Password Manager สมบูรณ์<br/>• **Mandatory In-App System Blueprint & AI Docs-as-Code Standard (หมวด I ข้อ 15):** กำหนดให้ทุกระบบงานมีชุดเอกสาร `docs/blueprint/*.md` (5 หมวด + Mermaid Diagrams + Zero Secrets) พร้อม Admin-Only API `GET /api/v1/system/blueprint`, หน้า **System Blueprint** ในหน้า System Settings และไฟล์กฎ `AGENTS.md` บังคับให้ AI ของทีม Dev สร้าง/อัปเดตเอกสารอัตโนมัติทุกครั้งที่แก้โค้ด |
@@ -3493,6 +3494,130 @@ function idleTimeoutGuard(req, res, next) {
 - "traefik.http.middlewares.spoke-ratelimit.ratelimit.burst=200"
 - "traefik.http.middlewares.spoke-bodylimit.buffering.maxRequestBodyBytes=2097152"
 ```
+
+---
+
+## หมวด K (ข้อ 17): Admin-Only Settings Visibility, Standard Event ID Taxonomy, Centralized Spoke Log Ingestion & External SIEM Interoperability (`v2.20.0`)
+
+### 17.1 การจำกัดการมองเห็นเมนูและ API ตั้งค่าระบบเฉพาะ Admin (Strict Admin-Only Settings)
+- เมนู **ตั้งค่าระบบ (System Settings)** และหน้าคอนฟิกทั้งหมด (เช่น การแจ้งเตือน Bot, SMTP, AI API Key, AD Cluster, Web Push Config, SIEM Forwarding, Central IAM Integration) **ต้องซ่อนจาก UI และบล็อกด้วย `HTTP 403 Forbidden` ฝั่ง Backend** สำหรับผู้ใช้งานทุกบทบาทที่ไม่ใช่ **`SUPER_ADMIN` หรือ `ADMIN`** (`IT_HELPDESK`, `AUDITOR`, `USER`, `PORTAL_USER` ห้ามเห็นและห้ามเรียกอ่าน Secret/Config)
+- Route Guard ฝั่ง Frontend ต้อง Redirect ผู้ใช้ที่ไม่มีสิทธิ์ออกจากหน้า `/settings` ทันที และห้ามยิง API อ่านค่า Settings เมื่อ Role ไม่ใช่ Admin
+- หากมี Health Pill/Monitor ที่ผู้ใช้ Console ทั่วไปจำเป็นต้องเห็น ให้คืนเฉพาะสถานะ `ONLINE/OFFLINE` และ Latency โดย **ตัด/ซ่อนฟิลด์ `config` (`bot_token`, `chat_id`, schedule, secrets) ออกเป็น `null`**
+
+### 17.2 ตารางรหัสเหตุการณ์มาตรฐาน (Windows-Aligned Numeric Event ID Taxonomy)
+ทุกระบบใช้รหัสเหตุการณ์ตัวเลขเดียวกันโดยอิงมาตรฐาน **Microsoft Windows Security Event IDs (`46xx`/`47xx`)** และขยายช่วง **`51xx`–`59xx`** สำหรับเหตุการณ์เฉพาะองค์กร:
+
+| Event ID | มาตรฐานอ้างอิง | หมวดหมู่ | ความหมายเหตุการณ์ | Severity เริ่มต้น |
+| :---: | :--- | :--- | :--- | :---: |
+| **`4624`** | MS Event ID 4624 | `AUTH` | เข้าสู่ระบบสำเร็จ (Local / AD / SSO / Passkey) | `INFO` |
+| **`4625`** | MS Event ID 4625 | `AUTH` | เข้าสู่ระบบล้มเหลว / ถูกปฏิเสธ | `MEDIUM` |
+| **`4634`** | MS Event ID 4634 | `AUTH` | ออกจากระบบ (Manual Logout) | `INFO` |
+| **`4647`** | MS Event ID 4647 | `AUTH` | ตัดเซสชันอัตโนมัติ (Idle Timeout) | `LOW` |
+| **`4648`** | MS Event ID 4648 | `AUTH` | ยืนยันตัวตนข้ามระบบ (OIDC / Seamless SSO) | `INFO` |
+| **`4719`** | MS Event ID 4719 | `POLICY` | แก้ไขการตั้งค่าระบบ / นโยบายความปลอดภัย / SIEM | `MEDIUM` |
+| **`4720`** | MS Event ID 4720 | `IDENTITY` | สร้างบัญชีผู้ใช้ / ค้นพบบัญชีใหม่ | `LOW` |
+| **`4722`** | MS Event ID 4722 | `IDENTITY` | เปิดใช้งานบัญชีผู้ใช้ | `LOW` |
+| **`4723`** | MS Event ID 4723 | `IDENTITY` | ผู้ใช้เปลี่ยนรหัสผ่านเอง | `LOW` |
+| **`4724`** | MS Event ID 4724 | `IDENTITY` | ผู้ดูแลระบบรีเซ็ตรหัสผ่าน | `MEDIUM` |
+| **`4725`** | MS Event ID 4725 | `IDENTITY` | ปิดใช้งาน / ระงับสิทธิ์บัญชีผู้ใช้ | `HIGH` |
+| **`4726`** | MS Event ID 4726 | `IDENTITY` | ลบบัญชีผู้ใช้ | `HIGH` |
+| **`4728`** | MS Event ID 4728 | `IDENTITY` | เปลี่ยนแปลงบทบาท / สิทธิ์ผู้ดูแล | `HIGH` |
+| **`4738`** | MS Event ID 4738 | `IDENTITY` | แก้ไขโปรไฟล์ / ผูกตัวตน / ข้อยกเว้น | `LOW` |
+| **`4740`** | MS Event ID 4740 | `AUTH` | บัญชีถูกล็อก / บล็อกบอทและ Rate Limit | `HIGH` |
+| **`5101`–`5105`** | `CIAM-51xx` | `POLICY` | ลงทะเบียน/แก้ไข/ลบแอป, เปิดดู Secret (`5104`), ดู Blueprint (`5105`) | `INFO`–`HIGH` |
+| **`5201`–`5203`** | `CIAM-52xx` | `WEBAUTHN` | ลงทะเบียน/เพิกถอน/ตรวจพบความผิดปกติ Passkey (`5203`) | `LOW`–`CRITICAL` |
+| **`5301`–`5303`** | `CIAM-53xx` | `SYNC` | ซิงก์ AD/Spoke, ปฏิเสธ Override, Mass-Disable Guard (`5303`) | `INFO`–`CRITICAL` |
+| **`5401`–`5404`** | `CIAM-54xx` | `HR_GOVERNANCE` | HR ลาออก Auto-Block, ตั้งคิว, Mass-Block Guard (`5403`) | `LOW`–`CRITICAL` |
+| **`5501`–`5504`** | `CIAM-55xx` | `SYSTEM_ALERT` | Daily Digest, Telegram Alert, Web Push Broadcast, SIEM Test/Forward (`5504`) | `INFO`–`MEDIUM` |
+| **`5601`** | `CIAM-5601` | `SPOKE_APP` | เปิด/ปิดโหมดฉุกเฉิน Break-Glass บนระบบลูก | `CRITICAL` |
+| **`5602`** | `CIAM-5602` | `SPOKE_APP` | ส่งออกข้อมูล/รายงานสำคัญจากระบบลูก | `LOW` |
+| **`5603`** | `CIAM-5603` | `SPOKE_APP` | เหตุการณ์ธุรกิจ/ทั่วไปจากระบบลูก | `INFO` |
+
+> ⚠️ **หมายเหตุ:** รหัส `4862` ใน Windows Security Log เป็น Event ของการสร้าง/จัดการ DNS/Audit Policy เฉพาะทาง สำหรับ **Login สำเร็จ** ใช้ **`4624`** และ **Login ล้มเหลว** ใช้ **`4625`** ตามมาตรฐาน Microsoft
+
+### 17.3 มาตรฐานการส่ง Log จากระบบลูกมายัง Central IAM (Centralized Spoke Log Ingestion)
+ระบบลูกทุกโหมด (Mode A / Mode B / Mode C) ต้องส่ง Security & Audit Events สำคัญขึ้นมายัง Central IAM แบบ **Non-blocking Best-Effort** (ห้ามทำให้การ Login หรือใช้งานของระบบลูกพังหาก CIAM ช้าหรือติดต่อไม่ได้):
+
+1. **ช่องทางที่ 1 — REST Push (`POST https://ciam.windowasia.com/api/v1/logs/ingest`):**
+   - **Headers บังคับ:**
+     - `Content-Type: application/json`
+     - `X-Spoke-App-Code: <app_code>` (เช่น `irm`, `qms`, `apex`, `pettycash`)
+     - `X-Management-API-Key: <api_key>` (หรือ `X-Spoke-API-Key` — ตรวจสอบด้วย `hmac.compare_digest`)
+   - **ข้อจำกัด:** สูงสุด `100` รายการต่อคำขอ, Rate Limit `120 req/min` ต่อระบบลูก
+   - **Idempotency:** แนบ `external_event_id` (Unique ID จาก `transaction_logs` ของระบบลูก) เพื่อให้ CIAM ป้องกันการบันทึกซ้ำ
+   - **Secret Redaction:** CIAM ทำการ Mask คีย์ที่เป็นความลับ (`password`, `token`, `secret`, `api_key`, `authorization`, `cookie`) ใน `details` เป็น `***REDACTED***` อัตโนมัติ
+   - **ตัวอย่าง Payload:**
+     ```json
+     {
+       "app_code": "irm",
+       "events": [
+         {
+           "event_id": 4624,
+           "action_type": "SPOKE_LOGIN_SUCCESS",
+           "severity": "INFO",
+           "actor_username": "chaiwat.n",
+           "target_username": "chaiwat.n",
+           "status": "SUCCESS",
+           "reason": "เข้าสู่ระบบ IRM ผ่าน Window Asia SSO",
+           "ip_address": "10.8.0.14",
+           "external_event_id": "irm-tx-982341",
+           "occurred_at": "2026-12-23T08:15:00Z",
+           "details": { "auth_provider": "sso", "launch_origin": "portal" }
+         }
+       ]
+     }
+     ```
+2. **ช่องทางที่ 2 — Mode C Outbound Agent (`POST /api/v1/agent/heartbeat`):**
+   - สามารถแนบฟิลด์ `"logs": [ ... ]` (สูงสุด `100` รายการ) ไปพร้อมรอบ Heartbeat ได้ทันทีโดยไม่ต้องเปิด API เพิ่ม
+
+### 17.4 ตัวอย่างโค้ดอ้างอิงฝั่ง Spoke (Python FastAPI & Node.js Express)
+```python
+# Python (httpx, Non-blocking best-effort)
+import httpx
+
+async def ship_log_to_ciam(ciam_base_url: str, app_code: str, api_key: str, event: dict):
+    try:
+        async with httpx.AsyncClient(timeout=2.5, follow_redirects=False) as client:
+            await client.post(
+                f"{ciam_base_url.rstrip('/')}/api/v1/logs/ingest",
+                headers={
+                    "X-Spoke-App-Code": app_code,
+                    "X-Management-API-Key": api_key,
+                },
+                json={"app_code": app_code, "events": [event]},
+            )
+    except Exception:
+        pass  # ห้ามทำให้ Flow หลักของระบบลูกหยุดทำงาน
+```
+
+```javascript
+// Node.js (fetch, Non-blocking best-effort)
+async function shipLogToCiam({ ciamBaseUrl, appCode, apiKey, event }) {
+  try {
+    await fetch(`${ciamBaseUrl.replace(/\/$/, "")}/api/v1/logs/ingest`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Spoke-App-Code": appCode,
+        "X-Management-API-Key": apiKey,
+      },
+      body: JSON.stringify({ app_code: appCode, events: [event] }),
+      signal: AbortSignal.timeout(2500),
+      redirect: "manual",
+    });
+  } catch {
+    // Best-effort shipping: keep local transaction_logs intact
+  }
+}
+```
+
+### 17.5 การส่งต่อ Log ไปยัง External SIEM (Standard Formats)
+Central IAM รองรับการส่งต่อ Audit Logs ทั้งของ CIAM และ Spoke Apps ไปยังระบบ Log ภายนอก (เช่น Wazuh, Splunk, QRadar, Elastic/Graylog, Microsoft Sentinel):
+- **Protocols:** `SYSLOG_UDP`, `SYSLOG_TCP`, `SYSLOG_TLS` (RFC 5424), และ `HTTP_WEBHOOK`
+- **Formats:** `CEF` (ArcSight/QRadar/Wazuh), `RFC5424_JSON`, `JSON` (Elastic Common Schema 8.11), และ `SPLUNK_HEC`
+- **Manual Export:** `GET /api/v1/audit-logs/export?format=csv|json|cef` พร้อมรองรับ Filter ตาม `source_app`, `event_id`, `category`, `severity`, `status`, `date_from`, `date_to`
+- **Framework Compliance Handshake (`v2.20.0`):** เมื่อระบบลูกอัปเดตครบทุกข้อในหมวด K แล้ว ให้ส่ง `"framework_version": "2.20.0"` กลับมายัง Central IAM
+
 
 
 

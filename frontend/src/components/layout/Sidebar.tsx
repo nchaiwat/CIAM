@@ -26,6 +26,7 @@ interface SidebarProps {
   setCollapsed: (collapsed: boolean) => void;
   mobileOpen: boolean;
   setMobileOpen: (open: boolean) => void;
+  userRole?: string;
 }
 
 export default function Sidebar({
@@ -33,9 +34,27 @@ export default function Sidebar({
   setCollapsed,
   mobileOpen,
   setMobileOpen,
+  userRole,
 }: SidebarProps) {
   const pathname = usePathname();
   const [adminOpen, setAdminOpen] = useState(true);
+  const [effectiveRole, setEffectiveRole] = useState<string>(String(userRole || "").toUpperCase());
+
+  React.useEffect(() => {
+    if (userRole) {
+      setEffectiveRole(String(userRole).toUpperCase());
+      return;
+    }
+    try {
+      const raw = localStorage.getItem("ciam_user");
+      if (raw) {
+        const u = JSON.parse(raw);
+        setEffectiveRole(String(u?.role || "").toUpperCase());
+      }
+    } catch {}
+  }, [userRole]);
+
+  const isSystemAdmin = effectiveRole === "SUPER_ADMIN" || effectiveRole === "ADMIN";
 
   const mainNavItems = [
     {
@@ -80,8 +99,9 @@ export default function Sidebar({
       labelTh: "ตั้งค่าระบบ",
       href: "/settings",
       icon: Settings,
+      adminOnly: true,
     },
-  ];
+  ].filter((item) => !item.adminOnly || isSystemAdmin);
 
   return (
     <>

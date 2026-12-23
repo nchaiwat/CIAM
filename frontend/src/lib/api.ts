@@ -332,6 +332,16 @@ export interface OffboardExecuteResult {
 
 export interface AuditLogItem {
   id: number;
+  event_id?: number | null;
+  event_category?: string | null;
+  event_label_th?: string | null;
+  event_label_en?: string | null;
+  windows_ref?: string | null;
+  severity?: "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | string;
+  source_app_code?: string;
+  source_app_name?: string;
+  external_event_id?: string | null;
+  user_agent?: string | null;
   actor_username: string;
   action_type: string;
   target_username: string;
@@ -346,11 +356,109 @@ export interface AuditLogItem {
   created_at: string;
 }
 
+export interface AuditLogSummaryStats {
+  total: number;
+  critical_high_count: number;
+  failed_count: number;
+  spoke_events_count: number;
+}
+
 export interface AuditLogsResponse {
   items: AuditLogItem[];
   total: number;
   page: number;
   page_size: number;
+  summary?: AuditLogSummaryStats | null;
+}
+
+export interface AuditEventDef {
+  event_id: number;
+  code: string;
+  category: string;
+  category_th: string;
+  label_th: string;
+  label_en: string;
+  default_severity: string;
+  windows_ref?: string | null;
+}
+
+export interface AuditSourceOption {
+  code: string;
+  name: string;
+  is_ciam: boolean;
+}
+
+export interface AuditLogMetaResponse {
+  event_catalog: AuditEventDef[];
+  categories: { code: string; label_th: string }[];
+  severities: string[];
+  sources: AuditSourceOption[];
+}
+
+export interface AuditLogQueryParams {
+  search?: string;
+  action_type?: string;
+  status?: string;
+  source_app?: string;
+  event_id?: number;
+  category?: string;
+  severity?: string;
+  date_from?: string;
+  date_to?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface SiemTelemetry {
+  total_forwarded: number;
+  total_failed: number;
+  last_forwarded_at: string | null;
+  last_error: string | null;
+}
+
+export interface SiemConfig {
+  enabled: boolean;
+  protocol: "SYSLOG_UDP" | "SYSLOG_TCP" | "SYSLOG_TLS" | "HTTP_WEBHOOK" | string;
+  payload_format: "CEF" | "RFC5424_JSON" | "JSON" | "SPLUNK_HEC" | string;
+  host: string;
+  port: number;
+  webhook_url: string;
+  auth_header_name: string;
+  has_auth_token: boolean;
+  auth_token_masked: string;
+  verify_tls: boolean;
+  min_severity: string;
+  forward_spoke_logs: boolean;
+  include_event_ids: number[];
+  timeout_seconds: number;
+  facility: number;
+  telemetry?: SiemTelemetry;
+}
+
+export interface SiemConfigUpdatePayload {
+  enabled?: boolean;
+  protocol?: string;
+  payload_format?: string;
+  host?: string;
+  port?: number;
+  webhook_url?: string;
+  auth_header_name?: string;
+  auth_token?: string;
+  verify_tls?: boolean;
+  min_severity?: string;
+  forward_spoke_logs?: boolean;
+  include_event_ids?: number[];
+  timeout_seconds?: number;
+  facility?: number;
+}
+
+export interface SiemTestResponse {
+  success: boolean;
+  message: string;
+  latency_ms: number;
+  protocol: string;
+  payload_format: string;
+  sample_payload: string;
 }
 
 // Fetch helper
@@ -737,19 +845,56 @@ export const ciamApi = {
       { method: "DELETE" }
     ),
 
-  // Audit Logs
-  getAuditLogs: (params?: { search?: string; action_type?: string; status?: string; page?: number; page_size?: number }) => {
+  // Audit Logs (v2.20.0 Event ID, Source Filtering, Multi-Format Export & External SIEM Forwarding)
+  getAuditLogMeta: () => fetchApi<AuditLogMetaResponse>("/audit-logs/meta"),
+
+  getAuditLogs: (params?: AuditLogQueryParams) => {
     const query = new URLSearchParams();
     if (params?.search) query.set("search", params.search);
     if (params?.action_type) query.set("action_type", params.action_type);
     if (params?.status) query.set("status", params.status);
+    if (params?.source_app) query.set("source_app", params.source_app);
+    if (params?.event_id !== undefined) query.set("event_id", String(params.event_id));
+    if (params?.category) query.set("category", params.category);
+    if (params?.severity) query.set("severity", params.severity);
+    if (params?.date_from) query.set("date_from", params.date_from);
+    if (params?.date_to) query.set("date_to", params.date_to);
     if (params?.page) query.set("page", String(params.page));
     if (params?.page_size) query.set("page_size", String(params.page_size));
     const qs = query.toString();
     return fetchApi<AuditLogsResponse>(`/audit-logs${qs ? `?${qs}` : ""}`);
   },
 
+  exportAuditLogs: (format: "csv" | "json" | "cef", params?: AuditLogQueryParams) => {
+    const query = new URLSearchParams();
+    query.set("format", format);
+    if (params?.search) query.set("search", params.search);
+    if (params?.action_type) query.set("action_type", params.action_type);
+    if (params?.status) query.set("status", params.status);
+    if (params?.source_app) query.set("source_app", params.source_app);
+    if (params?.event_id !== undefined) query.set("event_id", String(params.event_id));
+    if (params?.category) query.set("category", params.category);
+    if (params?.severity) query.set("severity", params.severity);
+    if (params?.date_from) query.set("date_from", params.date_from);
+    if (params?.date_to) query.set("date_to", params.date_to);
+    return fetchAuthenticatedBlob(`/audit-logs/export?${query.toString()}`, `ciam_audit_logs.${format}`);
+  },
+
   getExportCsvUrl: () => `${API_BASE_URL}/audit-logs/export-csv`,
+
+  getSiemConfig: () => fetchApi<SiemConfig>("/audit-logs/siem-config"),
+
+  updateSiemConfig: (payload: SiemConfigUpdatePayload) =>
+    fetchApi<SiemConfig>("/audit-logs/siem-config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  testSiemForwarding: (payload?: SiemConfigUpdatePayload) =>
+    fetchApi<SiemTestResponse>("/audit-logs/siem-config/test", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
 
   // Portal & SSO
   getPortalApps: () => fetchApi<PortalAppItem[]>("/oauth/portal/apps"),

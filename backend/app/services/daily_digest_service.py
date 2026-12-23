@@ -13,7 +13,7 @@ from email.utils import parseaddr, formataddr
 from typing import Dict, Any, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, text, func
+from sqlalchemy import desc, text, func, or_
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import settings
@@ -576,6 +576,7 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         .filter(
             IamAuditLog.action_type.in_(list(all_relevant_types)),
             IamAuditLog.created_at >= since_24h,
+            or_(IamAuditLog.source_app_code.is_(None), IamAuditLog.source_app_code == "CIAM"),
         )
         .order_by(desc(IamAuditLog.created_at))
         .all()
@@ -651,6 +652,7 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         db.query(IamAuditLog)
         .filter(
             IamAuditLog.created_at >= since_24h,
+            or_(IamAuditLog.source_app_code.is_(None), IamAuditLog.source_app_code == "CIAM"),
             (IamAuditLog.action_type.like("%ADMIN%") | IamAuditLog.action_type.like("%SETTING%"))
         )
         .count()

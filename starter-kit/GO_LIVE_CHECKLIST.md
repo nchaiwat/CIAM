@@ -1,4 +1,4 @@
-# Go-Live & Enterprise Compliance Checklist (Window Asia Spoke Standard v2.19.0)
+# Go-Live & Enterprise Compliance Checklist (Window Asia Spoke Standard v2.20.0)
 
 ใช้ตรวจสอบความพร้อมของระบบลูกทุกตัวก่อนเปิดใช้งานจริงร่วมกับ **Central IAM Production** (`https://ciam.windowasia.com`)
 
@@ -25,7 +25,9 @@
 
 ## 4. Directory Sync, Audit Trail & Zero `.env`
 - [ ] ค่าเชื่อมต่อ Central IAM ทั้งหมดอ่านจากตาราง `system_settings` แบบ Dynamic (เปลี่ยน Secret / URL / Break-Glass ได้โดยไม่ต้อง Rebuild Container)
-- [ ] ส่งค่า `framework_version` (`2.19.0`) กลับมายัง CIAM ใน `GET /api/v1/directory/accounts`, `/api/auth/sso/config`, หรือ `/api/v1/agent/heartbeat`
+- [ ] ส่งค่า `framework_version` (`2.20.0`) กลับมายัง CIAM ใน `GET /api/v1/directory/accounts`, `/api/auth/sso/config`, หรือ `/api/v1/agent/heartbeat`
+- [ ] **Admin-Only Settings Visibility (v2.20.0 ข้อ 17.1):** เมนูและ API การตั้งค่าระบบทั้งหมดซ่อนบน UI และบล็อก `403` ฝั่ง Backend สำหรับบทบาทที่ไม่ใช่ `SUPER_ADMIN` / `ADMIN`
+- [ ] **Centralized Event-ID Logging (v2.20.0 ข้อ 17.2–17.3):** ส่ง Security & Audit Events พร้อมรหัส Windows-aligned Event IDs (`4624`, `4625`, `4634`, `4647`, `4719`, `4725`, `4740`, `5601`–`5603`) ขึ้นมายัง `POST /api/v1/logs/ingest` (หรือ `logs[]` ใน Mode C Heartbeat) แบบ Non-blocking พร้อม `external_event_id`
 - [ ] อนุญาต CIAM Origin IP และสกัด IP แรกจาก `X-Forwarded-For` (`.split(',')[0].trim()`) รวมถึง `X-CIAM-Origin-IP`
 - [ ] ตาราง `transaction_logs` มี `ip_address VARCHAR(50) NOT NULL` และบันทึก IP จริง (หรือ `127.0.0.1 (SYSTEM)`) ครบทุก Security/Setting Event
 

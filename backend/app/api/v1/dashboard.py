@@ -3,7 +3,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from app.core.database import get_db
-from app.api.deps import get_current_admin, require_admin_write
+from app.api.deps import ADMIN_ONLY_ROLES, get_current_admin, require_admin_write, require_system_admin
 from app.core.bot_defense import notification_rate_limiter
 from app.models.user import AdminUser
 from app.models.identity import MasterIdentity
@@ -223,8 +223,9 @@ async def get_health_monitor_status(
     db: Session = Depends(get_db),
     current_admin: AdminUser = Depends(get_current_admin)
 ):
-    """Retrieve Telegram Health Monitor configuration, live system health, AD monitor state, and SAP B1 monitor state."""
-    config = get_health_monitor_config(db)
+    """Retrieve live system health for console users; sensitive Telegram/alert config is Admin-only."""
+    is_system_admin = (current_admin.role or "").upper() in ADMIN_ONLY_ROLES
+    config = get_health_monitor_config(db) if is_system_admin else None
     health = await check_full_system_health(db)
     ad_monitor = get_ad_monitor_status(db)
     sap_monitor = get_sap_monitor_status(db)
@@ -430,7 +431,7 @@ class DailyDigestTestRequest(BaseModel):
 @router.get("/daily-digest")
 async def get_daily_digest_status(
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_system_admin)
 ):
     """Retrieve Daily Digest email configuration and preview metrics."""
     config = get_daily_digest_config(db, mask_password=True)
@@ -485,7 +486,7 @@ async def trigger_test_daily_digest(
 @router.get("/daily-digest/preview-html")
 async def preview_daily_digest_html(
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_system_admin)
 ):
     """Return raw HTML representation of the Daily Digest for preview in admin browser."""
     metrics = await collect_daily_digest_metrics(db)

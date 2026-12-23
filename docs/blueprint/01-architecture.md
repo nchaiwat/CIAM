@@ -84,3 +84,4 @@ flowchart TD
 - **3-Layer In-App Bot Defense (`bot_defense.py`):** IP Sliding-Window Rate Limit (10 req/60s) + Decoy Honeypot (`corporate_fax`, `security_honey`) + Server-Signed HMAC Timing Challenge
 - **Zero-Trust VPN Policy (`network_service.py`):** บังคับตรวจสอบ Client IP เทียบ Corporate CIDRs สำหรับแอปที่ตั้งค่า `VPN_ONLY` (`HIDE` / `LOCK_WITH_BANNER`)
 - **Push-Only Service Worker (`sw.js`):** แยก PWA Push Notifications ออกจาก Caching ของ `/api/*`, `/oauth/*`, `/login` เพื่อความปลอดภัยของ OIDC PKCE
+- **Admin-Only Settings & Centralized SIEM Logging (`v2.20.0`):** สงวนเมนู/API ตั้งค่าระบบทั้งหมดเฉพาะ `SUPER_ADMIN` และ `ADMIN` (`require_system_admin`), ใช้รหัสเหตุการณ์ตัวเลขอิง Microsoft Windows Security Event IDs (`audit_events.py`), รับ Log รวมศูนย์จากระบบลูกผ่าน `POST /api/v1/logs/ingest` และ Mode C Heartbeat `logs[]`, และส่งต่อ Log แบบ Non-blocking ไปยัง External SIEM ด้วย Syslog RFC 5424 (UDP/TCP/TLS), CEF, ECS 8.11 JSON และ Splunk HEC (`siem_forwarder.py`)

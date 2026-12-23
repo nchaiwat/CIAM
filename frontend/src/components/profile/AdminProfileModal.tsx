@@ -44,6 +44,9 @@ export default function AdminProfileModal({
   onUserUpdated,
 }: AdminProfileModalProps) {
   const [activeTab, setActiveTab] = useState<"profile" | "telegram">(initialTab);
+  const isSystemAdmin = ["SUPER_ADMIN", "ADMIN"].includes(
+    String(currentUser?.role || "").toUpperCase()
+  );
 
   // Profile Form State
   const [fullName, setFullName] = useState("");
@@ -407,24 +410,26 @@ export default function AdminProfileModal({
           {/* TAB 2: Telegram Health Alerts & Schedule */}
           {activeTab === "telegram" && (
             <div className="space-y-5">
-              {/* Link to Dedicated System Settings Page */}
-              <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
-                <div>
-                  <div className="font-extrabold flex items-center space-x-1.5">
-                    <span>⚙️ การตั้งค่าระบบส่วนกลาง (System Settings)</span>
+              {/* Link to Dedicated System Settings Page (Admin-only v2.20.0) */}
+              {isSystemAdmin && (
+                <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
+                  <div>
+                    <div className="font-extrabold flex items-center space-x-1.5">
+                      <span>⚙️ การตั้งค่าระบบส่วนกลาง (System Settings)</span>
+                    </div>
+                    <div className="text-[11px] text-blue-700 mt-0.5">
+                      การกำหนด Group Chat ID, Bot Token และเวลาซิงก์ระบบ สามารถตั้งค่าได้ที่หน้าตั้งค่าระบบ
+                    </div>
                   </div>
-                  <div className="text-[11px] text-blue-700 mt-0.5">
-                    การกำหนด Group Chat ID, Bot Token และเวลาซิงก์ระบบ สามารถตั้งค่าได้ที่หน้าตั้งค่าระบบ
-                  </div>
+                  <a
+                    href="/settings"
+                    onClick={() => onClose()}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs shrink-0 transition text-center shadow-xs"
+                  >
+                    ไปที่หน้าตั้งค่าระบบ &rarr;
+                  </a>
                 </div>
-                <a
-                  href="/settings"
-                  onClick={() => onClose()}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs shrink-0 transition text-center shadow-xs"
-                >
-                  ไปที่หน้าตั้งค่าระบบ &rarr;
-                </a>
-              </div>
+              )}
 
               {monitorSuccessMsg && (
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center space-x-2">
@@ -579,7 +584,8 @@ export default function AdminProfileModal({
                 </div>
               </div>
 
-              {/* Schedule & Telegram Settings Form */}
+              {/* Schedule & Telegram Settings Form (Admin-only v2.20.0) */}
+              {isSystemAdmin ? (
               <form onSubmit={handleSaveMonitor} className="space-y-4">
                 {/* Master Toggle */}
                 <div className="p-4 rounded-xl border-2 border-blue-200 bg-blue-50/50 flex items-center justify-between">
@@ -778,6 +784,11 @@ export default function AdminProfileModal({
                   </button>
                 </div>
               </form>
+              ) : (
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600 font-medium">
+                  🔒 การตั้งค่าแจ้งเตือน Telegram Bot, Chat ID และการซิงก์ระบบสงวนสิทธิ์เฉพาะผู้ดูแลระบบ (SUPER_ADMIN / ADMIN) เท่านั้น
+                </div>
+              )}
             </div>
           )}
         </div>

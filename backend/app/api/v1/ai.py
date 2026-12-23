@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.api.deps import get_current_admin, require_admin_write
+from app.api.deps import get_current_admin, require_admin_write, require_system_admin
 from app.core.bot_defense import ai_chat_rate_limiter
 from app.core.url_security import validate_outbound_service_url
 from app.models.user import AdminUser
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/ai", tags=["AI Copilot & Intelligence Engine"])
 @router.get("/settings", response_model=AICopilotSettings)
 def get_copilot_settings(
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin),
+    current_admin: AdminUser = Depends(require_system_admin),
 ):
     """Retrieve AI Copilot Configuration (API keys are masked)"""
     return get_ai_settings(db)

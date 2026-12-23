@@ -13,6 +13,8 @@ from app.models.mapping import AppAccountMapping
 from app.models.identity import MasterIdentity
 from app.models.audit import IamAuditLog
 from app.schemas.application import CURRENT_SPOKE_FRAMEWORK_VERSION
+from app.schemas.audit import SpokeLogEventIn
+from app.api.v1.audit_logs import MAX_SPOKE_LOG_BATCH, ingest_spoke_logs_for_app
 from app.services.network_service import get_client_ip
 
 logger = logging.getLogger("ciam.agent")
@@ -43,6 +45,7 @@ class AgentHeartbeatRequest(BaseModel):
     sync_type: Optional[str] = "HEARTBEAT"  # 'HEARTBEAT', 'FULL_SYNC'
     command_results: Optional[List[CommandResultItem]] = None
     accounts: Optional[List[HeartbeatAccountItem]] = None
+    logs: Optional[List[SpokeLogEventIn]] = None
 
 class AssignedAccountItem(BaseModel):
     username: str
@@ -69,6 +72,7 @@ class AgentHeartbeatResponse(BaseModel):
     detected_framework_version: Optional[str] = None
     pending_commands: List[PendingCommandItem] = []
     assigned_accounts: Optional[List[AssignedAccountItem]] = None
+    ingested_logs_count: int = 0
     message: Optional[str] = None
 
 @router.post("/heartbeat", response_model=AgentHeartbeatResponse)
@@ -386,6 +390,18 @@ def handle_agent_heartbeat(
             ))
             cmd.status = "SENT"
 
+    ingested_logs_count = 0
+    if payload.logs:
+        batch = payload.logs[:MAX_SPOKE_LOG_BATCH]
+        accepted_cnt, _, _, _ = ingest_spoke_logs_for_app(
+            db=db,
+            app=app,
+            events=batch,
+            default_ip=client_ip,
+            execution_mode="OUTBOUND_AGENT",
+        )
+        ingested_logs_count = accepted_cnt
+
     db.commit()
 
     return AgentHeartbeatResponse(
@@ -397,5 +413,6 @@ def handle_agent_heartbeat(
         detected_framework_version=getattr(app, "spoke_framework_version", None),
         pending_commands=outgoing_cmds,
         assigned_accounts=assigned_accounts_list,
+        ingested_logs_count=ingested_logs_count,
         message=f"Heartbeat received for {app.app_name}. {len(outgoing_cmds)} pending command(s) dispatched."
     )

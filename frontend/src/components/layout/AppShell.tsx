@@ -19,6 +19,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
+  const [userRole, setUserRole] = useState("");
 
   const isStandalone =
     pathname?.startsWith("/oauth/authorize") ||
@@ -35,13 +36,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const sessionCheck = checkSessionExpiration();
 
     const storedUserStr = localStorage.getItem("ciam_user");
-    let userRole = "";
+    let resolvedRole = "";
     if (storedUserStr) {
       try {
         const u = JSON.parse(storedUserStr);
-        userRole = u.role || "";
+        resolvedRole = String(u.role || "").toUpperCase();
       } catch {}
     }
+    setUserRole(resolvedRole);
 
     if (pathname?.startsWith("/portal")) {
       // Strictly enforce both JWT exp and 30-min idle timeout on /portal arrival
@@ -77,7 +79,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     } else if (pathname?.startsWith("/admin/login")) {
       // Forward any /admin/login traffic directly to unified /login
       if (isTokenValid) {
-        if (userRole === "PORTAL_USER") {
+        if (resolvedRole === "PORTAL_USER") {
           router.replace("/portal");
         } else {
           router.replace("/");
@@ -88,7 +90,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       router.replace(`/login${search}`);
       return;
     } else if (!isStandalone) {
-      // Protected Admin Console routes (/, /directory, /applications, /offboarding, /audit-logs)
+      // Protected Admin Console routes (/, /directory, /applications, /offboarding, /audit-logs, /settings)
       if (!isTokenValid) {
         const expiredQuery =
           token &&
@@ -102,9 +104,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         router.replace(`/login${combined ? `?${combined}` : ""}`);
         return;
       }
-      if (userRole === "PORTAL_USER") {
+      if (resolvedRole === "PORTAL_USER") {
         // Regular employees must not access admin console
         router.replace("/portal");
+        return;
+      }
+      if (
+        (pathname === "/settings" || pathname?.startsWith("/settings/")) &&
+        !pathname?.startsWith("/settings/blueprint") &&
+        !["SUPER_ADMIN", "ADMIN"].includes(resolvedRole)
+      ) {
+        // System Settings is strictly Admin-only (v2.20.0)
+        router.replace("/");
         return;
       }
       setAuthChecked(true);
@@ -135,6 +146,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         setCollapsed={setCollapsed}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
+        userRole={userRole}
       />
 
       {/* Main Content Area */}

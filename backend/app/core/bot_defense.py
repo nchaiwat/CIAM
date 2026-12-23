@@ -104,6 +104,7 @@ auth_rate_limiter = SlidingWindowRateLimiter(default_limit=10, default_window_se
 oauth_rate_limiter = SlidingWindowRateLimiter(default_limit=20, default_window_seconds=60)
 ai_chat_rate_limiter = SlidingWindowRateLimiter(default_limit=20, default_window_seconds=60)
 notification_rate_limiter = SlidingWindowRateLimiter(default_limit=15, default_window_seconds=60)
+spoke_log_ingest_rate_limiter = SlidingWindowRateLimiter(default_limit=120, default_window_seconds=60)
 
 
 def extract_client_ip(request: Request) -> str:

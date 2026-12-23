@@ -170,3 +170,17 @@ flowchart LR
     RBAC -->|ผ่าน| GUARD["BOLA + SSRF + Rate Limit Guards\n(url_security + SlidingWindowRateLimiter)"]
     GUARD --> RESP["Response + Security Headers\n(nosniff, DENY, no-store on Auth/Creds)"]
 ```
+
+
+### 2.x Centralized Spoke Log Ingestion & External SIEM Forwarding (`v2.20.0`)
+
+```mermaid
+flowchart LR
+    SPOKE["Spoke Apps\n(IRM / QMS / APEX / PettyCash / MTPulse)"] -->|"POST /api/v1/logs/ingest\n(or Heartbeat logs[])"| INGEST["Ingest Guard\n(API Key + Rate Limit 120/m\n+ Dedupe + Secret Redaction)"]
+    CIAM["CIAM Core Actions\n(Auth / Identity / Policy / HR)"] --> HOOK["SQLAlchemy Hooks\n(before_insert Event ID\n+ after_commit Queue)"]
+    INGEST --> DB[("iam_audit_logs\n(event_id, event_category,\nseverity, source_app_code)")]
+    INGEST --> HOOK
+    HOOK --> UI["/audit-logs\nExpandable Explorer\n+ CSV / ECS JSON / CEF Export"]
+    HOOK -->|"Non-blocking Queue"| SIEM["SIEM Forwarder\n(Syslog RFC 5424 UDP/TCP/TLS\nCEF / ECS JSON / Splunk HEC)"]
+    SIEM --> EXT["External SIEM / Log Server\n(Wazuh / Splunk / QRadar / Sentinel)"]
+```

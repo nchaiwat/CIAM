@@ -1,9 +1,20 @@
 from datetime import datetime
-from typing import List, Optional
-from pydantic import BaseModel
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
 
 class AuditLogOut(BaseModel):
     id: int
+    event_id: Optional[int] = None
+    event_category: Optional[str] = None
+    event_label_th: Optional[str] = None
+    event_label_en: Optional[str] = None
+    windows_ref: Optional[str] = None
+    severity: str = "INFO"
+    source_app_code: str = "CIAM"
+    source_app_name: str = "Central IAM"
+    external_event_id: Optional[str] = None
+    user_agent: Optional[str] = None
     actor_username: str
     action_type: str
     target_username: str
@@ -19,8 +30,144 @@ class AuditLogOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+
+class AuditLogSummaryStats(BaseModel):
+    total: int = 0
+    critical_high_count: int = 0
+    failed_count: int = 0
+    spoke_events_count: int = 0
+
+
 class AuditLogListResponse(BaseModel):
     items: List[AuditLogOut]
     total: int
     page: int
     page_size: int
+    summary: Optional[AuditLogSummaryStats] = None
+
+
+class AuditEventDefOut(BaseModel):
+    event_id: int
+    code: str
+    category: str
+    category_th: str
+    label_th: str
+    label_en: str
+    default_severity: str
+    windows_ref: Optional[str] = None
+
+
+class AuditCategoryOut(BaseModel):
+    code: str
+    label_th: str
+
+
+class AuditSourceOut(BaseModel):
+    code: str
+    name: str
+    is_ciam: bool = False
+
+
+class AuditLogMetaResponse(BaseModel):
+    event_catalog: List[AuditEventDefOut]
+    categories: List[AuditCategoryOut]
+    severities: List[str]
+    sources: List[AuditSourceOut]
+
+
+class SpokeLogEventIn(BaseModel):
+    event_id: Optional[int] = Field(None, ge=1, le=99999)
+    action_type: str = Field(..., min_length=1, max_length=50)
+    category: Optional[str] = Field(None, max_length=40)
+    severity: Optional[str] = Field(None, max_length=20)
+    actor_username: str = Field(..., min_length=1, max_length=100)
+    target_username: Optional[str] = Field(None, max_length=100)
+    status: str = Field("SUCCESS", max_length=20)
+    reason: Optional[str] = Field(None, max_length=2000)
+    ip_address: Optional[str] = Field(None, max_length=50)
+    user_agent: Optional[str] = Field(None, max_length=255)
+    previous_status: Optional[str] = Field(None, max_length=50)
+    new_status: Optional[str] = Field(None, max_length=50)
+    external_event_id: Optional[str] = Field(None, max_length=120)
+    occurred_at: Optional[datetime] = None
+    details: Optional[Any] = None
+
+
+class SpokeLogIngestRequest(BaseModel):
+    app_code: Optional[str] = Field(None, max_length=50)
+    event: Optional[SpokeLogEventIn] = None
+    events: Optional[List[SpokeLogEventIn]] = None
+
+
+class SpokeLogIngestResponse(BaseModel):
+    status: str
+    source_app_code: str
+    accepted: int
+    deduplicated: int
+    rejected: int
+    event_ids: List[int] = []
+
+
+class SiemTelemetryOut(BaseModel):
+    total_forwarded: int = 0
+    total_failed: int = 0
+    last_forwarded_at: Optional[str] = None
+    last_error: Optional[str] = None
+
+
+class SiemConfigOut(BaseModel):
+    enabled: bool = False
+    protocol: str = "SYSLOG_UDP"
+    payload_format: str = "CEF"
+    host: str = ""
+    port: int = 514
+    webhook_url: str = ""
+    auth_header_name: str = "Authorization"
+    has_auth_token: bool = False
+    auth_token_masked: str = ""
+    verify_tls: bool = True
+    min_severity: str = "INFO"
+    forward_spoke_logs: bool = True
+    include_event_ids: List[int] = []
+    timeout_seconds: float = 3.0
+    facility: int = 10
+    telemetry: SiemTelemetryOut = Field(default_factory=SiemTelemetryOut)
+
+
+class SiemConfigUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    protocol: Optional[str] = None
+    payload_format: Optional[str] = None
+    host: Optional[str] = None
+    port: Optional[int] = Field(None, ge=1, le=65535)
+    webhook_url: Optional[str] = None
+    auth_header_name: Optional[str] = None
+    auth_token: Optional[str] = None
+    verify_tls: Optional[bool] = None
+    min_severity: Optional[str] = None
+    forward_spoke_logs: Optional[bool] = None
+    include_event_ids: Optional[List[int]] = None
+    timeout_seconds: Optional[float] = Field(None, ge=1.0, le=15.0)
+    facility: Optional[int] = Field(None, ge=0, le=23)
+
+
+class SiemTestRequest(BaseModel):
+    protocol: Optional[str] = None
+    payload_format: Optional[str] = None
+    host: Optional[str] = None
+    port: Optional[int] = Field(None, ge=1, le=65535)
+    webhook_url: Optional[str] = None
+    auth_header_name: Optional[str] = None
+    auth_token: Optional[str] = None
+    verify_tls: Optional[bool] = None
+    timeout_seconds: Optional[float] = Field(None, ge=1.0, le=15.0)
+    facility: Optional[int] = Field(None, ge=0, le=23)
+
+
+class SiemTestResponse(BaseModel):
+    success: bool
+    message: str
+    latency_ms: int
+    protocol: str
+    payload_format: str
+    sample_payload: str

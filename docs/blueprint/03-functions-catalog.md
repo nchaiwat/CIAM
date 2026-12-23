@@ -57,3 +57,20 @@
 - `m365_graph.py`: `M365GraphConnector` — Microsoft Graph API (`SAFE_READ_ONLY` inventory sync)
 - `pfsense.py`: `PfSenseConnector` — ดึงรายการบัญชีและสั่งปิด/เปิดสิทธิ์ VPN ผ่าน AD Proxy Cluster ไปยัง pfSense HO/FAC (รองรับ `fallback_base_urls` Failover อัตโนมัติ)
 - `sso_only.py`: `SsoOnlyConnector` — สำหรับระบบ Mode B ที่ไม่มี Inbound API
+
+
+---
+
+## 4. Security Framework `v2.20.0` Modules (`audit_events.py`, `siem_forwarder.py`, `audit_logs.py`)
+
+- `backend/app/core/audit_events.py`: แค็ตตาล็อกรหัสเหตุการณ์มาตรฐานอิง Microsoft Windows Security Event IDs (`4624`, `4625`, `4634`, `4647`, `4648`, `4719`, `4720`–`4740`) + ช่วง `5101`–`5603` พร้อม `resolve_event_metadata`, `get_event_definition`, `list_event_catalog`, และ `scrub_sensitive_data` (Redacts `password`, `token`, `secret`, `api_key`, `authorization`, `cookie`)
+- `backend/app/services/siem_forwarder.py`: ระบบส่งต่อ Log ไปยัง External SIEM แบบ Non-blocking Bounded Queue (`2000` items) รองรับ `SYSLOG_UDP`, `SYSLOG_TCP`, `SYSLOG_TLS`, `HTTP_WEBHOOK` ในรูปแบบ `CEF`, `RFC5424_JSON`, `JSON` (ECS 8.11), `SPLUNK_HEC` พร้อม SSRF Guard และ Telemetry
+- `backend/app/api/v1/audit_logs.py`:
+  - `GET /api/v1/audit-logs/meta` (`get_current_admin`): คืนแค็ตตาล็อก Event ID, หมวดหมู่, ระดับความรุนแรง และแหล่งที่มา (`CIAM` + Spokes)
+  - `GET /api/v1/audit-logs` (`get_current_admin`): รองรับ Filter `source_app`, `event_id`, `category`, `severity`, `status`, `date_from`, `date_to`, `search` พร้อม `summary`
+  - `GET /api/v1/audit-logs/export?format=csv|json|cef` (`get_current_admin`): ส่งออก Log ตามเงื่อนไข
+  - `GET/PUT /api/v1/audit-logs/siem-config` และ `POST /api/v1/audit-logs/siem-config/test` (`require_system_admin`): จัดการและทดสอบการส่งต่อ External SIEM (ซ่อน `auth_token` เสมอ)
+  - `POST /api/v1/logs/ingest` (Spoke API Key Auth): รับ Log รวมศูนย์จาก Spoke Apps (สูงสุด `100` รายการ/คำขอ, Rate Limit `120/min`, Idempotency ด้วย `external_event_id`)
+- `backend/app/api/v1/agent.py`: เพิ่มฟิลด์ `logs[]` (optional) ใน `POST /api/v1/agent/heartbeat` สำหรับ Mode C
+- `frontend/src/app/audit-logs/page.tsx`: Expandable Audit Log Explorer พร้อม KPI Strip, Source/Event ID/Severity/Date Filters, Quick Event ID Pills, Copy JSON/CEF, Fullscreen Modal และ Pagination
+- `frontend/src/components/settings/SiemForwardingCard.tsx`: การ์ดตั้งค่าและทดสอบ External SIEM Forwarding ใน `/settings`

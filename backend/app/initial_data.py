@@ -135,6 +135,35 @@ def init_db():
                 if "nonce" not in oauth_columns:
                     conn.execute(text("ALTER TABLE oauth_authorization_codes ADD COLUMN nonce VARCHAR(255);"))
 
+            # Safe auto-migration for iam_audit_logs (v2.20.0 Event ID, Severity, Source App & SIEM metadata)
+            if inspector.has_table("iam_audit_logs"):
+                audit_columns = [c["name"] for c in inspector.get_columns("iam_audit_logs")]
+                if "event_id" not in audit_columns:
+                    conn.execute(text("ALTER TABLE iam_audit_logs ADD COLUMN event_id INTEGER;"))
+                if "event_category" not in audit_columns:
+                    conn.execute(text("ALTER TABLE iam_audit_logs ADD COLUMN event_category VARCHAR(40);"))
+                if "severity" not in audit_columns:
+                    conn.execute(text("ALTER TABLE iam_audit_logs ADD COLUMN severity VARCHAR(20) DEFAULT 'INFO';"))
+                if "source_app_code" not in audit_columns:
+                    conn.execute(text("ALTER TABLE iam_audit_logs ADD COLUMN source_app_code VARCHAR(50) DEFAULT 'CIAM';"))
+                if "source_app_name" not in audit_columns:
+                    conn.execute(text("ALTER TABLE iam_audit_logs ADD COLUMN source_app_name VARCHAR(120) DEFAULT 'Central IAM';"))
+                if "external_event_id" not in audit_columns:
+                    conn.execute(text("ALTER TABLE iam_audit_logs ADD COLUMN external_event_id VARCHAR(120);"))
+                if "user_agent" not in audit_columns:
+                    conn.execute(text("ALTER TABLE iam_audit_logs ADD COLUMN user_agent VARCHAR(255);"))
+                for idx_sql in (
+                    "CREATE INDEX IF NOT EXISTS idx_iam_audit_event_id ON iam_audit_logs(event_id);",
+                    "CREATE INDEX IF NOT EXISTS idx_iam_audit_event_cat ON iam_audit_logs(event_category);",
+                    "CREATE INDEX IF NOT EXISTS idx_iam_audit_severity ON iam_audit_logs(severity);",
+                    "CREATE INDEX IF NOT EXISTS idx_iam_audit_source_app ON iam_audit_logs(source_app_code);",
+                    "CREATE INDEX IF NOT EXISTS idx_iam_audit_ext_event_id ON iam_audit_logs(external_event_id);",
+                ):
+                    try:
+                        conn.execute(text(idx_sql))
+                    except Exception:
+                        pass
+
             if not inspector.has_table("spoke_pending_commands"):
                 conn.execute(text("""
                     CREATE TABLE spoke_pending_commands (
@@ -427,6 +456,35 @@ def init_db():
                     offboarded_usernames.add(l.target_username.strip().lower())
         except Exception as e:
             logger.warning("Could not query offboard audit logs: %s", e)
+
+        # Backfill v2.20.0 Event ID, category, severity, and source_app_code on historical audit logs
+        try:
+            from app.core.audit_events import resolve_event_metadata
+            legacy_logs = db.query(IamAuditLog).filter(
+                (IamAuditLog.event_id.is_(None)) | (IamAuditLog.source_app_code.is_(None))
+            ).limit(5000).all()
+            if legacy_logs:
+                for row in legacy_logs:
+                    src_code = (row.source_app_code or "CIAM").strip().upper()
+                    meta = resolve_event_metadata(
+                        action_type=row.action_type or "UNKNOWN",
+                        explicit_event_id=row.event_id,
+                        status=row.status,
+                        source_app_code=src_code,
+                        explicit_category=row.event_category,
+                        explicit_severity=row.severity,
+                    )
+                    row.event_id = meta["event_id"]
+                    row.event_category = meta["event_category"]
+                    row.severity = meta["severity"]
+                    row.source_app_code = src_code
+                    if not row.source_app_name:
+                        row.source_app_name = "Central IAM" if src_code == "CIAM" else src_code
+                db.commit()
+                logger.info("Backfilled Event ID metadata for %d historical audit logs.", len(legacy_logs))
+        except Exception as bf_err:
+            db.rollback()
+            logger.debug("Audit log backfill notice: %s", bf_err)
 
         all_master_identities = db.query(MasterIdentity).all()
         for cid in all_master_identities:

@@ -45,3 +45,13 @@
 - [ ] Blueprint Sync: หากมีการเพิ่ม/แก้ API, Model, Service หรือ Flow หลัก อัปเดต `docs/blueprint/*.md` (และ mirror ไป `backend/docs/blueprint/`) เรียบร้อยแล้ว
 - [ ] No Secrets: ตรวจสอบแล้วว่าไม่มี Secret Key, Password หรือ Token จริงหลุดอยู่ในไฟล์ `docs/blueprint/*.md`
 - [ ] Handoff & Memory: อัปเดต `HANDOFF.md` และ `MEMORY.md` ก่อน `git commit` & `git push origin main`
+
+
+---
+
+## 4. ADR เพิ่มเติม — Security Framework `v2.20.0` (Sprint 89)
+
+- **Windows-Aligned Event ID (`4624` vs `4862`):** เลือกใช้ `4624` (Login Success) และ `4625` (Login Failed) ตามมาตรฐาน Microsoft Windows Security Log แทน `4862` (ซึ่งใน Windows เป็นเหตุการณ์เฉพาะด้าน Policy/DNS) พร้อมกำหนดช่วง `5101`–`5603` สำหรับเหตุการณ์เฉพาะ CIAM/Spoke
+- **Post-Commit Non-Blocking SIEM Queue:** ใช้ SQLAlchemy `after_flush` (snapshot dict) + `after_commit` (enqueue) แทนการยิง Network ภายใน DB Transaction เพื่อป้องกัน transaction rollback ส่งข้อมูลเท็จไปยัง SIEM และไม่ให้ SIEM latency กระทบ Login
+- **Isolation of Daily Digest Metrics:** `collect_daily_digest_metrics` กรองเฉพาะ `source_app_code IS NULL OR source_app_code = 'CIAM'` เพื่อไม่ให้ Log จาก Spoke Apps ที่ถูก Ingest เข้ามาปะปนกับสรุปการซิงก์ 04:00 น.
+- **Zero-Exposure Settings UI:** ซ่อนเมนู `/settings` ใน `Sidebar.tsx`, Redirect ใน `AppShell.tsx`, และไม่ยิง Settings APIs ใน `settings/page.tsx` หากไม่ใช่ `SUPER_ADMIN`/`ADMIN` ควบคู่กับการล็อก `require_system_admin` ที่ Backend

@@ -202,3 +202,32 @@ erDiagram
 | `IT_HELPDESK` | ✅ | ✅ | ✅ | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) |
 | `AUDITOR` | ✅ | ✅ (Read-Only) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ✅ (Read + Export) |
 | `PORTAL_USER` | ✅ (เฉพาะแอปและ Inbox ตนเอง) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) | ❌ (`403 Forbidden`) |
+
+
+---
+
+## 4. ส่วนขยาย Data Model & API Inventory (`v2.20.0`)
+
+### 4.1 คอลัมน์ใหม่ในตาราง `iam_audit_logs`
+| คอลัมน์ | ชนิดข้อมูล | หน้าที่ |
+| :--- | :--- | :--- |
+| `event_id` | `INTEGER` (indexed) | รหัสเหตุการณ์มาตรฐานอิง Microsoft Windows Event IDs (`4624`–`4740`) และ `5101`–`5603` |
+| `event_category` | `VARCHAR(40)` (indexed) | หมวดหมู่ (`AUTH`, `IDENTITY`, `POLICY`, `WEBAUTHN`, `SYNC`, `HR_GOVERNANCE`, `SYSTEM_ALERT`, `SPOKE_APP`) |
+| `severity` | `VARCHAR(20)` (indexed) | ระดับความรุนแรง (`INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`) |
+| `source_app_code` | `VARCHAR(50)` (indexed) | รหัสระบบต้นทาง (`CIAM` หรือ Spoke เช่น `IRM`, `QMS`, `APEX`, `PETTYCASH`, `MTPULSE`) |
+| `source_app_name` | `VARCHAR(120)` | ชื่อระบบต้นทางสำหรับแสดงผล |
+| `external_event_id` | `VARCHAR(120)` (indexed) | Idempotency Key จากระบบลูกเพื่อป้องกันการบันทึกซ้ำ |
+| `user_agent` | `VARCHAR(255)` | ข้อมูล Client / Browser User-Agent |
+
+### 4.2 ข้อกำหนด Admin-Only Settings RBAC (`v2.20.0`)
+| Endpoint | สิทธิ์ขั้นต่ำ | หมายเหตุ |
+| :--- | :---: | :--- |
+| `GET /api/v1/ai/settings` | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` (`403` สำหรับ `IT_HELPDESK`, `AUDITOR`, `PORTAL_USER`) |
+| `GET /api/v1/applications/sync-schedule` | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` |
+| `GET /api/v1/applications/ad-cluster/config` | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` |
+| `GET /api/v1/dashboard/daily-digest` (+ `/preview-html`) | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` |
+| `GET /api/v1/notifications/config` | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` |
+| `GET /api/v1/dashboard/health-monitor` | Console Roles | คืน `live_health` สำหรับ Header pills แต่ตั้ง `config: null` เมื่อไม่ใช่ `SUPER_ADMIN`/`ADMIN` |
+| `GET/PUT/POST /api/v1/audit-logs/siem-config*` | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` (Masked `auth_token`) |
+| `GET /api/v1/audit-logs`, `/meta`, `/export` | Console Roles | Read-only สำหรับ `AUDITOR` / `IT_HELPDESK` / `ADMIN` / `SUPER_ADMIN` |
+| `POST /api/v1/logs/ingest` | Spoke M2M API Key | `X-Spoke-App-Code` + `X-Management-API-Key` (`hmac.compare_digest`) |

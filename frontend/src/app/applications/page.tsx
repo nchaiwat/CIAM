@@ -103,7 +103,7 @@ export default function ApplicationsPage() {
       });
       if (!res.ok) throw new Error(`Download failed with status ${res.status}`);
       // Try to parse filename from Content-Disposition header if available
-      let filename = "CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.19.0.md";
+      let filename = "CIAM_SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION_v2.20.0.md";
       const disposition = res.headers.get("content-disposition");
       if (disposition && disposition.includes("filename=")) {
         const match = disposition.match(/filename=["']?([^"']+)["']?/);
@@ -642,12 +642,12 @@ export default function ApplicationsPage() {
             {isDownloadingSpec ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin text-emerald-600" />
-                <span>กำลังเตรียมไฟล์ (v2.19.0)...</span>
+                <span>กำลังเตรียมไฟล์ (v2.20.0)...</span>
               </>
             ) : (
               <>
                 <Download className="w-4 h-4 text-emerald-600" />
-                <span>📥 สเปกเชื่อมต่อ (.md v2.19.0)</span>
+                <span>📥 สเปกเชื่อมต่อ (.md v2.20.0)</span>
               </>
             )}
           </button>
@@ -657,7 +657,7 @@ export default function ApplicationsPage() {
             onClick={handleDownloadStarterKit}
             disabled={isDownloadingStarterKit}
             className="flex items-center space-x-1.5 px-3 py-2 bg-violet-50 hover:bg-violet-100 disabled:opacity-70 text-violet-900 border border-violet-300 rounded-md text-xs sm:text-sm font-bold transition-colors shadow-2xs cursor-pointer"
-            title="ดาวน์โหลดชุดมาตรฐานเริ่มต้นโปรเจกต์สำหรับทุกทีม Dev (AGENTS.md + Prompts + Checklist + Blueprint Templates + Spec v2.19.0)"
+            title="ดาวน์โหลดชุดมาตรฐานเริ่มต้นโปรเจกต์สำหรับทุกทีม Dev (AGENTS.md + Prompts + Checklist + Blueprint Templates + Spec v2.20.0)"
           >
             {isDownloadingStarterKit ? (
               <>
@@ -887,7 +887,7 @@ export default function ApplicationsPage() {
 
                 {/* Details */}
                 {(() => {
-                  const latestVer = (app.latest_framework_version || "2.19.0").replace(/^v/i, "").trim();
+                  const latestVer = (app.latest_framework_version || "2.20.0").replace(/^v/i, "").trim();
                   const rawFw = app.spoke_framework_version ? app.spoke_framework_version.replace(/^v/i, "").trim() : "";
                   const normFw = rawFw.replace(/\.0$/, "");
                   const normLatest = latestVer.replace(/\.0$/, "");
@@ -3256,7 +3256,7 @@ export default function ApplicationsPage() {
                 <Clock className="w-3.5 h-3.5" />
                 <span>📜 ประวัติการปรับปรุงสเปก (Revision Changelog)</span>
                 <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold ml-1">
-                  v2.19.0
+                  v2.20.0
                 </span>
               </button>
             </div>
@@ -3268,14 +3268,14 @@ export default function ApplicationsPage() {
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center space-x-2.5">
                       <span className="px-2.5 py-1 rounded-md text-xs font-extrabold bg-emerald-500 text-slate-950">
-                        v2.19.0 ล่าสุด
+                        v2.20.0 ล่าสุด
                       </span>
                       <h4 className="font-extrabold text-sm text-white">
                         Enterprise Spoke Integration Standard
                       </h4>
                     </div>
                     <div className="text-[11px] text-slate-300 font-medium">
-                      วันที่มีผล: <span className="font-bold text-white">14 ธันวาคม 2026</span> • Entry-Origin-Aware Logout &amp; Strict Local Isolation
+                      วันที่มีผล: <span className="font-bold text-white">23 ธันวาคม 2026</span> • Admin-Only Settings, Event IDs, Spoke Log Ingest &amp; SIEM
                     </div>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
@@ -3285,15 +3285,32 @@ export default function ApplicationsPage() {
 
                 {/* Changelog Timeline */}
                 <div className="space-y-3">
-                  {/* v2.19.0 */}
+                  {/* v2.20.0 */}
                   <div className="p-3.5 rounded-lg border-2 border-emerald-300 bg-emerald-50/40 space-y-2">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center space-x-2">
-                        <span className="px-2 py-0.5 rounded font-extrabold text-xs bg-emerald-600 text-white">v2.19.0</span>
-                        <span className="font-bold text-emerald-950">ข้อ 5.3, 10.6, 14.3–14.7: Entry-Origin-Aware Logout &amp; Strict Local Logout Isolation</span>
+                        <span className="px-2 py-0.5 rounded font-extrabold text-xs bg-emerald-600 text-white">v2.20.0</span>
+                        <span className="font-bold text-emerald-950">หมวด K ข้อ 17: Admin-Only Settings, Event ID Taxonomy, Spoke Log Ingest &amp; External SIEM</span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
                           Active Current
                         </span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 font-medium">23/12/2026</span>
+                    </div>
+                    <ul className="list-disc list-inside space-y-1 text-slate-700 text-[11.5px] leading-relaxed">
+                      <li><strong>Admin-Only Settings:</strong> เมนูและ API การตั้งค่าระบบทั้งหมดสงวนสิทธิ์เฉพาะ <code>SUPER_ADMIN</code> และ <code>ADMIN</code> เท่านั้น (ซ่อนเมนูบน UI + ตอบ <code>403</code> ฝั่ง Backend)</li>
+                      <li><strong>Windows-Aligned Event IDs:</strong> กำหนดรหัสเหตุการณ์ตัวเลขมาตรฐาน เช่น <code>4624</code> (Login สำเร็จ), <code>4625</code> (Login ล้มเหลว), <code>4634</code> (Logout), <code>4647</code> (Idle Timeout), <code>4719</code> (แก้ Policy/Setting), <code>4725</code> (ปิดบัญชี), <code>4740</code> (ล็อก/บอท) และ <code>5101</code>–<code>5603</code></li>
+                      <li><strong>Centralized Spoke Log Ingestion:</strong> ส่ง Log จากระบบลูกมายัง <code>POST /api/v1/logs/ingest</code> หรือแนบ <code>logs[]</code> ใน Mode C Heartbeat พร้อม Deduplication และ Secret Redaction อัตโนมัติ</li>
+                      <li><strong>External SIEM Forwarding:</strong> รองรับส่งต่อ Log ด้วย Syslog RFC 5424 (UDP/TCP/TLS), CEF, ECS JSON, และ Splunk HEC รวมถึง Export <code>CSV / JSON / CEF</code></li>
+                    </ul>
+                  </div>
+
+                  {/* v2.19.0 */}
+                  <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center space-x-2">
+                        <span className="px-2 py-0.5 rounded font-bold text-xs bg-slate-600 text-white">v2.19.0</span>
+                        <span className="font-bold text-slate-800">ข้อ 5.3, 10.6, 14.3–14.7: Entry-Origin-Aware Logout &amp; Strict Local Logout Isolation</span>
                       </div>
                       <span className="text-[11px] text-slate-500 font-medium">14/12/2026</span>
                     </div>

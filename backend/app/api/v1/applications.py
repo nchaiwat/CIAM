@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger("ciam.applications")
 from app.core.database import get_db
-from app.api.deps import get_current_admin, require_admin_write, require_ops_write
+from app.api.deps import get_current_admin, require_admin_write, require_ops_write, require_system_admin
 from app.core.url_security import validate_outbound_service_url
 from app.models.user import AdminUser
 from app.models.application import ConnectedApplication
@@ -274,7 +274,7 @@ async def sync_all_applications(
 @router.get("/sync-schedule", response_model=SyncScheduleOut)
 def get_automated_sync_schedule(
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_system_admin)
 ):
     """Get the current automated daily synchronization schedule and status."""
     return get_sync_schedule(db)
@@ -292,7 +292,7 @@ def update_automated_sync_schedule(
 @router.get("/ad-cluster/config")
 def get_ad_cluster_config_endpoint(
     db: Session = Depends(get_db),
-    current_admin: AdminUser = Depends(get_current_admin)
+    current_admin: AdminUser = Depends(require_system_admin)
 ):
     """Retrieve Redundant Multi-Server / Multi-VPN Active Directory Gateway cluster configuration."""
     from app.connectors.ad_proxy import get_ad_gateway_cluster_config
@@ -765,7 +765,7 @@ def download_spoke_spec(
     for p in possible_paths:
         if os.path.exists(p) and os.path.isfile(p):
             import re
-            version_str = "v2.19.0"
+            version_str = "v2.20.0"
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     header_sample = f.read(600)

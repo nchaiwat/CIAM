@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-21  
+**Last Updated:** 2026-12-23  
 
-**Version:** 2.19.4 (Sprint 88: Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link)  
+**Version:** 2.20.0 (Sprint 89: Security Framework v2.20.0 — Admin-Only Settings, Windows-Aligned Event IDs, Expandable Audit Log Explorer, Centralized Spoke Log Ingestion & External SIEM Forwarding)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

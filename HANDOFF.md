@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 21 ธันวาคม 2026 (Local Time: 11:03 ICT)  
+> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 08:25 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 158/158 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 88 (Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link)
+> **Test Integrity:** Backend Pytest: 162/162 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 89 (Security Framework v2.20.0: Admin-Only Settings, Windows-Aligned Event IDs, Expandable Audit Log Explorer, Centralized Spoke Log Ingestion & External SIEM Forwarding)
 
 ---
 
@@ -17,6 +17,21 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0aa. **Security Framework `v2.20.0` — Admin-Only Settings, Windows-Aligned Event IDs, Expandable Audit Log Explorer, Centralized Spoke Log Ingestion & External SIEM Forwarding (Sprint 89):**
+   - **1. Admin-Only Settings Visibility & RBAC (`deps.py`, `ai.py`, `applications.py`, `dashboard.py`, `web_push.py`, `AppShell.tsx`, `Sidebar.tsx`, `AdminProfileModal.tsx`, `settings/page.tsx`):**
+     - เพิ่ม `ADMIN_ONLY_ROLES` / `require_system_admin` ล็อก Settings GET endpoints ทั้งหมดให้เข้าได้เฉพาะ `SUPER_ADMIN` และ `ADMIN` (`403` สำหรับ `IT_HELPDESK`/`AUDITOR`/`PORTAL_USER`); `GET /dashboard/health-monitor` คืน `config: null` สำหรับ non-Admin เพื่อคง Header `AD1`/`AD2`/`SAP` Pills โดยไม่รั่ว Telegram token/schedule
+     - ซ่อนเมนู `/settings` บน `Sidebar.tsx`, Redirect ออกจาก `/settings` บน `AppShell.tsx`, ป้องกันการเรียก API ใน `settings/page.tsx`, และซ่อนลิงก์ `/settings` + ฟอร์ม Telegram ใน `AdminProfileModal.tsx` เมื่อไม่ใช่ Admin
+   - **2. Windows-Aligned Numeric Event ID Taxonomy & Auto-Enrichment (`core/audit_events.py`, `models/audit.py`, `initial_data.py`, `daily_digest_service.py`):**
+     - ใช้รหัสอิง Microsoft Windows Security Event IDs (`4624` Login Success, `4625` Login Failed, `4634` Logoff, `4647` Idle Timeout, `4648` SSO/OIDC, `4719` Policy/Settings Changed, `4720`–`4740` Identity & Lockout) และช่วง CIAM `5101`–`5603`/`5999` (*หมายเหตุ: ใน Windows Login สำเร็จคือ `4624` ไม่ใช่ `4862`*)
+     - เพิ่ม 7 คอลัมน์ใน `iam_audit_logs` (`event_id`, `event_category`, `severity`, `source_app_code`, `source_app_name`, `external_event_id`, `user_agent`) พร้อม Auto-Migration, Indexes, Historical Backfill และ SQLAlchemy hooks (`before_insert` + post-commit `after_flush`/`after_commit`) และกัน Spoke logs ออกจากสรุป `daily_digest_service.py`
+   - **3. Centralized Spoke Log Ingestion (`api/v1/audit_logs.py`, `api/v1/agent.py`, `main.py`, `core/bot_defense.py`):**
+     - เปิด `POST /api/v1/logs/ingest` (Auth ด้วย `X-Spoke-App-Code` + `X-Management-API-Key` ผ่าน `hmac.compare_digest`, Rate limit `120/min`, Batch `<= 100`, Dedupe ด้วย `external_event_id`, Secret Redaction อัตโนมัติ) และรองรับ `logs[]` ใน `POST /api/v1/agent/heartbeat` (Mode C)
+   - **4. Standard External SIEM Forwarding & Multi-Format Export (`services/siem_forwarder.py`, `SiemForwardingCard.tsx`, `audit-logs/page.tsx`):**
+     - รองรับ `SYSLOG_UDP`, `SYSLOG_TCP`, `SYSLOG_TLS`, `HTTP_WEBHOOK` ในรูปแบบ `CEF`, `RFC5424_JSON`, `JSON` (ECS 8.11), และ `SPLUNK_HEC` แบบ Non-blocking Bounded Queue พร้อม SSRF Guard, Masked `auth_token`, Telemetry และ `POST /api/v1/audit-logs/siem-config/test`
+     - อัปเกรด `/audit-logs` เป็น Expandable Explorer (KPI strip, Source/Event ID/Category/Severity/Status/Date filters, Quick Event ID pills, inline drawer พร้อม Copy JSON/CEF & Fullscreen Modal, Authenticated Export `CSV`/`JSON`/`CEF`, Pagination)
+   - **5. Framework `v2.20.0`, Docs & Tests:**
+     - ปรับ `CURRENT_SPOKE_FRAMEWORK_VERSION = "2.20.0"`, อัปเดต `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` (หมวด K ข้อ 17 + mirror ใน `backend/`), `starter-kit/*.md`, `applications/page.tsx`, และ `docs/blueprint/01`–`05` (+ mirror ใน `backend/`)
+     - เพิ่ม [test_security_framework_v220.py](file:///d:/Python/Central-IAM/backend/tests/test_security_framework_v220.py) (รวม Live Local UDP Socket round-trip) — Backend Pytest **162/162 passed**, Frontend `npx tsc --noEmit` **0 errors**
 0z. **Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link (Sprint 88):**
    - **สาเหตุ (False-Positive `SPOKE_ACCOUNT_DISCOVERED` บน `SAP_B1`):** แม้ `persist_spoke_inventory` จะรองรับหลาย `app_username` ภายใต้ `(identity_id, application_id)` เดียวกันแล้ว แต่ยังมีจุดยุบ/ลบเก่า 5 จุดที่กรองแค่ `(identity_id, application_id)` โดยไม่เทียบ `func.lower(app_username)` ทำให้เมื่อ `api` Restart หรือ Merge ตัวตน บัญชีรอง (เช่น `Duanghathai.P` และ `Nattcha.S` ใน `SAP_B1`) ถูกลบและถูกค้นพบใหม่เป็น `🟢 สร้างบัญชีใหม่` ในรอบซิงก์ 04:00 น.
    - **การแก้ไข:**
@@ -2152,11 +2167,12 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 21 ธันวาคม 2026 (Local Time: 11:03 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 88: `dc1a24c` — Multi-Account Spoke Mapping Preservation Across Restart, Canonical Merge & Manual Link) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 23 ธันวาคม 2026 (Local Time: 08:25 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89 — Security Framework `v2.20.0`: Admin-Only Settings, Windows-Aligned Event IDs, Expandable Audit Log Explorer, Centralized Spoke Log Ingestion & External SIEM Forwarding) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - **Sprint 89 (Current):** `feat(security,audit): upgrade to Security Framework v2.20.0 with admin-only settings, Event IDs, expandable logs, Spoke log ingestion & SIEM forwarding`
   - `dc1a24c` — `fix(sync): preserve multi-account spoke mappings across restart and canonical merge` (Sprint 88)
   - `62e17a2` — `feat(webauthn): add zero-dependency Face ID / Passkey login and device management` (Sprint 87)
   - `ab10423` — `docs(handoff): record Sprint 86 commit e980876 and next session roadmap`
@@ -2173,8 +2189,8 @@ docker compose up -d api web
   - **QMS (`D:\Python\Qms\QMS`, branch `Sec1-new`):** เพิ่ม `auth_method` + `launch_origin` ใน JWT และ `sso_launch_origin` ฝั่ง Client (`node --test test/phase6V215Compliance.test.js` ผ่าน 8/8, `vite build` ผ่าน)
   - **PettyCash (`D:\Python\Pettycash`, branch `Sec1`):** อัปเกรด `v2.19.0` Entry-Origin-Aware Logout (`manage.py test` ผ่าน 70/70)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 88 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **158/158 tests (100% Passed)** (รวม `test_ad_sync_safety.py`, `test_webauthn_passkeys.py`, `test_ad_cluster_failover_and_monitoring.py`, `test_daily_email_digest.py`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 89 Verification):**
+  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **162/162 tests (100% Passed)** (รวม `test_security_framework_v220.py`, `test_ad_sync_safety.py`, `test_webauthn_passkeys.py`, `test_ad_cluster_failover_and_monitoring.py`, `test_daily_email_digest.py`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 

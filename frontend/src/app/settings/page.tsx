@@ -65,9 +65,11 @@ import {
   verifyAndSyncDeviceSubscription,
 } from "@/lib/webPush";
 import { formatDateTime } from "@/lib/date";
+import SiemForwardingCard from "@/components/settings/SiemForwardingCard";
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
+  const [isSystemAdmin, setIsSystemAdmin] = useState<boolean | null>(null);
   const [canViewBlueprint, setCanViewBlueprint] = useState(false);
 
   // Telegram Alert State
@@ -239,7 +241,7 @@ export default function SettingsPage() {
       ]);
 
       if (healthData) {
-        setTelegramConfig(healthData.config);
+        if (healthData.config) setTelegramConfig(healthData.config);
         setLiveHealth(healthData.live_health);
         if (healthData.ad_monitor) {
           setAdMonitor(healthData.ad_monitor);
@@ -498,15 +500,22 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
+    let allowedAdmin = false;
     try {
       const rawUser = localStorage.getItem("ciam_user");
       if (rawUser) {
         const parsed = JSON.parse(rawUser);
         const role = String(parsed?.role || "").toUpperCase();
+        allowedAdmin = ["SUPER_ADMIN", "ADMIN"].includes(role);
         setCanViewBlueprint(["SUPER_ADMIN", "ADMIN", "AUDITOR"].includes(role));
       }
     } catch {}
-    fetchSettings();
+    setIsSystemAdmin(allowedAdmin);
+    if (allowedAdmin) {
+      fetchSettings();
+    } else {
+      setLoading(false);
+    }
   }, []);
 
   const handleSaveTelegramConfig = async (e: React.FormEvent) => {
@@ -724,6 +733,26 @@ export default function SettingsPage() {
       setSyncAllLoading(false);
     }
   };
+
+  if (isSystemAdmin === false) {
+    return (
+      <div className="max-w-xl mx-auto my-12 p-6 bg-white rounded-xl border-2 border-rose-200 shadow-sm text-center space-y-3">
+        <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
+          <Shield className="w-6 h-6" />
+        </div>
+        <h1 className="text-lg font-extrabold text-slate-900">สงวนสิทธิ์เฉพาะผู้ดูแลระบบ (Admin Only)</h1>
+        <p className="text-xs text-slate-600">
+          เมนูตั้งค่าระบบและพารามิเตอร์ความปลอดภัยเปิดให้เข้าถึงได้เฉพาะบทบาท SUPER_ADMIN และ ADMIN เท่านั้น (Security Framework v2.20.0)
+        </p>
+        <Link
+          href="/"
+          className="inline-flex items-center px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition"
+        >
+          กลับสู่หน้าภาพรวม
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-16">
@@ -3040,6 +3069,9 @@ export default function SettingsPage() {
             </div>
           </form>
         </div>
+
+        {/* External SIEM / Syslog Standard Forwarding (v2.20.0) */}
+        <SiemForwardingCard />
       </div>
     </div>
   );

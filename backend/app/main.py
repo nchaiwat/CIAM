@@ -13,7 +13,7 @@ from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.directory import router as directory_router
 from app.api.v1.offboarding import router as offboarding_router
 from app.api.v1.applications import router as applications_router
-from app.api.v1.audit_logs import router as audit_logs_router
+from app.api.v1.audit_logs import router as audit_logs_router, ingest_router as logs_ingest_router
 from app.api.v1.oauth import router as oauth_router
 from app.api.v1.well_known import router as well_known_router
 from app.api.v1.agent import router as agent_router
@@ -98,6 +98,7 @@ app.add_middleware(
         "X-Requested-With",
         "X-Management-API-Key",
         "X-Spoke-Client-ID",
+        "X-Spoke-App-Code",
         "X-Spoke-API-Key",
         "X-Request-Timestamp",
         "X-MCP-API-Key",
@@ -169,6 +170,7 @@ app.include_router(directory_router, prefix=settings.API_V1_PREFIX)
 app.include_router(offboarding_router, prefix=settings.API_V1_PREFIX)
 app.include_router(applications_router, prefix=settings.API_V1_PREFIX)
 app.include_router(audit_logs_router, prefix=settings.API_V1_PREFIX)
+app.include_router(logs_ingest_router, prefix=settings.API_V1_PREFIX)
 app.include_router(oauth_router, prefix=settings.API_V1_PREFIX)
 app.include_router(agent_router, prefix=settings.API_V1_PREFIX)
 app.include_router(ai_router, prefix=settings.API_V1_PREFIX)

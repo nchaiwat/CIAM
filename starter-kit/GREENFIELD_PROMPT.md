@@ -1,4 +1,4 @@
-# Greenfield Project Prompt — เริ่มโปรเจกต์ใหม่ตามมาตรฐาน Window Asia (v2.19.0)
+# Greenfield Project Prompt — เริ่มโปรเจกต์ใหม่ตามมาตรฐาน Window Asia (v2.20.0)
 
 > **วิธีใช้:** คัดลอกข้อความด้านล่างทั้งหมด ส่งให้ AI Coding Assistant ของทีม **ก่อนเริ่มสร้างโค้ดโปรเจกต์ใหม่** โดยแทนที่ค่าใน `[...]` ให้ตรงกับโปรเจกต์ของคุณ
 
@@ -11,7 +11,7 @@ App Code: [ระบุ app_code ตัวพิมพ์เล็ก เช่�
 Tech Stack: [ระบุ เช่น FastAPI + Next.js หรือ Node.js Express + React]
 โหมดการเชื่อมต่อ Central IAM: [เลือก Mode A: Cloud Two-Way | Mode B: On-Prem SSO-Only | Mode C: On-Prem Outbound Agent]
 
-กรุณาอ่านไฟล์ `AGENTS.md`, `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` (v2.19.0) และเทมเพลตใน `docs/blueprint/` ก่อนลงมือเขียนโค้ด แล้ววางโครงสร้างพื้นฐานของระบบให้เป็นไปตามมาตรฐานองค์กรตั้งแต่วันแรก ดังนี้:
+กรุณาอ่านไฟล์ `AGENTS.md`, `SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md` (v2.20.0) และเทมเพลตใน `docs/blueprint/` ก่อนลงมือเขียนโค้ด แล้ววางโครงสร้างพื้นฐานของระบบให้เป็นไปตามมาตรฐานองค์กรตั้งแต่วันแรก ดังนี้:
 
 1. Database Standard Tables:
    - สร้างตาราง `system_settings` (เก็บ config แบบ Dynamic โดยไม่พึ่ง `.env` บน Production ตามหมวด 2.1 เช่น `ciam_base_url`, `ciam_client_id`, `ciam_client_secret`, `ciam_sso_enabled`, `ciam_break_glass_active`, `ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`)
@@ -20,7 +20,8 @@ Tech Stack: [ระบุ เช่น FastAPI + Next.js หรือ Node.js Ex
 
 2. Central IAM SSO & Directory Integration (ตามโหมดที่เลือก):
    - วาง Group A (`system_settings` API + UI ที่ Mask ค่า Secret), Group B (OIDC PKCE S256 + RFC 9700 `/auth/start` & `/callback` พร้อม Step 0 Guard คืน HTTP 503 เมื่อปิด SSO/Break-Glass + ตรวจ JWT RS256 จาก JWKS ของ CIAM)
-   - ถ้าเลือก Mode A: วาง Group C Directory API (`/api/v1/directory/accounts`, `PATCH .../status`) และส่ง `framework_version: "2.19.0"`
+   - ถ้าเลือก Mode A: วาง Group C Directory API (`/api/v1/directory/accounts`, `PATCH .../status`) และส่ง `framework_version: "2.20.0"`
+- **v2.20.0 Logging & Admin Settings:** ซ่อน/บล็อก Settings เฉพาะ `SUPER_ADMIN`/`ADMIN` และส่ง Security Events อิง Event ID (`4624`, `4625`, `4634`, `4647`, `4719`, `4725`, `4740`, `5601`–`5603`) ไปยัง CIAM `POST /api/v1/logs/ingest` (หรือ `logs[]` ใน Mode C Heartbeat)
    - ถ้าเลือก Mode C: วางสคริปต์/Worker Outbound Heartbeat Agent (Group D) และปุ่ม Immediate Sync ในหน้า Settings
 
 3. Security & Session Standards (หมวด F, G, H, J — OWASP API Top 10 2023):
