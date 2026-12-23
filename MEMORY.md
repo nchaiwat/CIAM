@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-23  
 
-**Version:** 2.21.1 (Sprint 90.1: Daily Digest Action Allowlist Fix for CREATE_APP & ASSIGN_SPOKE_ACCESS)  
+**Version:** 2.22.0 (Sprint 91: HumanSoft Open API Shadow Read-Only HR Sync & Pending Disable / New Hire Watchtower)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

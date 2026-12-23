@@ -1353,6 +1353,25 @@ async def run_scheduler_worker():
                         await process_due_hr_resignations(db)
                 except Exception as hr_sched_err:
                     logger.warning("Error processing scheduled HR resignations: %s", hr_sched_err)
+
+                # 8. HumanSoft Open API Shadow Read-Only HR Sync (e.g. 08:00 & 16:00 ICT)
+                try:
+                    from app.services.humansoft_sync_service import (
+                        get_humansoft_config,
+                        mark_scheduled_slot_executed,
+                        run_humansoft_sync,
+                    )
+                    hs_cfg = get_humansoft_config(db, include_decrypted_key=False)
+                    if hs_cfg.get("enabled") and hs_cfg.get("schedule_enabled") and hs_cfg.get("has_api_key"):
+                        slot_times = hs_cfg.get("schedule_times") or []
+                        slot_key = f"{today_str}_{current_hm}"
+                        done_slots = hs_cfg.get("last_scheduled_slots") or {}
+                        if current_hm in slot_times and slot_key not in done_slots:
+                            mark_scheduled_slot_executed(db, slot_key)
+                            logger.info("Executing scheduled HumanSoft shadow sync at %s (Asia/Bangkok)", current_hm)
+                            await run_humansoft_sync(db, triggered_by=f"AUTO_HUMANSOFT_{current_hm}")
+                except Exception as hs_err:
+                    logger.warning("Error running scheduled HumanSoft shadow sync: %s", hs_err)
             finally:
                 db.close()
         except asyncio.CancelledError:

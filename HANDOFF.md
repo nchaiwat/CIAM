@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 13:30 ICT)  
+> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 21:30 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: Targeted 22/22 passed (`test_daily_email_digest`, `test_security_framework_v220`; prior full suite 162/162 passed), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 90.1 (Include `CREATE_APP` & `ASSIGN_SPOKE_ACCESS` in Daily Digest 24h Changes)
+> **Test Integrity:** Backend Pytest: `test_humansoft_sync` 4/4 passed; full suite 167/172 prior to test helper fix (4 HumanSoft fixed & verified; 1 unrelated pre-existing stale SQLite top-5 IP row in `test_threat_detection`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 91 (HumanSoft Open API Shadow Read-Only HR Sync & Pending Disable / New Hire Watchtower)
 
 ---
 
@@ -17,6 +17,15 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0af. **HumanSoft Open API Shadow Read-Only HR Sync & Pending Disable / New Hire Watchtower (Sprint 91):**
+   - **สถาปัตยกรรม Zero-Risk Decoupled Shadow Mode (Phase 1):** ไม่เพิ่มเมนูใหม่บน Sidebar แยกตั้งค่า Admin-Only ใน `/settings#humansoft-sync` (`require_system_admin`) และส่วนตรวจสอบปฏิบัติการใน `/offboarding?tab=hr` (คงอัปโหลด Excel/CSV เดิมไว้เป็น Fallback)
+   - **Connector & Fail-Closed Guards (`backend/app/connectors/humansoft.py`):** รองรับเฉพาะ 2 Read-Only GET APIs (`employee:read:basic`: `get-employee-list`, `get-employee-info`) ภายใต้ Domain Allowlist (`PROD`/`UAT`, `follow_redirects=False`, timeout 15s), แปลง `company_id` เป็น Base64 สำหรับ `get-employee-list` และส่ง `employee_code` แบบ Raw สำหรับ `get-employee-info`, ไม่ใช้ `employee_status`, รองรับ HTTP `429` + `Retry-After`, และ Abort แบบ Fail-Closed ทันทีเมื่อข้อมูลไม่ครบตาม `_TOTAL_RECORDS` หรือพบหน้าซ้ำ
+   - **Data Model, Service & Encryption (`models/hr_offboarding.py`, `models/identity.py`, `initial_data.py`, `services/humansoft_sync_service.py`, `core/audit_events.py`):**
+     - เพิ่ม `hr_employee_snapshots` (`UNIQUE(provider, company_id, hr_external_id, employee_code)`), `hr_api_sync_runs`, และคอลัมน์ `hr_company_id`, `hr_external_id`, `hr_hire_date` บน `master_identities`
+     - เข้ารหัส `Ocp-Apim-Subscription-Key` ด้วย Fernet (derive จาก `settings.SECRET_KEY`, แสดงเฉพาะ Masked), เพิ่ม `subscription_key` / `ocp-apim-subscription-key` ใน `SENSITIVE_KEY_MARKERS`, Map Event ID `4719`/`5404`
+     - ค่าเริ่มต้น `enabled=False`, `schedule_enabled=False` (Kill Switch), ล็อก `sync_mode = "SHADOW_NOTIFY_ONLY"` (**ไม่ Auto-Disable AD/Spoke และไม่สร้างบัญชีพนักงานใหม่อัตโนมัติ**), จับคู่ Strict 3-Key เท่านั้น, ตรวจจับ `REHIRE_CONFLICT` / `EXCEPTION_EXEMPT` / `PENDING_DISABLE` / `NEW_HIRE`, Cache `get-employee-info` 24 ชม., แจ้งเตือน Telegram + Web Push แบบ Dedupe และสรุปใน Daily Digest 07:00 น. (เฉพาะเมื่อเปิดใช้งาน)
+   - **APIs, Scheduler & UI (`api/v1/hr_offboarding.py`, `schemas/hr_offboarding.py`, `services/scheduler.py`, `HumanSoftSyncCard.tsx`, `HrResignationPanel.tsx`):**
+     - เปิด `/api/v1/hr-offboarding/humansoft/*`, เพิ่ม Scheduler block #8 (`08:00` / `16:00` ICT), การ์ดตั้งค่า Admin-Only ใน `/settings` (พร้อม Company ID Discovery & Kill Switch), และแท็บ `api_pending` + `api_new_hires` + ประวัติ `hr_api_sync_runs` ใน `/offboarding?tab=hr`
 0ae. **Daily Digest Missing `CREATE_APP` & `ASSIGN_SPOKE_ACCESS` Fix (Sprint 90.1):**
    - **สาเหตุ:** `collect_daily_digest_metrics` ใน [daily_digest_service.py](file:///d:/Python/Central-IAM/backend/app/services/daily_digest_service.py) กรอง `action_type` ด้วย allowlist ที่ขาด `CREATE_APP` (ลงทะเบียน Spoke ใหม่ เช่น `EPCS`) และ `ASSIGN_SPOKE_ACCESS` / `CREATE_USER` (สร้าง/มอบสิทธิ์บัญชีบน Spoke จาก CIAM) รวมถึง `DELETE_APP`, `USER_ROLE_UPDATED`, `LINK_APP_ACCOUNT`, `MERGE_IDENTITY`, `ADMIN_LOCK_STATUS`, `ADMIN_UNLOCK_STATUS`
    - **การแก้ไข:** เพิ่ม action types ดังกล่าวเข้า allowlist ของ Daily Digest และ map `ADMIN_LOCK_STATUS`/`ADMIN_UNLOCK_STATUS` เป็น `Event ID 4738` ใน [audit_events.py](file:///d:/Python/Central-IAM/backend/app/core/audit_events.py), เพิ่ม `test_daily_digest_includes_create_app_and_assign_spoke_access` — Targeted Pytest **22/22 passed**
@@ -2192,8 +2201,8 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 23 ธันวาคม 2026 (Local Time: 13:30 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–90.1 `4675268` — Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505` และ Daily Digest `CREATE_APP` / `ASSIGN_SPOKE_ACCESS` fix) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 23 ธันวาคม 2026 (Local Time: 21:30 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–91 — Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505`, Daily Digest fix และ HumanSoft Open API Shadow Read-Only HR Sync) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**

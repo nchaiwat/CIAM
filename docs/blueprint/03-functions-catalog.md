@@ -79,3 +79,15 @@
 - `backend/app/services/threat_detection_service.py`: วิเคราะห์ Log ผิดปกติข้าม CIAM + Spokes แบบ Non-blocking Queue (`BRUTE_FORCE_IP`, `PASSWORD_SPRAY_IP`, `BRUTE_FORCE_THEN_SUCCESS`, `CRITICAL_BREAK_GLASS`/`5203`/`5303`/`5403`/`4740`, `RESIGNED_ACCOUNT_PROBING`, `SENSITIVE_CREDENTIAL_VIEW`/`4728`/`4719`/`OFF_HOURS_ADMIN_LOGIN`), บันทึก `Event ID 5505`, แจ้งเตือน Telegram Group + Web Push พร้อม Cooldown Dedupe, และสรุปรายงาน 24 ชม. เข้า `daily_digest_service.py` (ยกระดับ Risk Level อัตโนมัติ)
 - `frontend/src/components/settings/ThreatDetectionCard.tsx`: การ์ดตั้งค่า Threshold/Rule/Routing และทดสอบส่ง Threat Alert ใน `/settings` (Admin-only)
 - `backend/app/services/daily_digest_service.py`: อัปเดต Allowlist `created_action_types` (`ASSIGN_SPOKE_ACCESS`, `CREATE_USER`) และ `governance_action_types` (`CREATE_APP`, `DELETE_APP`, `USER_ROLE_UPDATED`, `LINK_APP_ACCOUNT`, `MERGE_IDENTITY`, `ADMIN_LOCK_STATUS`, `ADMIN_UNLOCK_STATUS`) เพื่อให้การเพิ่ม Spoke ใหม่และการสร้าง/มอบสิทธิ์บัญชีจาก CIAM ปรากฏในสรุป 24 ชม. ครบถ้วน
+
+---
+
+## 5. HumanSoft Open API Shadow Read-Only HR Sync Modules (Sprint 91)
+
+- `backend/app/connectors/humansoft.py`: `HumanSoftConnector` รองรับ `get-employee-list` (Base64 `company_id`, `sort_by=employee_code`, `sort_order=ASC`), `fetch_all_employees` (Fail-Closed `_TOTAL_RECORDS` + duplicate-page progression guard), `get-employee-info` (Raw `employee_code`, ไม่ใช้ `employee_status`), `test_connection` (ค้นหา Raw Company ID), Domain Allowlist (`PROD`/`UAT`, `follow_redirects=False`), และ HTTP `429` + `Retry-After`
+- `backend/app/services/humansoft_sync_service.py`: จัดการ Config + เข้ารหัส Subscription Key ด้วย Fernet (`humansoft_api_config`), `run_humansoft_sync` (`SHADOW_NOTIFY_ONLY`, Strict 3-key matching, Re-hire conflict, `EXCEPTION_EXEMPT`, 24h `get-employee-info` cache, deduped Telegram & Web Push), IT actions (`confirm_humansoft_snapshot_link`, `enforce_humansoft_pending_disable`, `dismiss_humansoft_snapshot`, `refresh_humansoft_snapshot_info`), และ `get_humansoft_digest_summary`
+- `backend/app/api/v1/hr_offboarding.py`: เพิ่มกลุ่ม Endpoint `/api/v1/hr-offboarding/humansoft/*` (`config` GET/PUT & `test-connection` ล็อก `require_system_admin`; `sync-now` & snapshot actions ล็อก `require_ops_write`; `overview` & `snapshots` ล็อก `get_current_admin`)
+- `backend/app/services/scheduler.py`: เพิ่ม Block #8 สำหรับรอบซิงก์ `08:00` / `16:00` ICT (ทำงานเฉพาะเมื่อเปิดทั้ง `enabled` และ `schedule_enabled`)
+- `backend/app/services/daily_digest_service.py`: แสดงส่วนสรุป HumanSoft Shadow Sync ใน HTML และ Plain-Text Fallback เฉพาะเมื่อเปิดใช้งานและ `include_in_daily_digest=True`
+- `frontend/src/components/settings/HumanSoftSyncCard.tsx`: การ์ดตั้งค่า Admin-Only ใน `/settings#humansoft-sync` พร้อม Kill Switch, Schedule Toggle, Masked Encrypted API Key, Company ID Discovery และปุ่มซิงก์ทันที
+- `frontend/src/components/offboarding/HrResignationPanel.tsx`: เพิ่ม Status Strip, แท็บย่อย `api_pending` (รอตรวจปิดสิทธิ์ / Re-hire / รอยืนยันผูก), แท็บย่อย `api_new_hires` (พนักงานใหม่ แจ้งเตือนเท่านั้น), และตารางประวัติ `hr_api_sync_runs` ในแท็บ `history`

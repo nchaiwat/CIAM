@@ -9,7 +9,12 @@ from app.models.mapping import AppAccountMapping
 from app.models.audit import IamAuditLog
 from app.models.oauth import OAuthAuthorizationCode
 from app.models.setting import SystemSetting
-from app.models.hr_offboarding import HrResignationBatch, HrResignationRecord
+from app.models.hr_offboarding import (
+    HrResignationBatch,
+    HrResignationRecord,
+    HrEmployeeSnapshot,
+    HrApiSyncRun,
+)
 from app.models.webauthn import UserPasskey, WebAuthnChallenge
 from sqlalchemy import func
 from app.core.config import settings
@@ -72,6 +77,12 @@ def init_db():
                 conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_source VARCHAR(50);"))
             if "hr_notes" not in identity_columns:
                 conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_notes VARCHAR(255);"))
+            if "hr_company_id" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_company_id VARCHAR(100);"))
+            if "hr_external_id" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_external_id VARCHAR(100);"))
+            if "hr_hire_date" not in identity_columns:
+                conn.execute(text("ALTER TABLE master_identities ADD COLUMN hr_hire_date DATE;"))
 
             # Safe auto-migration for app_account_mappings
             mapping_columns = [c["name"] for c in inspector.get_columns("app_account_mappings")]

@@ -782,6 +782,73 @@ export const ciamApi = {
       { method: "POST" }
     ),
 
+  // HumanSoft Open API Shadow Read-Only HR Sync (Sprint 91)
+  getHumanSoftConfig: () => fetchApi<HumanSoftConfig>("/hr-offboarding/humansoft/config"),
+
+  updateHumanSoftConfig: (payload: HumanSoftConfigUpdatePayload) =>
+    fetchApi<HumanSoftConfig>("/hr-offboarding/humansoft/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  testHumanSoftConnection: (payload?: {
+    environment?: string;
+    api_key?: string;
+    company_id?: string;
+    identify_user_id?: string;
+    keyword?: string;
+  }) =>
+    fetchApi<HumanSoftTestResult>("/hr-offboarding/humansoft/test-connection", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+
+  triggerHumanSoftSyncNow: () =>
+    fetchApi<HumanSoftSyncRun>("/hr-offboarding/humansoft/sync-now", {
+      method: "POST",
+    }),
+
+  getHumanSoftOverview: () => fetchApi<HumanSoftOverview>("/hr-offboarding/humansoft/overview"),
+
+  getHumanSoftSnapshots: (params?: {
+    anomaly_status?: string;
+    sys_del_flag?: string;
+    link_status?: string;
+    search?: string;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.anomaly_status) q.set("anomaly_status", params.anomaly_status);
+    if (params?.sys_del_flag) q.set("sys_del_flag", params.sys_del_flag);
+    if (params?.link_status) q.set("link_status", params.link_status);
+    if (params?.search) q.set("search", params.search);
+    if (params?.limit) q.set("limit", String(params.limit));
+    const qs = q.toString();
+    return fetchApi<HumanSoftSnapshot[]>(`/hr-offboarding/humansoft/snapshots${qs ? `?${qs}` : ""}`);
+  },
+
+  confirmHumanSoftLink: (snapshotId: number, identityId: number) =>
+    fetchApi<HumanSoftSnapshot>(`/hr-offboarding/humansoft/snapshots/${snapshotId}/confirm-link`, {
+      method: "POST",
+      body: JSON.stringify({ identity_id: identityId }),
+    }),
+
+  enforceHumanSoftDisable: (snapshotId: number) =>
+    fetchApi<any>(`/hr-offboarding/humansoft/snapshots/${snapshotId}/enforce-disable`, {
+      method: "POST",
+    }),
+
+  dismissHumanSoftSnapshot: (snapshotId: number, reason?: string) =>
+    fetchApi<HumanSoftSnapshot>(`/hr-offboarding/humansoft/snapshots/${snapshotId}/dismiss`, {
+      method: "POST",
+      body: JSON.stringify({ reason: reason || "" }),
+    }),
+
+  refreshHumanSoftSnapshotInfo: (snapshotId: number) =>
+    fetchApi<HumanSoftSnapshot>(`/hr-offboarding/humansoft/snapshots/${snapshotId}/refresh-info`, {
+      method: "POST",
+    }),
+
   // Applications
   getApplications: () => fetchApi<ConnectedApp[]>("/applications"),
 
@@ -1983,6 +2050,142 @@ export interface HrMasterSeedResult {
   detected_mapping: Record<string, string | null>;
   available_headers: string[];
   sample_updated: Array<{ username: string; employee_id?: string | null; full_name_th?: string | null }>;
+}
+
+export interface HumanSoftConfig {
+  enabled: boolean;
+  schedule_enabled: boolean;
+  schedule_times: string[];
+  environment: "PROD" | "UAT" | string;
+  base_url: string;
+  sync_mode: string;
+  has_api_key: boolean;
+  api_key_masked: string;
+  company_id: string;
+  company_id_base64: string;
+  identify_user_id: string;
+  language_code: "TH" | "EN" | string;
+  page_size: number;
+  notify_telegram: boolean;
+  notify_web_push: boolean;
+  include_in_daily_digest: boolean;
+  alert_cooldown_hours: number;
+  new_hire_lookback_days: number;
+  baseline_completed: boolean;
+  last_run_at?: string | null;
+  last_run_status?: string | null;
+  last_run_summary?: string | null;
+}
+
+export interface HumanSoftConfigUpdatePayload {
+  enabled?: boolean;
+  schedule_enabled?: boolean;
+  schedule_times?: string[];
+  environment?: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+  company_id?: string;
+  identify_user_id?: string;
+  language_code?: string;
+  page_size?: number;
+  notify_telegram?: boolean;
+  notify_web_push?: boolean;
+  include_in_daily_digest?: boolean;
+  alert_cooldown_hours?: number;
+  new_hire_lookback_days?: number;
+}
+
+export interface HumanSoftTestResult {
+  success: boolean;
+  environment: string;
+  base_url: string;
+  latency_ms: number;
+  total_records: number;
+  sample_count: number;
+  discovered_companies: Array<{ company_id: string; company_id_base64: string }>;
+  samples: Array<{
+    employee_id?: string | null;
+    employee_code?: string | null;
+    full_name_th?: string | null;
+    company_id?: string | null;
+    begin_dt?: string | null;
+  }>;
+  rate_limits: Record<string, string>;
+  message: string;
+}
+
+export interface HumanSoftSyncRun {
+  id: number;
+  run_code: string;
+  provider: string;
+  environment: string;
+  triggered_by: string;
+  status: string;
+  active_fetched: number;
+  resigned_fetched: number;
+  info_calls_count: number;
+  pending_disable_count: number;
+  new_hire_count: number;
+  rehire_conflict_count: number;
+  exception_exempt_count: number;
+  needs_review_count: number;
+  is_baseline: boolean;
+  error_message?: string | null;
+  rate_limits?: Record<string, string> | null;
+  summary?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface HumanSoftSnapshot {
+  id: number;
+  provider: string;
+  company_id: string;
+  hr_external_id: string;
+  employee_code: string;
+  first_name_th?: string | null;
+  last_name_th?: string | null;
+  full_name_th?: string | null;
+  sys_del_flag: string;
+  begin_dt?: string | null;
+  effective_dt?: string | null;
+  signout_dt?: string | null;
+  info_fetched_at?: string | null;
+  matched_identity_id?: number | null;
+  matched_username?: string | null;
+  matched_full_name?: string | null;
+  matched_department?: string | null;
+  matched_is_active_in_ad?: boolean | null;
+  matched_hr_status?: string | null;
+  active_spokes: string[];
+  link_status: string;
+  link_confirmed_by?: string | null;
+  link_confirmed_at?: string | null;
+  anomaly_status: string;
+  anomaly_reason?: string | null;
+  last_synced_at?: string | null;
+}
+
+export interface HumanSoftOverview {
+  enabled: boolean;
+  schedule_enabled: boolean;
+  schedule_times: string[];
+  environment: string;
+  sync_mode: string;
+  has_api_key: boolean;
+  company_id: string;
+  last_run_at?: string | null;
+  last_run_status?: string | null;
+  last_run_summary?: string | null;
+  counts: {
+    total_snapshots: number;
+    pending_disable: number;
+    new_hire: number;
+    rehire_conflict: number;
+    exception_exempt: number;
+    needs_review: number;
+  };
+  recent_runs: HumanSoftSyncRun[];
 }
 
 

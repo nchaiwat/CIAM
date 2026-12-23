@@ -55,3 +55,16 @@
 - **Post-Commit Non-Blocking SIEM Queue:** ใช้ SQLAlchemy `after_flush` (snapshot dict) + `after_commit` (enqueue) แทนการยิง Network ภายใน DB Transaction เพื่อป้องกัน transaction rollback ส่งข้อมูลเท็จไปยัง SIEM และไม่ให้ SIEM latency กระทบ Login
 - **Isolation of Daily Digest Metrics:** `collect_daily_digest_metrics` กรองเฉพาะ `source_app_code IS NULL OR source_app_code = 'CIAM'` เพื่อไม่ให้ Log จาก Spoke Apps ที่ถูก Ingest เข้ามาปะปนกับสรุปการซิงก์ 04:00 น.
 - **Zero-Exposure Settings UI:** ซ่อนเมนู `/settings` ใน `Sidebar.tsx`, Redirect ใน `AppShell.tsx`, และไม่ยิง Settings APIs ใน `settings/page.tsx` หากไม่ใช่ `SUPER_ADMIN`/`ADMIN` ควบคู่กับการล็อก `require_system_admin` ที่ Backend
+
+---
+
+## 5. ADR-11 & Gotchas — HumanSoft Open API Shadow Read-Only Sync (Sprint 91)
+
+- **ADR-11 (Decoupled Shadow Read-Only Phase 1):** เชื่อมต่อ HumanSoft ด้วยสิทธิ์ `employee:read:basic` (2 GET APIs เท่านั้น) แยกเก็บในตาราง `hr_employee_snapshots` และล็อก `sync_mode = "SHADOW_NOTIFY_ONLY"` พร้อม Kill Switch (`enabled=False`, `schedule_enabled=False` เป็นค่าเริ่มต้น) เพื่อป้องกันข้อมูล HRM ผิดพลาดหรือ API ล่มมากระทบการ Login/AD/Spoke โดยไม่ปิดบัญชีหรือสร้างบัญชีพนักงานใหม่อัตโนมัติ
+- **Gotchas สำคัญของ HumanSoft API:**
+  1. **`company_id` Raw vs Base64:** ค่าใน JSON Response เป็นค่า Raw ต้องนำไป **Base64-encode** ก่อนส่งเป็น query param `company_id` ใน `get-employee-list`
+  2. **`employee_code` เป็น Raw:** ใน `get-employee-info` ต้องส่ง `employee_code` แบบ Raw (**ห้าม** Base64-encode)
+  3. **ห้ามใช้ `employee_status` ตัดสินการลาออก:** ในเอกสาร HumanSoft ฟิลด์นี้หมายถึงสถานะสมรส (เช่น `"โสด"`) ต้องใช้ `sys_del_flag=Y` ร่วมกับ `signout_dt` จาก `get-employee-info` เท่านั้น
+  4. **Fail-Closed Pagination & Duplicate-Page Guard:** แยกดึง `sys_del_flag=N` และ `Y` ครบทุกหน้า ตรวจเทียบ `_TOTAL_RECORDS` และตรวจจับหน้าซ้ำด้วย `(company_id, employee_id, employee_code)` เพื่อป้องกันเซิร์ฟเวอร์คืนหน้าเดิมซ้ำจนข้อมูลไม่ครบหรือวนลูปไม่จบ
+  5. **Secret Encryption & Masking:** เข้ารหัส `Ocp-Apim-Subscription-Key` ด้วย Fernet (derive จาก `settings.SECRET_KEY`) ห้ามคืนค่า Plaintext ใน API หรือใส่ในเอกสาร และเพิ่ม `subscription_key` / `ocp-apim-subscription-key` เข้า `SENSITIVE_KEY_MARKERS`
+  6. **JSON Update Persistence:** ทุกการอัปเดต `humansoft_api_config` ใน `system_settings` ต้องเรียก `flag_modified(setting, "setting_value")` เสมอ

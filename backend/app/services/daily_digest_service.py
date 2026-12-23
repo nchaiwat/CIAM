@@ -674,6 +674,14 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
     threat_summary = collect_24h_threat_summary(db, hours=24)
     include_threats_in_digest = bool(threat_cfg.get("include_in_daily_digest", True))
 
+    # 6C. HumanSoft Open API Shadow Sync Summary (only when enabled)
+    humansoft_summary = None
+    try:
+        from app.services.humansoft_sync_service import get_humansoft_digest_summary
+        humansoft_summary = get_humansoft_digest_summary(db)
+    except Exception as hs_dig_err:
+        logger.debug("HumanSoft digest summary skipped: %s", hs_dig_err)
+
     # 7. Risk Level Determination
     if (
         len(discrepancies) > 0
@@ -726,6 +734,7 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "failed_logins_24h": threat_summary.get("failed_logins_24h", 0),
         },
         "security_threats": threat_summary,
+        "humansoft_sync": humansoft_summary,
         "ad_gateway": {
             "is_online": bool(ad_cluster["any_online"]),
             "all_online": bool(ad_cluster["all_online"]),
@@ -982,6 +991,49 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
 
     # Security Threats & Suspicious Patterns HTML block (CIAM + Spokes)
     threats = metrics.get("security_threats") or {}
+    hs_sync = metrics.get("humansoft_sync")
+    humansoft_section_html = ""
+    if hs_sync and hs_sync.get("enabled"):
+        hs_counts = hs_sync.get("counts") or {}
+        hs_rows = ""
+        for p_item in (hs_sync.get("top_pending_disable") or [])[:5]:
+            hs_rows += (
+                f"<tr>"
+                f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;font-family:monospace;'>{html_lib.escape(str(p_item.get('employee_code') or '-'))}</td>"
+                f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;'>{html_lib.escape(str(p_item.get('full_name_th') or '-'))}</td>"
+                f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;font-family:monospace;'>{html_lib.escape(str(p_item.get('matched_username') or '-'))}</td>"
+                f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;font-size:11px;'>{html_lib.escape(str(p_item.get('signout_dt') or 'ยังไม่ระบุ'))}</td>"
+                f"</tr>"
+            )
+        hs_table = ""
+        if hs_rows:
+            hs_table = (
+                "<table width='100%' cellpadding='0' cellspacing='0' style='margin-top:8px;border-collapse:collapse;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;'>"
+                "<thead><tr style='background:#f1f5f9;'>"
+                "<th align='left' style='padding:5px 8px;font-size:10px;color:#475569;'>รหัส พนง.</th>"
+                "<th align='left' style='padding:5px 8px;font-size:10px;color:#475569;'>ชื่อ-สกุล</th>"
+                "<th align='left' style='padding:5px 8px;font-size:10px;color:#475569;'>บัญชี IT</th>"
+                "<th align='left' style='padding:5px 8px;font-size:10px;color:#475569;'>วันลาออก</th>"
+                "</tr></thead><tbody>" + hs_rows + "</tbody></table>"
+            )
+        humansoft_section_html = f"""
+              <!-- SECTION: HUMANSOFT SHADOW SYNC -->
+              <tr>
+                <td style="padding: 4px 28px 20px 28px;">
+                  <h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 700; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px;">
+                    👥 สรุปการเทียบข้อมูล HumanSoft (Shadow Sync - Read-Only)
+                  </h3>
+                  <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px;">
+                    <div style="font-size: 12px; color: #1e293b;">
+                      สถานะล่าสุด: <strong>{html_lib.escape(str(hs_sync.get('last_run_status') or 'IDLE'))}</strong> ({html_lib.escape(str(hs_sync.get('environment') or 'PROD'))})
+                      &nbsp;|&nbsp; รอตรวจปิดสิทธิ์: <strong style="color:#dc2626;">{hs_counts.get('pending_disable', 0)}</strong>
+                      &nbsp;|&nbsp; พนักงานใหม่: <strong style="color:#0284c7;">{hs_counts.get('new_hire', 0)}</strong>
+                      &nbsp;|&nbsp; Re-hire: <strong style="color:#d97706;">{hs_counts.get('rehire_conflict', 0)}</strong>
+                    </div>
+                    {hs_table}
+                  </div>
+                </td>
+              </tr>"""
     t_crit = int(threats.get("critical_count") or 0)
     t_high = int(threats.get("high_count") or 0)
     t_fail = int(threats.get("failed_logins_24h") or 0)
@@ -1252,6 +1304,8 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
                   </div>
                 </td>
               </tr>
+
+              {humansoft_section_html}
 
               <!-- CALL TO ACTION BUTTON -->
               <tr>
@@ -1699,6 +1753,14 @@ async def send_daily_digest_email(
             f"{item.get('ip')} ({item.get('failed_count')}x)"
             for item in (threats_m.get("top_suspicious_ips") or [])[:5]
         ) or "-"
+        hs_m = metrics.get("humansoft_sync")
+        hs_text_line = ""
+        if hs_m and hs_m.get("enabled"):
+            hc = hs_m.get("counts") or {}
+            hs_text_line = (
+                f"HumanSoft Shadow Sync ({hs_m.get('last_run_status', 'IDLE')}): "
+                f"รอตรวจปิดสิทธิ์={hc.get('pending_disable', 0)} | พนักงานใหม่={hc.get('new_hire', 0)} | Re-hire={hc.get('rehire_conflict', 0)}\n"
+            )
         text_fallback = (
             f"Central IAM Daily Security Digest - {metrics['report_date_thai']}\n"
             f"สถานะ: {metrics['risk_label']}\n"
@@ -1706,6 +1768,7 @@ async def send_daily_digest_email(
             f"ความเคลื่อนไหว 24 ชม.: สร้างใหม่ {p24.get('created_count', 0)} | ปิดใช้งาน/ลาออก {p24.get('disabled_count', 0)} | เปิดใช้งานคืน {p24.get('enabled_count', 0)} | ควบคุมสิทธิ์ {p24.get('governance_count', 0)}\n"
             f"ภัยคุกคาม/พฤติกรรมต้องสงสัย 24 ชม.: CRITICAL={threats_m.get('critical_count', 0)} | HIGH={threats_m.get('high_count', 0)} | Login พลาด (4625)={threats_m.get('failed_logins_24h', 0)} | ล็อก/บอท (4740)={threats_m.get('lockouts_bot_24h', 0)}\n"
             f"Top Suspicious IPs: {t_ip_lines}\n"
+            f"{hs_text_line}"
             f"AD Gateway Cluster ({ad_gw_m.get('online_count', 1 if ad_gw_m.get('is_online') else 0)}/{ad_gw_m.get('total_count', 1)}):\n"
             f"{ad_gw_section}\n"
             f"ระบบลูกออนไลน์: {metrics['kpi']['connected_apps_online']}/{metrics['kpi']['connected_apps_total']}\n"

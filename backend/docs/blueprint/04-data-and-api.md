@@ -233,3 +233,31 @@ erDiagram
 | `GET /api/v1/audit-logs/threat-summary` | Console Roles | Read-only สรุปภัยคุกคามและ Top Suspicious IPs (24 ชม.) |
 | `GET /api/v1/audit-logs`, `/meta`, `/export` | Console Roles | Read-only สำหรับ `AUDITOR` / `IT_HELPDESK` / `ADMIN` / `SUPER_ADMIN` |
 | `POST /api/v1/logs/ingest` | Spoke M2M API Key | `X-Spoke-App-Code` + `X-Management-API-Key` (`hmac.compare_digest`) |
+
+---
+
+## 5. ส่วนขยาย Data Model & API Inventory — HumanSoft Open API Shadow Sync (Sprint 91)
+
+### 5.1 คอลัมน์เพิ่มเติมใน `master_identities`
+| คอลัมน์ | ชนิดข้อมูล | หน้าที่ |
+| :--- | :--- | :--- |
+| `hr_company_id` | `VARCHAR(100)` (indexed, nullable) | Company ID แบบ Raw จาก HumanSoft สำหรับการจับคู่ 3-Key |
+| `hr_external_id` | `VARCHAR(100)` (indexed, nullable) | `employee_id` ภายในของ HumanSoft (เช่น `HS-001`) |
+| `hr_hire_date` | `DATE` (nullable) | วันเริ่มงาน (`begin_dt`) ที่ IT ยืนยันการผูก |
+
+### 5.2 ตารางใหม่: `hr_employee_snapshots` & `hr_api_sync_runs`
+- **`hr_employee_snapshots`** (`UNIQUE(provider, company_id, hr_external_id, employee_code)`): เก็บข้อมูลพนักงานแยกขาดจากตาราง AD (`sys_del_flag`, `begin_dt`, `effective_dt`, `signout_dt`, `info_fetched_at`, `matched_identity_id`, `link_status`, `link_confirmed_by`, `link_confirmed_at`, `anomaly_status`, `anomaly_reason`, `last_alerted_at`, `first_seen_at`, `last_synced_at`, `raw_payload_json`)
+- **`hr_api_sync_runs`**: บันทึกผลซิงก์ทุกรอบ (`run_code`, `provider`, `environment`, `triggered_by`, `status`, `active_fetched`, `resigned_fetched`, `info_calls_count`, `pending_disable_count`, `new_hire_count`, `rehire_conflict_count`, `exception_exempt_count`, `needs_review_count`, `is_baseline`, `error_message`, `rate_limit_json`, `summary_json`, `started_at`, `finished_at`)
+
+### 5.3 ทะเบียน Endpoint `/api/v1/hr-offboarding/humansoft/*`
+| Endpoint | สิทธิ์ขั้นต่ำ | หมายเหตุ |
+| :--- | :---: | :--- |
+| `GET/PUT /api/v1/hr-offboarding/humansoft/config` | `require_system_admin` (`SUPER_ADMIN`, `ADMIN`) | เข้ารหัส API Key ด้วย Fernet, คืนเฉพาะ `api_key_masked` + `has_api_key` |
+| `POST /api/v1/hr-offboarding/humansoft/test-connection` | `require_system_admin` (`SUPER_ADMIN`, `ADMIN`) | ทดสอบการเชื่อมต่อและค้นหา Raw `company_id` |
+| `POST /api/v1/hr-offboarding/humansoft/sync-now` | `require_ops_write` (`SUPER_ADMIN`, `ADMIN`, `IT_HELPDESK`) | รัน Shadow Read-Only Sync ทันที (ไม่ปิดบัญชีอัตโนมัติ) |
+| `GET /api/v1/hr-offboarding/humansoft/overview` | `get_current_admin` | สรุปสถานะ จำนวนเคส และ `recent_runs` |
+| `GET /api/v1/hr-offboarding/humansoft/snapshots` | `get_current_admin` | รายการ Snapshot กรองตาม `anomaly_status`, `sys_del_flag`, `link_status`, `search` |
+| `POST /api/v1/hr-offboarding/humansoft/snapshots/{id}/confirm-link` | `require_ops_write` | ยืนยันผูก 3-Key กับ `MasterIdentity` (ไม่แก้ `is_active_in_ad`) |
+| `POST /api/v1/hr-offboarding/humansoft/snapshots/{id}/enforce-disable` | `require_ops_write` | สั่งระงับสิทธิ์จริงเมื่อ IT กดยืนยัน (บล็อก Re-hire conflict & Protected) |
+| `POST /api/v1/hr-offboarding/humansoft/snapshots/{id}/dismiss` | `require_ops_write` | ข้าม/รับทราบรายการ |
+| `POST /api/v1/hr-offboarding/humansoft/snapshots/{id}/refresh-info` | `require_ops_write` | เรียก `get-employee-info` รายคนเพื่ออัปเดต `signout_dt`/`begin_dt` |

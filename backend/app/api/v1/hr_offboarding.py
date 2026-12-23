@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, require_ops_write, require_system_admin
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.hr_offboarding import HrResignationBatch, HrResignationRecord
@@ -22,6 +22,15 @@ from app.schemas.hr_offboarding import (
     HrMasterSeedResult,
     HrRecordOut,
     HrWatchListItem,
+    HumanSoftConfigOut,
+    HumanSoftConfigUpdateRequest,
+    HumanSoftConfirmLinkRequest,
+    HumanSoftDismissRequest,
+    HumanSoftOverviewOut,
+    HumanSoftSnapshotOut,
+    HumanSoftSyncRunOut,
+    HumanSoftTestRequest,
+    HumanSoftTestResult,
 )
 from app.services.hr_offboarding_service import (
     _batch_to_out,
@@ -324,3 +333,190 @@ def clear_hr_identity_block(
         )
     except ValueError as ve:
         raise HTTPException(status_code=404, detail=str(ve))
+
+
+# ---------------------------------------------------------------------------
+# HumanSoft Open API Shadow Read-Only HR Sync Endpoints (Sprint 91)
+# ---------------------------------------------------------------------------
+
+@router.get("/humansoft/config", response_model=HumanSoftConfigOut)
+def get_humansoft_api_config(
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_system_admin),
+):
+    from app.services.humansoft_sync_service import get_humansoft_config
+    return get_humansoft_config(db, include_decrypted_key=False)
+
+
+@router.put("/humansoft/config", response_model=HumanSoftConfigOut)
+def update_humansoft_api_config(
+    payload: HumanSoftConfigUpdateRequest,
+    req: Request,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_system_admin),
+):
+    from app.services.humansoft_sync_service import save_humansoft_config
+    try:
+        return save_humansoft_config(
+            db=db,
+            payload=payload.model_dump(exclude_unset=True),
+            actor_username=current_admin.username,
+            client_ip=get_client_ip(req),
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@router.post("/humansoft/test-connection", response_model=HumanSoftTestResult)
+async def test_humansoft_api_connection(
+    payload: Optional[HumanSoftTestRequest] = None,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_system_admin),
+):
+    from app.connectors.humansoft import HumanSoftApiError
+    from app.services.humansoft_sync_service import test_humansoft_connection
+    try:
+        return await test_humansoft_connection(
+            db=db,
+            override_payload=payload.model_dump(exclude_none=True) if payload else None,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HumanSoftApiError as exc:
+        return HumanSoftTestResult(
+            success=False,
+            environment=(payload.environment if payload and payload.environment else "PROD").upper(),
+            message=exc.message,
+            rate_limits=exc.rate_limits or {},
+        )
+    except Exception as exc:
+        return HumanSoftTestResult(
+            success=False,
+            environment=(payload.environment if payload and payload.environment else "PROD").upper(),
+            message=f"ไม่สามารถเชื่อมต่อ HumanSoft API ได้: {str(exc)[:200]}",
+        )
+
+
+@router.post("/humansoft/sync-now", response_model=HumanSoftSyncRunOut)
+async def trigger_humansoft_sync_now(
+    req: Request,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_ops_write),
+):
+    from app.services.humansoft_sync_service import run_humansoft_sync
+    return await run_humansoft_sync(
+        db=db,
+        triggered_by=current_admin.username,
+        client_ip=get_client_ip(req),
+    )
+
+
+@router.get("/humansoft/overview", response_model=HumanSoftOverviewOut)
+def get_humansoft_api_overview(
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    from app.services.humansoft_sync_service import get_humansoft_overview
+    return get_humansoft_overview(db)
+
+
+@router.get("/humansoft/snapshots", response_model=List[HumanSoftSnapshotOut])
+def list_humansoft_api_snapshots(
+    anomaly_status: Optional[str] = None,
+    sys_del_flag: Optional[str] = None,
+    link_status: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    from app.services.humansoft_sync_service import list_humansoft_snapshots
+    return list_humansoft_snapshots(
+        db=db,
+        anomaly_status=anomaly_status,
+        sys_del_flag=sys_del_flag,
+        link_status=link_status,
+        search=search,
+        limit=limit,
+    )
+
+
+@router.post("/humansoft/snapshots/{snapshot_id}/confirm-link", response_model=HumanSoftSnapshotOut)
+def confirm_humansoft_link(
+    snapshot_id: int,
+    payload: HumanSoftConfirmLinkRequest,
+    req: Request,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_ops_write),
+):
+    from app.services.humansoft_sync_service import confirm_humansoft_snapshot_link
+    try:
+        return confirm_humansoft_snapshot_link(
+            db=db,
+            snapshot_id=snapshot_id,
+            identity_id=payload.identity_id,
+            actor_username=current_admin.username,
+            client_ip=get_client_ip(req),
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@router.post("/humansoft/snapshots/{snapshot_id}/enforce-disable")
+async def enforce_humansoft_disable(
+    snapshot_id: int,
+    req: Request,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_ops_write),
+):
+    from app.services.humansoft_sync_service import enforce_humansoft_pending_disable
+    try:
+        return await enforce_humansoft_pending_disable(
+            db=db,
+            snapshot_id=snapshot_id,
+            actor_username=current_admin.username,
+            client_ip=get_client_ip(req),
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@router.post("/humansoft/snapshots/{snapshot_id}/dismiss", response_model=HumanSoftSnapshotOut)
+def dismiss_humansoft_item(
+    snapshot_id: int,
+    payload: Optional[HumanSoftDismissRequest] = None,
+    req: Request = None,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_ops_write),
+):
+    from app.services.humansoft_sync_service import dismiss_humansoft_snapshot
+    try:
+        return dismiss_humansoft_snapshot(
+            db=db,
+            snapshot_id=snapshot_id,
+            actor_username=current_admin.username,
+            client_ip=get_client_ip(req) if req else "127.0.0.1 (SYSTEM)",
+            reason=(payload.reason or "") if payload else "",
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=404, detail=str(ve))
+
+
+@router.post("/humansoft/snapshots/{snapshot_id}/refresh-info", response_model=HumanSoftSnapshotOut)
+async def refresh_humansoft_item_info(
+    snapshot_id: int,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_ops_write),
+):
+    from app.connectors.humansoft import HumanSoftApiError
+    from app.services.humansoft_sync_service import refresh_humansoft_snapshot_info
+    try:
+        return await refresh_humansoft_snapshot_info(
+            db=db,
+            snapshot_id=snapshot_id,
+            actor_username=current_admin.username,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HumanSoftApiError as exc:
+        raise HTTPException(status_code=502, detail=exc.message)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   FileSpreadsheet,
   Upload,
@@ -18,7 +18,11 @@ import {
   Unlock,
   Zap,
   Send,
+  UserPlus,
+  ExternalLink,
+  Shield,
 } from "lucide-react";
+import Link from "next/link";
 import {
   ciamApi,
   HrBatchCommitResult,
@@ -28,15 +32,18 @@ import {
   HrMasterSeedResult,
   HrRecordOut,
   HrWatchListItem,
+  HumanSoftOverview,
+  HumanSoftSnapshot,
   UserListItem,
 } from "@/lib/api";
+import { formatDateTime } from "@/lib/date";
 
 interface HrResignationPanelProps {
   allUsers: UserListItem[];
   onUsersRefresh?: () => void;
 }
 
-type SubTab = "upload" | "watchlist" | "seed" | "history";
+type SubTab = "upload" | "api_pending" | "api_new_hires" | "watchlist" | "seed" | "history";
 type RowFilter = "ALL" | "READY_AUTO_BLOCK" | "READY_SCHEDULE" | "NEEDS_REVIEW" | "UNMATCHED";
 
 export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResignationPanelProps) {
@@ -74,6 +81,134 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
   const [seedLoading, setSeedLoading] = useState(false);
   const [seedResult, setSeedResult] = useState<HrMasterSeedResult | null>(null);
 
+  // HumanSoft Open API Shadow Sync state (Sprint 91)
+  const [hsOverview, setHsOverview] = useState<HumanSoftOverview | null>(null);
+  const [hsPendingItems, setHsPendingItems] = useState<HumanSoftSnapshot[]>([]);
+  const [hsNewHireItems, setHsNewHireItems] = useState<HumanSoftSnapshot[]>([]);
+  const [hsLoading, setHsLoading] = useState(false);
+  const [hsSyncing, setHsSyncing] = useState(false);
+  const [hsLinkingSnapId, setHsLinkingSnapId] = useState<number | null>(null);
+  const [hsLinkSearch, setHsLinkSearch] = useState("");
+  const [hsLinkIdentityId, setHsLinkIdentityId] = useState<string>("");
+
+  const loadHumanSoftOverview = async () => {
+    try {
+      const ov = await ciamApi.getHumanSoftOverview();
+      setHsOverview(ov);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const loadHumanSoftPending = async () => {
+    try {
+      setHsLoading(true);
+      const [anomalies, reviewLinks] = await Promise.all([
+        ciamApi.getHumanSoftSnapshots({ anomaly_status: "PENDING_DISABLE,REHIRE_CONFLICT", limit: 200 }),
+        ciamApi.getHumanSoftSnapshots({ link_status: "NEEDS_REVIEW", limit: 100 }),
+      ]);
+      const seen = new Set<number>();
+      const merged: HumanSoftSnapshot[] = [];
+      for (const item of [...anomalies, ...reviewLinks]) {
+        if (!seen.has(item.id) && item.anomaly_status !== "DISMISSED" && item.anomaly_status !== "RESOLVED") {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+      setHsPendingItems(merged);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setHsLoading(false);
+    }
+  };
+
+  const loadHumanSoftNewHires = async () => {
+    try {
+      setHsLoading(true);
+      const rows = await ciamApi.getHumanSoftSnapshots({ anomaly_status: "NEW_HIRE", limit: 200 });
+      setHsNewHireItems(rows);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setHsLoading(false);
+    }
+  };
+
+  const handleHumanSoftSyncNow = async () => {
+    try {
+      setHsSyncing(true);
+      setErrorMsg("");
+      setStatusBanner("");
+      const run = await ciamApi.triggerHumanSoftSyncNow();
+      if (run.status === "SUCCESS") {
+        setStatusBanner(`ซิงก์ HumanSoft สำเร็จ (${run.run_code}): ${run.summary || ""}`);
+      } else {
+        setErrorMsg(`ซิงก์ HumanSoft ยกเลิก (${run.status}): ${run.error_message || "ไม่มีการปิดบัญชีใดๆ"}`);
+      }
+      await Promise.all([loadHumanSoftOverview(), loadHumanSoftPending(), loadHumanSoftNewHires()]);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "ซิงก์ HumanSoft ไม่สำเร็จ");
+    } finally {
+      setHsSyncing(false);
+    }
+  };
+
+  const handleHsConfirmLink = async (snapshotId: number) => {
+    if (!hsLinkIdentityId) {
+      alert("กรุณาเลือกบัญชี IT ที่ต้องการผูก");
+      return;
+    }
+    try {
+      await ciamApi.confirmHumanSoftLink(snapshotId, Number(hsLinkIdentityId));
+      setHsLinkingSnapId(null);
+      setHsLinkSearch("");
+      setHsLinkIdentityId("");
+      setStatusBanner("ยืนยันผูก 3-key HumanSoft กับบัญชี IT สำเร็จ");
+      await Promise.all([loadHumanSoftOverview(), loadHumanSoftPending(), loadHumanSoftNewHires()]);
+      onUsersRefresh?.();
+    } catch (err: any) {
+      alert(err?.message || "ผูกบัญชีไม่สำเร็จ");
+    }
+  };
+
+  const handleHsEnforceDisable = async (snap: HumanSoftSnapshot) => {
+    if (
+      !window.confirm(
+        `ยืนยันระงับสิทธิ์บัญชี '${snap.matched_username}' (รหัส ${snap.employee_code} ${snap.full_name_th || ""}) ทันที?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await ciamApi.enforceHumanSoftDisable(snap.id);
+      setStatusBanner(`ระงับสิทธิ์ '${snap.matched_username}' ตามการยืนยันของ IT เรียบร้อยแล้ว`);
+      await Promise.all([loadHumanSoftOverview(), loadHumanSoftPending(), loadWatchList()]);
+      onUsersRefresh?.();
+    } catch (err: any) {
+      alert(err?.message || "ระงับสิทธิ์ไม่สำเร็จ");
+    }
+  };
+
+  const handleHsRefreshInfo = async (snap: HumanSoftSnapshot) => {
+    try {
+      await ciamApi.refreshHumanSoftSnapshotInfo(snap.id);
+      setStatusBanner(`อัปเดตวันลาออก/เริ่มงานของ ${snap.employee_code} จาก HumanSoft สำเร็จ`);
+      await loadHumanSoftPending();
+    } catch (err: any) {
+      alert(err?.message || "ดึงข้อมูลวันลาออกไม่สำเร็จ");
+    }
+  };
+
+  const handleHsDismiss = async (snap: HumanSoftSnapshot) => {
+    try {
+      await ciamApi.dismissHumanSoftSnapshot(snap.id, "รับทราบ / ข้ามรายการโดย IT");
+      await Promise.all([loadHumanSoftOverview(), loadHumanSoftPending(), loadHumanSoftNewHires()]);
+    } catch (err: any) {
+      alert(err?.message || "ข้ามรายการไม่สำเร็จ");
+    }
+  };
+
   const loadWatchList = async () => {
     try {
       setWatchLoading(true);
@@ -99,6 +234,7 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
   useEffect(() => {
     loadWatchList();
     loadHistoryAndConfig();
+    loadHumanSoftOverview();
   }, []);
 
   const handleUploadPreview = async (overrides?: Record<string, string>) => {
@@ -303,6 +439,20 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
       .slice(0, 12);
   }, [allUsers, linkSearch]);
 
+  const hsManualCandidates = useMemo(() => {
+    if (!hsLinkSearch.trim()) return allUsers.slice(0, 12);
+    const q = hsLinkSearch.toLowerCase();
+    return allUsers
+      .filter(
+        (u) =>
+          u.username.toLowerCase().includes(q) ||
+          u.full_name.toLowerCase().includes(q) ||
+          (u.full_name_th && u.full_name_th.toLowerCase().includes(q)) ||
+          (u.employee_id && u.employee_id.toLowerCase().includes(q))
+      )
+      .slice(0, 12);
+  }, [allUsers, hsLinkSearch]);
+
   const hrGhostCount = watchList.filter((w) => w.is_hr_ghost).length;
 
   const renderStatusBadge = (rec: HrRecordOut) => {
@@ -355,6 +505,61 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
 
   return (
     <div className="space-y-5">
+      {/* HumanSoft Shadow Sync Status Strip */}
+      {hsOverview && (
+        <div className="p-3.5 rounded-lg bg-sky-50 border border-sky-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs">
+            <Shield className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                <span>HumanSoft Open API (Shadow Read-Only)</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                    hsOverview.enabled
+                      ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                      : "bg-slate-100 text-slate-600 border-slate-300"
+                  }`}
+                >
+                  {hsOverview.enabled ? `เปิดใช้งาน • ${hsOverview.environment}` : "ปิดใช้งาน"}
+                </span>
+                {hsOverview.last_run_status && (
+                  <span className="text-[10px] font-mono text-slate-600">
+                    ล่าสุด: {hsOverview.last_run_status}
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-600">
+                รอตรวจปิดสิทธิ์ <strong className="text-rose-700">{hsOverview.counts.pending_disable}</strong> • พนักงานใหม่{" "}
+                <strong className="text-sky-700">{hsOverview.counts.new_hire}</strong> • Re-hire{" "}
+                <strong className="text-amber-700">{hsOverview.counts.rehire_conflict}</strong> • รอยืนยันผูก{" "}
+                <strong>{hsOverview.counts.needs_review}</strong>
+                {hsOverview.last_run_at && ` • ซิงก์เมื่อ ${formatDateTime(hsOverview.last_run_at)}`}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hsOverview.has_api_key && (
+              <button
+                type="button"
+                onClick={handleHumanSoftSyncNow}
+                disabled={hsSyncing}
+                className="px-3 py-1.5 rounded-md bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${hsSyncing ? "animate-spin" : ""}`} />
+                <span>{hsSyncing ? "กำลังซิงก์..." : "ซิงก์ HumanSoft ทันที"}</span>
+              </button>
+            )}
+            <Link
+              href="/settings#humansoft-sync"
+              className="px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-bold flex items-center gap-1"
+            >
+              <span>ตั้งค่า API</span>
+              <ExternalLink className="w-3 h-3" />
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* Sub-navigation */}
       <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-lg border-2 border-slate-200 shadow-2xs">
         <button
@@ -364,7 +569,45 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
           }`}
         >
           <FileSpreadsheet className="w-4 h-4" />
-          <span>อัปโหลดไฟล์ลาออก (Humansoft Excel)</span>
+          <span>อัปโหลดไฟล์ลาออก (Excel)</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setSubTab("api_pending");
+            loadHumanSoftOverview();
+            loadHumanSoftPending();
+          }}
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-bold transition-colors ${
+            subTab === "api_pending" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4" />
+          <span>รอตรวจสอบปิดสิทธิ์ (API)</span>
+          {(hsOverview?.counts.pending_disable || 0) + (hsOverview?.counts.rehire_conflict || 0) > 0 && (
+            <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-rose-600 text-white">
+              {(hsOverview?.counts.pending_disable || 0) + (hsOverview?.counts.rehire_conflict || 0)}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => {
+            setSubTab("api_new_hires");
+            loadHumanSoftOverview();
+            loadHumanSoftNewHires();
+          }}
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-bold transition-colors ${
+            subTab === "api_new_hires" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
+          }`}
+        >
+          <UserPlus className="w-4 h-4" />
+          <span>พนักงานใหม่ (New Hires)</span>
+          {(hsOverview?.counts.new_hire || 0) > 0 && (
+            <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-sky-600 text-white">
+              {hsOverview?.counts.new_hire}
+            </span>
+          )}
         </button>
 
         <button
@@ -399,6 +642,7 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
           onClick={() => {
             setSubTab("history");
             loadHistoryAndConfig();
+            loadHumanSoftOverview();
           }}
           className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-bold transition-colors ${
             subTab === "history" ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
@@ -420,6 +664,310 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
         <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
           <span>{statusBanner}</span>
+        </div>
+      )}
+
+      {/* SUBTAB API: PENDING DISABLE / REHIRE / NEEDS REVIEW */}
+      {subTab === "api_pending" && (
+        <div className="bg-white p-5 rounded-lg border-2 border-slate-300 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                รายการรอตรวจสอบปิดสิทธิ์ &amp; ยืนยันจับคู่ (HumanSoft Open API)
+              </h3>
+              <p className="text-[11px] text-slate-600">
+                ระบบไม่ปิดบัญชี AD/Spoke อัตโนมัติ — IT ต้องตรวจสอบและกดยืนยันผูก 3-key หรือระงับสิทธิ์เองทุกเคส
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadHumanSoftPending}
+              className="px-3 py-1.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold flex items-center gap-1 self-start"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${hsLoading ? "animate-spin" : ""}`} />
+              <span>รีเฟรช</span>
+            </button>
+          </div>
+
+          <div className="overflow-x-auto border border-slate-200 rounded-md">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <tr>
+                  <th className="py-2 px-3 font-bold">รหัส / Company / HS-ID</th>
+                  <th className="py-2 px-3 font-bold">ชื่อ-สกุล (HumanSoft)</th>
+                  <th className="py-2 px-3 font-bold">บัญชี IT &amp; สถานะ</th>
+                  <th className="py-2 px-3 font-bold">วันลาออก</th>
+                  <th className="py-2 px-3 font-bold">สถานะ</th>
+                  <th className="py-2 px-3 font-bold text-right">การจัดการ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {hsPendingItems.map((snap) => (
+                  <React.Fragment key={snap.id}>
+                    <tr className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 font-mono text-[11px]">
+                        <div className="font-bold text-slate-900">{snap.employee_code}</div>
+                        <div className="text-slate-500">{snap.company_id} / {snap.hr_external_id}</div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-slate-900">{snap.full_name_th || "-"}</div>
+                        <div className="text-[10px] text-slate-500">{snap.anomaly_reason || "-"}</div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {snap.matched_username ? (
+                          <div className="space-y-0.5">
+                            <div className="font-mono font-bold text-blue-700">{snap.matched_username}</div>
+                            <div className="flex flex-wrap gap-1 text-[10px]">
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-bold ${
+                                  snap.matched_is_active_in_ad ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
+                                }`}
+                              >
+                                AD: {snap.matched_is_active_in_ad ? "Active" : "Disabled"}
+                              </span>
+                              {snap.active_spokes.length > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
+                                  Spoke Active: {snap.active_spokes.length}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">ยังไม่ผูกบัญชี</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700">
+                        {snap.signout_dt || "ยังไม่ระบุ"}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            snap.anomaly_status === "PENDING_DISABLE"
+                              ? "bg-rose-100 text-rose-800 border-rose-300"
+                              : snap.anomaly_status === "REHIRE_CONFLICT"
+                              ? "bg-amber-100 text-amber-900 border-amber-300"
+                              : "bg-sky-100 text-sky-900 border-sky-300"
+                          }`}
+                        >
+                          {snap.anomaly_status === "PENDING_DISABLE"
+                            ? "รอตรวจปิดสิทธิ์"
+                            : snap.anomaly_status === "REHIRE_CONFLICT"
+                            ? "Re-hire Conflict"
+                            : "รอยืนยันผูก"}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHsLinkingSnapId(snap.id);
+                              setHsLinkIdentityId(snap.matched_identity_id ? String(snap.matched_identity_id) : "");
+                              setHsLinkSearch(snap.matched_username || snap.employee_code || "");
+                            }}
+                            className="px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-[11px]"
+                          >
+                            ยืนยันผูกบัญชี
+                          </button>
+                          {snap.sys_del_flag === "Y" && (
+                            <button
+                              type="button"
+                              onClick={() => handleHsRefreshInfo(snap)}
+                              className="px-2 py-1 rounded bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-800 font-bold text-[11px]"
+                            >
+                              ดึงวันลาออก
+                            </button>
+                          )}
+                          {snap.anomaly_status === "PENDING_DISABLE" && snap.matched_identity_id && (
+                            <button
+                              type="button"
+                              onClick={() => handleHsEnforceDisable(snap)}
+                              className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
+                            >
+                              ระงับสิทธิ์ทันที
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleHsDismiss(snap)}
+                            className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-[11px]"
+                          >
+                            ข้าม
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {hsLinkingSnapId === snap.id && (
+                      <tr className="bg-sky-50/70">
+                        <td colSpan={6} className="p-3">
+                          <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                            <input
+                              type="text"
+                              value={hsLinkSearch}
+                              onChange={(e) => setHsLinkSearch(e.target.value)}
+                              placeholder="ค้นหา username / ชื่อ / รหัสพนักงาน..."
+                              className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                            />
+                            <select
+                              value={hsLinkIdentityId}
+                              onChange={(e) => setHsLinkIdentityId(e.target.value)}
+                              className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                            >
+                              <option value="">-- เลือกบัญชี IT --</option>
+                              {hsManualCandidates.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.username} ({u.full_name_th || u.full_name}) [{u.employee_id || "-"}]
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleHsConfirmLink(snap.id)}
+                              className="px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white rounded text-xs font-bold"
+                            >
+                              บันทึกการผูก
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHsLinkingSnapId(null)}
+                              className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-xs font-bold"
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ))}
+                {hsPendingItems.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-500">
+                      {hsLoading ? "กำลังโหลดข้อมูล..." : "ไม่พบรายการผู้ลาออกค้างหรือรอยืนยันจับคู่"}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB API: NEW HIRES (NOTIFY ONLY) */}
+      {subTab === "api_new_hires" && (
+        <div className="bg-white p-5 rounded-lg border-2 border-slate-300 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">รายชื่อพนักงานใหม่จาก HumanSoft (New Hires)</h3>
+              <p className="text-[11px] text-sky-800 font-semibold">
+                แจ้งเตือนเท่านั้น — ไม่สร้างบัญชี AD หรือมอบสิทธิ์ Spoke อัตโนมัติ (ตามนโยบาย One-Way AD)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadHumanSoftNewHires}
+              className="px-3 py-1.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold flex items-center gap-1 self-start"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${hsLoading ? "animate-spin" : ""}`} />
+              <span>รีเฟรช</span>
+            </button>
+          </div>
+
+          <div className="overflow-x-auto border border-slate-200 rounded-md">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <tr>
+                  <th className="py-2 px-3 font-bold">รหัสพนักงาน</th>
+                  <th className="py-2 px-3 font-bold">ชื่อ-สกุล</th>
+                  <th className="py-2 px-3 font-bold">Company / HS-ID</th>
+                  <th className="py-2 px-3 font-bold">วันเริ่มงาน (begin_dt)</th>
+                  <th className="py-2 px-3 font-bold text-right">การจัดการ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {hsNewHireItems.map((snap) => (
+                  <React.Fragment key={snap.id}>
+                    <tr className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{snap.employee_code}</td>
+                      <td className="py-2.5 px-3 font-semibold text-slate-800">{snap.full_name_th || "-"}</td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
+                        {snap.company_id} / {snap.hr_external_id}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700">{snap.begin_dt || "-"}</td>
+                      <td className="py-2.5 px-3 text-right space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHsLinkingSnapId(snap.id);
+                            setHsLinkIdentityId("");
+                            setHsLinkSearch(snap.employee_code || "");
+                          }}
+                          className="px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-[11px]"
+                        >
+                          ผูกกับบัญชี AD
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleHsDismiss(snap)}
+                          className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-[11px]"
+                        >
+                          รับทราบ
+                        </button>
+                      </td>
+                    </tr>
+                    {hsLinkingSnapId === snap.id && (
+                      <tr className="bg-sky-50/70">
+                        <td colSpan={5} className="p-3">
+                          <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                            <input
+                              type="text"
+                              value={hsLinkSearch}
+                              onChange={(e) => setHsLinkSearch(e.target.value)}
+                              placeholder="ค้นหาบัญชี AD..."
+                              className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                            />
+                            <select
+                              value={hsLinkIdentityId}
+                              onChange={(e) => setHsLinkIdentityId(e.target.value)}
+                              className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                            >
+                              <option value="">-- เลือกบัญชี IT --</option>
+                              {hsManualCandidates.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.username} ({u.full_name_th || u.full_name}) [{u.employee_id || "-"}]
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleHsConfirmLink(snap.id)}
+                              className="px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white rounded text-xs font-bold"
+                            >
+                              ยืนยันผูก
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHsLinkingSnapId(null)}
+                              className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-xs font-bold"
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ))}
+                {hsNewHireItems.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-slate-500">
+                      {hsLoading ? "กำลังโหลดข้อมูล..." : "ไม่พบพนักงานใหม่ที่รอตรวจสอบ"}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -919,8 +1467,67 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
       {/* SUBTAB 4: HISTORY & CONFIG */}
       {subTab === "history" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 bg-white p-5 rounded-lg border-2 border-slate-300 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">ประวัติการนำเข้าไฟล์ HR ล่าสุด</h3>
+          <div className="lg:col-span-2 space-y-5">
+            {/* HumanSoft Open API Sync Runs */}
+            <div className="bg-white p-5 rounded-lg border-2 border-slate-300 shadow-sm space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">ประวัติการซิงก์ HumanSoft Open API (Shadow Read-Only)</h3>
+              <div className="overflow-x-auto border border-slate-200 rounded-md">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-3 font-bold">รอบซิงก์</th>
+                      <th className="py-2 px-3 font-bold">ผู้สั่ง / Env</th>
+                      <th className="py-2 px-3 font-bold">Active / Resigned / Info</th>
+                      <th className="py-2 px-3 font-bold">รอปิด / ใหม่</th>
+                      <th className="py-2 px-3 font-bold">สถานะ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(hsOverview?.recent_runs || []).map((r) => (
+                      <tr key={r.id}>
+                        <td className="py-2 px-3 font-mono font-bold text-slate-800">
+                          <div>{r.run_code}</div>
+                          {r.started_at && (
+                            <div className="text-[10px] font-normal text-slate-500">{formatDateTime(r.started_at)}</div>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">
+                          {r.triggered_by} ({r.environment})
+                        </td>
+                        <td className="py-2 px-3 font-mono">
+                          {r.active_fetched} / {r.resigned_fetched} / {r.info_calls_count}
+                        </td>
+                        <td className="py-2 px-3 font-mono">
+                          <span className="text-rose-700 font-bold">{r.pending_disable_count}</span> /{" "}
+                          <span className="text-sky-700 font-bold">{r.new_hire_count}</span>
+                        </td>
+                        <td className="py-2 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded border font-bold text-[10px] ${
+                              r.status === "SUCCESS"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-rose-50 text-rose-700 border-rose-200"
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    {(hsOverview?.recent_runs || []).length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-5 text-center text-slate-500">
+                          ยังไม่มีประวัติการซิงก์ HumanSoft Open API
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="bg-white p-5 rounded-lg border-2 border-slate-300 shadow-sm space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">ประวัติการนำเข้าไฟล์ HR ล่าสุด</h3>
             <div className="overflow-x-auto border border-slate-200 rounded-md">
               <table className="w-full text-xs text-left border-collapse">
                 <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
@@ -957,6 +1564,7 @@ export default function HrResignationPanel({ allUsers, onUsersRefresh }: HrResig
                   )}
                 </tbody>
               </table>
+            </div>
             </div>
           </div>
 

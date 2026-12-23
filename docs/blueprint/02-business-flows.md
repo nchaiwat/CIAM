@@ -187,3 +187,25 @@ flowchart LR
     THREAT -->|"24h Summary + Risk Escalation"| DIGEST["Daily Digest Email (07:00 น.)"]
     SIEM --> EXT["External SIEM / Log Server\n(Wazuh / Splunk / QRadar / Sentinel)"]
 ```
+
+---
+
+## 7. HumanSoft Open API Shadow Read-Only HR Sync Flow (Sprint 91)
+
+```mermaid
+flowchart TD
+    TRIG["Manual Sync / Schedule 08:00 & 16:00 ICT\n(Kill Switch: enabled & schedule_enabled)"] --> FETCH["HumanSoftConnector (employee:read:basic)\nGET get-employee-list แยก sys_del_flag=N และ Y\n(company_id แปลง Base64, page_size=100, 429 Retry-After)"]
+    FETCH --> COMPLETE{"ครบ _TOTAL_RECORDS\nและไม่มีหน้าซ้ำ/Error?"}
+    COMPLETE -->|"ไม่ครบ / Error / 429"| ABORT["Fail-Closed Abort\nบันทึก hr_api_sync_runs (ABORTED_INCOMPLETE/FAILED)\nไม่แก้ไข Snapshot หรือบัญชีใดๆ + แจ้งเตือน Admin"]
+    COMPLETE -->|"ครบถ้วน"| MATCH["แยกเก็บลง hr_employee_snapshots\nStrict 3-Key Match:\ncompany_id + hr_external_id + employee_code\n(ไม่เทียบชื่ออย่างเดียว)"]
+    MATCH --> CONFLICT{"อยู่ทั้ง N และ Y?"}
+    CONFLICT -->|"ใช่"| REHIRE["REHIRE_CONFLICT\n(ห้าม Disable อัตโนมัติ)"]
+    CONFLICT -->|"ไม่ใช่"| BRANCH{"sys_del_flag?"}
+    BRANCH -->|"Y (ลาออก)"| EXC{"บัญชีได้รับยกเว้น\n(Protected/Exception)?"}
+    EXC -->|"ใช่"| EXEMPT["EXCEPTION_EXEMPT"]
+    EXC -->|"ไม่ใช่ & บัญชี IT ยัง Active"| INFO["GET get-employee-info\n(employee_code Raw, Cache 24h)\nยืนยัน signout_dt (ไม่ใช้ employee_status)"]
+    INFO --> PEND["PENDING_DISABLE\n(แจ้งเตือน Telegram/Web Push/Digest — ไม่ปิด AD/Spoke เอง)"]
+    BRANCH -->|"N (Active) & ยังไม่ผูก"| NEWHIRE["NEW_HIRE\n(แจ้งเตือนเท่านั้น — ไม่สร้างบัญชี AD/Spoke อัตโนมัติ)"]
+    PEND --> IT_ACTION["IT ตรวจสอบที่ /offboarding?tab=hr:\nconfirm-link / enforce-disable / dismiss"]
+    NEWHIRE --> IT_ACTION
+```

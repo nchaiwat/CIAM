@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Date, Text, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Date, Text, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import relationship
 from app.core.database import Base
 
@@ -56,3 +56,65 @@ class HrResignationRecord(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     batch = relationship("HrResignationBatch", back_populates="records")
+
+
+class HrEmployeeSnapshot(Base):
+    __tablename__ = "hr_employee_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "company_id",
+            "hr_external_id",
+            "employee_code",
+            name="uq_hr_snapshot_company_ext_code",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    provider = Column(String(40), default="HUMANSOFT", nullable=False, index=True)
+    company_id = Column(String(100), nullable=False, index=True)
+    hr_external_id = Column(String(100), nullable=False, index=True)
+    employee_code = Column(String(80), nullable=False, index=True)
+    first_name_th = Column(String(150), nullable=True)
+    last_name_th = Column(String(150), nullable=True)
+    full_name_th = Column(String(250), nullable=True)
+    sys_del_flag = Column(String(5), default="N", nullable=False, index=True)  # 'N' (active), 'Y' (resigned)
+    begin_dt = Column(Date, nullable=True)
+    effective_dt = Column(Date, nullable=True)
+    signout_dt = Column(Date, nullable=True, index=True)
+    info_fetched_at = Column(DateTime(timezone=True), nullable=True)
+    matched_identity_id = Column(Integer, ForeignKey("master_identities.id", ondelete="SET NULL"), nullable=True, index=True)
+    link_status = Column(String(30), default="UNLINKED", nullable=False, index=True)  # UNLINKED, NEEDS_REVIEW, CONFIRMED, IGNORED
+    link_confirmed_by = Column(String(100), nullable=True)
+    link_confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    anomaly_status = Column(String(30), default="NONE", nullable=False, index=True)  # NONE, PENDING_DISABLE, NEW_HIRE, REHIRE_CONFLICT, EXCEPTION_EXEMPT, DISMISSED, RESOLVED
+    anomaly_reason = Column(String(255), nullable=True)
+    last_alerted_at = Column(DateTime(timezone=True), nullable=True)
+    first_seen_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    last_synced_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    raw_payload_json = Column(Text, nullable=True)
+
+
+class HrApiSyncRun(Base):
+    __tablename__ = "hr_api_sync_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    run_code = Column(String(60), unique=True, index=True, nullable=False)
+    provider = Column(String(40), default="HUMANSOFT", nullable=False, index=True)
+    environment = Column(String(20), default="PROD", nullable=False)
+    triggered_by = Column(String(100), nullable=False)
+    status = Column(String(30), default="SUCCESS", nullable=False, index=True)  # SUCCESS, ABORTED_INCOMPLETE, RATE_LIMITED, FAILED
+    active_fetched = Column(Integer, default=0, nullable=False)
+    resigned_fetched = Column(Integer, default=0, nullable=False)
+    info_calls_count = Column(Integer, default=0, nullable=False)
+    pending_disable_count = Column(Integer, default=0, nullable=False)
+    new_hire_count = Column(Integer, default=0, nullable=False)
+    rehire_conflict_count = Column(Integer, default=0, nullable=False)
+    exception_exempt_count = Column(Integer, default=0, nullable=False)
+    needs_review_count = Column(Integer, default=0, nullable=False)
+    is_baseline = Column(Boolean, default=False, nullable=False)
+    error_message = Column(Text, nullable=True)
+    rate_limit_json = Column(Text, nullable=True)
+    summary_json = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    finished_at = Column(DateTime(timezone=True), nullable=True)
