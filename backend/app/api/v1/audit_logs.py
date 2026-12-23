@@ -15,7 +15,7 @@ from app.core.audit_events import (
     resolve_event_metadata,
     scrub_sensitive_data,
 )
-from app.core.bot_defense import extract_client_ip, spoke_log_ingest_rate_limiter
+from app.core.bot_defense import extract_client_ip, notification_rate_limiter, spoke_log_ingest_rate_limiter
 from app.core.database import get_db
 from app.api.deps import get_current_admin, require_system_admin
 from app.models.application import ConnectedApplication
@@ -33,6 +33,15 @@ from app.schemas.audit import (
     SpokeLogEventIn,
     SpokeLogIngestRequest,
     SpokeLogIngestResponse,
+    ThreatDetectionConfigOut,
+    ThreatDetectionConfigUpdate,
+    ThreatTestAlertResponse,
+)
+from app.services.threat_detection_service import (
+    collect_24h_threat_summary,
+    load_threat_config,
+    save_threat_config,
+    send_test_threat_alert,
 )
 from app.services.siem_forwarder import (
     deliver_event_sync,
@@ -527,6 +536,72 @@ def test_siem_forwarding_config(
         payload_format=validated["payload_format"],
         sample_payload=formatted,
     )
+
+
+# ---------------------------------------------------------------------------
+# Suspicious Log / Threat Pattern Detection Config & Summary (Sprint 90)
+# ---------------------------------------------------------------------------
+@router.get("/threat-config", response_model=ThreatDetectionConfigOut)
+def get_threat_detection_config(
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_system_admin),
+):
+    """Retrieve automated Threat Pattern Detection configuration (Admin-only)."""
+    return load_threat_config(db, use_cache=False)
+
+
+@router.put("/threat-config", response_model=ThreatDetectionConfigOut)
+def update_threat_detection_config(
+    payload: ThreatDetectionConfigUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_system_admin),
+):
+    """Update automated Threat Pattern Detection thresholds and alert routing (Admin-only)."""
+    updated = save_threat_config(db, payload.model_dump(exclude_unset=True))
+    db.add(
+        IamAuditLog(
+            actor_username=f"admin:{current_admin.username}",
+            action_type="THREAT_CONFIG_UPDATED",
+            target_username="THREAT_ENGINE",
+            affected_app_code="CIAM",
+            execution_mode="GOVERNANCE",
+            ip_address=extract_client_ip(request),
+            status="SUCCESS",
+            reason=f"Updated Threat Detection config (enabled={updated['enabled']}, telegram={updated['notify_telegram']}, digest={updated['include_in_daily_digest']})",
+            details=json.dumps(updated, ensure_ascii=False),
+        )
+    )
+    db.commit()
+    return updated
+
+
+@router.get("/threat-summary")
+def get_threat_detection_summary(
+    hours: int = Query(24, ge=1, le=168),
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    """Return aggregated suspicious security patterns and top attacker IPs across CIAM + Spokes."""
+    return collect_24h_threat_summary(db, hours=hours)
+
+
+@router.post("/threat-config/test-alert", response_model=ThreatTestAlertResponse)
+async def test_threat_detection_alert(
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_system_admin),
+):
+    """Dispatch a synthetic HIGH Threat Alert to Telegram Group + Admin Web Push."""
+    allowed, _, retry_after = notification_rate_limiter.is_allowed(
+        f"threat-test:{current_admin.username.lower()}"
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ทดสอบส่ง Threat Alert ถี่เกินไป กรุณารอ {retry_after} วินาที",
+            headers={"Retry-After": str(retry_after)},
+        )
+    return await send_test_threat_alert(db, triggered_by=current_admin.username)
 
 
 # ---------------------------------------------------------------------------

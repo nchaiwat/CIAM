@@ -229,5 +229,7 @@ erDiagram
 | `GET /api/v1/notifications/config` | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` |
 | `GET /api/v1/dashboard/health-monitor` | Console Roles | คืน `live_health` สำหรับ Header pills แต่ตั้ง `config: null` เมื่อไม่ใช่ `SUPER_ADMIN`/`ADMIN` |
 | `GET/PUT/POST /api/v1/audit-logs/siem-config*` | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` (Masked `auth_token`) |
+| `GET/PUT/POST /api/v1/audit-logs/threat-config*` | `SUPER_ADMIN` / `ADMIN` | ตั้งค่าและทดสอบ Threat Detection (`Event ID 5505`) |
+| `GET /api/v1/audit-logs/threat-summary` | Console Roles | Read-only สรุปภัยคุกคามและ Top Suspicious IPs (24 ชม.) |
 | `GET /api/v1/audit-logs`, `/meta`, `/export` | Console Roles | Read-only สำหรับ `AUDITOR` / `IT_HELPDESK` / `ADMIN` / `SUPER_ADMIN` |
 | `POST /api/v1/logs/ingest` | Spoke M2M API Key | `X-Spoke-App-Code` + `X-Management-API-Key` (`hmac.compare_digest`) |

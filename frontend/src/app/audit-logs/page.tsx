@@ -44,6 +44,7 @@ const QUICK_EVENT_PILLS: { eventId: number; label: string; color: string }[] = [
   { eventId: 4740, label: "4740 ล็อก/บอท", color: "red" },
   { eventId: 4719, label: "4719 แก้นโยบาย", color: "indigo" },
   { eventId: 5601, label: "5601 Break-Glass", color: "purple" },
+  { eventId: 5505, label: "5505 ภัยคุกคาม", color: "red" },
 ];
 
 const SEVERITY_STYLES: Record<string, string> = {

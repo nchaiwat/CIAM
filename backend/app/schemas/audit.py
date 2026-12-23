@@ -171,3 +171,51 @@ class SiemTestResponse(BaseModel):
     protocol: str
     payload_format: str
     sample_payload: str
+
+
+class ThreatDetectionConfigOut(BaseModel):
+    enabled: bool = True
+    notify_telegram: bool = True
+    notify_web_push: bool = True
+    include_in_daily_digest: bool = True
+    cooldown_minutes: int = 15
+    brute_force_threshold: int = 5
+    brute_force_window_minutes: int = 5
+    password_spray_user_threshold: int = 3
+    password_spray_window_minutes: int = 10
+    enable_brute_force_then_success: bool = True
+    enable_critical_event_alerts: bool = True
+    enable_sensitive_admin_alerts: bool = True
+    enable_resigned_probing_alert: bool = True
+    enable_off_hours_admin_login: bool = True
+    business_hours_start: int = 6
+    business_hours_end: int = 22
+
+
+class ThreatDetectionConfigUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    notify_telegram: Optional[bool] = None
+    notify_web_push: Optional[bool] = None
+    include_in_daily_digest: Optional[bool] = None
+    cooldown_minutes: Optional[int] = Field(None, ge=1, le=120)
+    brute_force_threshold: Optional[int] = Field(None, ge=3, le=50)
+    brute_force_window_minutes: Optional[int] = Field(None, ge=1, le=60)
+    password_spray_user_threshold: Optional[int] = Field(None, ge=2, le=30)
+    password_spray_window_minutes: Optional[int] = Field(None, ge=1, le=60)
+    enable_brute_force_then_success: Optional[bool] = None
+    enable_critical_event_alerts: Optional[bool] = None
+    enable_sensitive_admin_alerts: Optional[bool] = None
+    enable_resigned_probing_alert: Optional[bool] = None
+    enable_off_hours_admin_login: Optional[bool] = None
+    business_hours_start: Optional[int] = Field(None, ge=0, le=23)
+    business_hours_end: Optional[int] = Field(None, ge=0, le=23)
+
+
+class ThreatTestAlertResponse(BaseModel):
+    success: bool
+    partial_failed: bool = False
+    summary: str
+    recipients_count: int = 0
+    success_deliveries: int = 0
+    deliveries: List[Dict[str, Any]] = []
+    errors: List[str] = []

@@ -461,6 +461,62 @@ export interface SiemTestResponse {
   sample_payload: string;
 }
 
+export interface ThreatDetectionConfig {
+  enabled: boolean;
+  notify_telegram: boolean;
+  notify_web_push: boolean;
+  include_in_daily_digest: boolean;
+  cooldown_minutes: number;
+  brute_force_threshold: number;
+  brute_force_window_minutes: number;
+  password_spray_user_threshold: number;
+  password_spray_window_minutes: number;
+  enable_brute_force_then_success: boolean;
+  enable_critical_event_alerts: boolean;
+  enable_sensitive_admin_alerts: boolean;
+  enable_resigned_probing_alert: boolean;
+  enable_off_hours_admin_login: boolean;
+  business_hours_start: number;
+  business_hours_end: number;
+}
+
+export interface ThreatDetectionSummary {
+  window_hours: number;
+  total_alerts: number;
+  critical_count: number;
+  high_count: number;
+  medium_count: number;
+  failed_logins_24h: number;
+  lockouts_bot_24h: number;
+  break_glass_24h: number;
+  resigned_probing_24h: number;
+  sensitive_admin_ops_24h: number;
+  spoke_security_events_24h: number;
+  top_suspicious_ips: { ip: string; failed_count: number; distinct_users: number; sources: string[] }[];
+  top_targeted_users: { username: string; failed_count: number; distinct_ips: number }[];
+  detected_patterns: {
+    rule_id: string;
+    severity: string;
+    title_th: string;
+    summary_th: string;
+    source_app_code: string;
+    ip_address: string;
+    target_username: string;
+    match_count?: number | null;
+    timestamp: string;
+  }[];
+}
+
+export interface ThreatTestAlertResponse {
+  success: boolean;
+  partial_failed: boolean;
+  summary: string;
+  recipients_count: number;
+  success_deliveries: number;
+  deliveries: { chat_id: string; success: boolean; message: string }[];
+  errors: string[];
+}
+
 // Fetch helper
 async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
@@ -894,6 +950,22 @@ export const ciamApi = {
     fetchApi<SiemTestResponse>("/audit-logs/siem-config/test", {
       method: "POST",
       body: JSON.stringify(payload || {}),
+    }),
+
+  getThreatConfig: () => fetchApi<ThreatDetectionConfig>("/audit-logs/threat-config"),
+
+  updateThreatConfig: (payload: Partial<ThreatDetectionConfig>) =>
+    fetchApi<ThreatDetectionConfig>("/audit-logs/threat-config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  getThreatSummary: (hours = 24) =>
+    fetchApi<ThreatDetectionSummary>(`/audit-logs/threat-summary?hours=${hours}`),
+
+  testThreatAlert: () =>
+    fetchApi<ThreatTestAlertResponse>("/audit-logs/threat-config/test-alert", {
+      method: "POST",
     }),
 
   // Portal & SSO

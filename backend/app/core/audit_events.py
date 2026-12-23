@@ -132,6 +132,7 @@ EVENT_CATALOG: Dict[int, AuditEventDef] = {
     5502: AuditEventDef(5502, "INFRA_ALERT", "SYSTEM_ALERT", CATEGORY_LABELS["SYSTEM_ALERT"], "แจ้งเตือนสถานะ AD / SAP / ระบบผ่าน Telegram", "Infrastructure Health / Telegram Alert", "MEDIUM", "CIAM-5502"),
     5503: AuditEventDef(5503, "PUSH_BROADCAST", "SYSTEM_ALERT", CATEGORY_LABELS["SYSTEM_ALERT"], "ส่งแจ้งเตือนแบบ Broadcast (Web Push)", "Push Notification Broadcast", "INFO", "CIAM-5503"),
     5504: AuditEventDef(5504, "SIEM_FORWARD_EVENT", "SYSTEM_ALERT", CATEGORY_LABELS["SYSTEM_ALERT"], "ทดสอบหรือส่งต่อ Log ไปยัง External SIEM", "External SIEM Forwarding / Test", "INFO", "CIAM-5504"),
+    5505: AuditEventDef(5505, "THREAT_PATTERN_DETECTED", "SYSTEM_ALERT", CATEGORY_LABELS["SYSTEM_ALERT"], "ตรวจพบพฤติกรรมต้องสงสัย / ภัยคุกคามความปลอดภัย", "Suspicious Security Pattern / Threat Detected", "HIGH", "CIAM-5505"),
 
     # --- SPOKE APPS & FALLBACK (CIAM 56xx / 5999) ---
     5601: AuditEventDef(5601, "SPOKE_BREAK_GLASS", "SPOKE_APP", CATEGORY_LABELS["SPOKE_APP"], "เปิด/ปิดโหมดฉุกเฉิน Break-Glass บนระบบลูก", "Spoke Break-Glass Mode Changed", "CRITICAL", "CIAM-5601"),
@@ -226,6 +227,7 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "UPDATE_AD_CLUSTER": 4719,
     "WEB_PUSH_CONFIG_UPDATED": 4719,
     "SIEM_CONFIG_UPDATED": 4719,
+    "THREAT_CONFIG_UPDATED": 4719,
     "SYNC_SCHEDULE_UPDATED": 4719,
     "AI_SETTINGS_UPDATED": 4719,
 
@@ -266,6 +268,7 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "WEB_PUSH_BROADCAST": 5503,
     "SIEM_TEST_DELIVERY": 5504,
     "SIEM_FORWARD_FAILED": 5504,
+    "THREAT_PATTERN_DETECTED": 5505,
 
     # SPOKE APP
     "BREAK_GLASS_ACTIVATED": 5601,

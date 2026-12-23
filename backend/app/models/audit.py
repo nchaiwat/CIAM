@@ -95,13 +95,18 @@ def _capture_new_audit_logs_for_siem(session: Session, flush_context):
 
 @event.listens_for(Session, "after_commit")
 def _dispatch_staged_siem_events(session: Session):
-    """Enqueue staged audit log snapshots to the non-blocking SIEM forwarder only after commit."""
+    """Enqueue staged audit log snapshots to SIEM forwarder and Threat Detection engine after commit."""
     pending = session.info.pop("_pending_siem_events", None)
     if not pending:
         return
     try:
         from app.services.siem_forwarder import enqueue_siem_events
         enqueue_siem_events(pending)
+    except Exception:
+        pass
+    try:
+        from app.services.threat_detection_service import enqueue_threat_detection
+        enqueue_threat_detection(pending)
     except Exception:
         pass
 

@@ -182,5 +182,8 @@ flowchart LR
     INGEST --> HOOK
     HOOK --> UI["/audit-logs\nExpandable Explorer\n+ CSV / ECS JSON / CEF Export"]
     HOOK -->|"Non-blocking Queue"| SIEM["SIEM Forwarder\n(Syslog RFC 5424 UDP/TCP/TLS\nCEF / ECS JSON / Splunk HEC)"]
+    HOOK -->|"Non-blocking Queue"| THREAT["Threat Detection Engine\n(Brute-Force / Spray / Compromise\nBreak-Glass / Resigned Probing)"]
+    THREAT -->|"Event ID 5505 + Cooldown"| TG["Telegram Group + Web Push"]
+    THREAT -->|"24h Summary + Risk Escalation"| DIGEST["Daily Digest Email (07:00 น.)"]
     SIEM --> EXT["External SIEM / Log Server\n(Wazuh / Splunk / QRadar / Sentinel)"]
 ```

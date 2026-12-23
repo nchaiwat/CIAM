@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-23  
 
-**Version:** 2.20.2 (Sprint 89.2: Telegram Group Chat ID Discovery & Fully Responsive Audit Logs)  
+**Version:** 2.21.0 (Sprint 90: Threat Pattern Detection Event ID 5505, Real-Time Telegram Group Alert & Daily Digest Threat Summary)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

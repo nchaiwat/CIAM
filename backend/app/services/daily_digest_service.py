@@ -658,12 +658,29 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         .count()
     )
 
+    # 6B. Security Threats & Suspicious Patterns (Last 24h across CIAM + ALL Spokes)
+    from app.services.threat_detection_service import collect_24h_threat_summary, load_threat_config
+
+    threat_cfg = load_threat_config(db, use_cache=False)
+    threat_summary = collect_24h_threat_summary(db, hours=24)
+    include_threats_in_digest = bool(threat_cfg.get("include_in_daily_digest", True))
+
     # 7. Risk Level Determination
-    if len(discrepancies) > 0 or break_glass_count > 0 or not ad_cluster["any_online"]:
+    if (
+        len(discrepancies) > 0
+        or break_glass_count > 0
+        or not ad_cluster["any_online"]
+        or (include_threats_in_digest and threat_summary.get("critical_count", 0) > 0)
+    ):
         risk_level = "HIGH"
         risk_label = "🔴 ระดับความเสี่ยงสูง (HIGH RISK / ATTENTION REQUIRED)"
         risk_color = "#dc2626"
-    elif offline_count > 0 or sync_status in ("PARTIAL_ERROR", "FAILED") or not ad_cluster["all_online"]:
+    elif (
+        offline_count > 0
+        or sync_status in ("PARTIAL_ERROR", "FAILED")
+        or not ad_cluster["all_online"]
+        or (include_threats_in_digest and threat_summary.get("high_count", 0) > 0)
+    ):
         risk_level = "MEDIUM"
         risk_label = "🟡 ควรตรวจสอบ (MEDIUM RISK / ATTENTION NEEDED)"
         risk_color = "#d97706"
@@ -695,7 +712,11 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
             "framework_latest_count": framework_latest_count,
             "framework_outdated_count": framework_outdated_count,
             "framework_unknown_count": framework_unknown_count,
+            "threat_alerts_24h": threat_summary.get("total_alerts", 0),
+            "threat_critical_24h": threat_summary.get("critical_count", 0),
+            "failed_logins_24h": threat_summary.get("failed_logins_24h", 0),
         },
+        "security_threats": threat_summary,
         "ad_gateway": {
             "is_online": bool(ad_cluster["any_online"]),
             "all_online": bool(ad_cluster["all_online"]),
@@ -950,6 +971,101 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
       </div>
     """
 
+    # Security Threats & Suspicious Patterns HTML block (CIAM + Spokes)
+    threats = metrics.get("security_threats") or {}
+    t_crit = int(threats.get("critical_count") or 0)
+    t_high = int(threats.get("high_count") or 0)
+    t_fail = int(threats.get("failed_logins_24h") or 0)
+    t_lock = int(threats.get("lockouts_bot_24h") or 0)
+    t_patterns = threats.get("detected_patterns") or []
+    t_ips = threats.get("top_suspicious_ips") or []
+
+    if t_patterns:
+        pattern_rows_html = ""
+        for pat in t_patterns[:10]:
+            p_sev = str(pat.get("severity") or "MEDIUM").upper()
+            if p_sev == "CRITICAL":
+                p_bg, p_fg = "#dc2626", "#ffffff"
+            elif p_sev == "HIGH":
+                p_bg, p_fg = "#fee2e2", "#991b1b"
+            else:
+                p_bg, p_fg = "#fef3c7", "#92400e"
+            pattern_rows_html += (
+                f'<tr style="border-bottom: 1px solid #e2e8f0;">'
+                f'<td style="padding: 7px 8px; white-space: nowrap;"><span style="background:{p_bg}; color:{p_fg}; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px;">{html_lib.escape(p_sev)}</span></td>'
+                f'<td style="padding: 7px 8px; font-weight:700; color:#0f172a;">{html_lib.escape(str(pat.get("title_th") or "-"))}'
+                f'<div style="font-weight:400; color:#475569; font-size:10px; margin-top:2px;">{html_lib.escape(str(pat.get("summary_th") or ""))}</div></td>'
+                f'<td style="padding: 7px 8px; font-family:monospace; color:#1e40af; font-size:10px;">{html_lib.escape(str(pat.get("source_app_code") or "CIAM"))}</td>'
+                f'<td style="padding: 7px 8px; font-family:monospace; color:#334155; font-size:10px;">{html_lib.escape(str(pat.get("ip_address") or "-"))}</td>'
+                f'<td style="padding: 7px 8px; color:#64748b; font-size:10px; white-space:nowrap;">{html_lib.escape(str(pat.get("timestamp") or "-"))}</td>'
+                f'</tr>'
+            )
+        threat_detail_html = f"""
+        <div style="border: 1px solid #fecaca; border-radius: 6px; overflow: hidden; background-color: #ffffff; margin-top: 10px;">
+          <table width="100%" cellpadding="0" cellspacing="0" style="font-size: 11px; text-align: left; border-collapse: collapse;">
+            <thead>
+              <tr style="background-color: #fef2f2; color: #7f1d1d; border-bottom: 1px solid #fecaca;">
+                <th style="padding: 6px 8px; font-weight: 700;">ระดับ</th>
+                <th style="padding: 6px 8px; font-weight: 700;">พฤติกรรมต้องสงสัย</th>
+                <th style="padding: 6px 8px; font-weight: 700;">ระบบ</th>
+                <th style="padding: 6px 8px; font-weight: 700;">IP</th>
+                <th style="padding: 6px 8px; font-weight: 700;">เวลา</th>
+              </tr>
+            </thead>
+            <tbody>{pattern_rows_html}</tbody>
+          </table>
+        </div>
+        """
+    else:
+        threat_detail_html = (
+            '<div style="background-color:#f0fdf4; border:1px solid #bbf7d0; color:#166534; '
+            'padding:10px 12px; border-radius:6px; font-size:12px; font-weight:600; margin-top:10px;">'
+            '✅ ไม่พบพฤติกรรมต้องสงสัยหรือรูปแบบการโจมตีในรอบ 24 ชม. ที่ผ่านมา'
+            '</div>'
+        )
+
+    top_ip_html = ""
+    if t_ips:
+        ip_badges = " ".join(
+            f'<span style="display:inline-block; background:#fff; border:1px solid #cbd5e1; border-radius:4px; padding:2px 6px; margin:2px 4px 2px 0; font-family:monospace; font-size:10px; color:#0f172a;">'
+            f'{html_lib.escape(str(item.get("ip")))} <strong>({item.get("failed_count")}x)</strong></span>'
+            for item in t_ips[:5]
+        )
+        top_ip_html = f'<div style="margin-top:8px; font-size:11px; color:#475569;"><strong>Top Suspicious IPs:</strong> {ip_badges}</div>'
+
+    threat_section_html = f"""
+      <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse;">
+        <tr>
+          <td width="25%" style="padding: 3px;">
+            <div style="background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 8px; text-align: center;">
+              <div style="font-size: 16px; font-weight: 800; color: #dc2626;">{t_crit}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #991b1b;">CRITICAL</div>
+            </div>
+          </td>
+          <td width="25%" style="padding: 3px;">
+            <div style="background-color: #fff7ed; border: 1px solid #fed7aa; border-radius: 6px; padding: 8px; text-align: center;">
+              <div style="font-size: 16px; font-weight: 800; color: #c2410c;">{t_high}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #9a3412;">HIGH</div>
+            </div>
+          </td>
+          <td width="25%" style="padding: 3px;">
+            <div style="background-color: #fefce8; border: 1px solid #fef08a; border-radius: 6px; padding: 8px; text-align: center;">
+              <div style="font-size: 16px; font-weight: 800; color: #a16207;">{t_fail}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #854d0e;">Login พลาด (4625)</div>
+            </div>
+          </td>
+          <td width="25%" style="padding: 3px;">
+            <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; text-align: center;">
+              <div style="font-size: 16px; font-weight: 800; color: #334155;">{t_lock}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #475569;">ล็อก/บอท (4740)</div>
+            </div>
+          </td>
+        </tr>
+      </table>
+      {top_ip_html}
+      {threat_detail_html}
+    """
+
     html = f"""
     <!DOCTYPE html>
     <html lang="th">
@@ -1106,12 +1222,24 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
 
               <!-- SECTION: PAST 24 HOURS SECURITY AUDIT -->
               <tr>
-                <td style="padding: 12px 28px 20px 28px;">
+                <td style="padding: 12px 28px 16px 28px;">
                   <h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 700; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px;">
                     📋 การตัดสิทธิ์พนักงาน & ความเคลื่อนไหว 24 ชม.
                   </h3>
                   <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px;">
                     {offboard_text}
+                  </div>
+                </td>
+              </tr>
+
+              <!-- SECTION: SUSPICIOUS LOG PATTERNS & THREAT SUMMARY -->
+              <tr>
+                <td style="padding: 4px 28px 20px 28px;">
+                  <h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 700; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px;">
+                    🛡️ เหตุการณ์ความมั่นคงปลอดภัย &amp; พฤติกรรมต้องสงสัย (CIAM + Spokes)
+                  </h3>
+                  <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px;">
+                    {threat_section_html}
                   </div>
                 </td>
               </tr>
@@ -1557,11 +1685,18 @@ async def send_daily_digest_email(
             for i, s in enumerate(ad_gw_servers)
         ]
         ad_gw_section = "\n".join(ad_gw_lines) if ad_gw_lines else f"  - AD Gateway: {'ONLINE' if ad_gw_m.get('is_online') else 'OFFLINE'} ({ad_gw_m.get('latency_ms', 0)} ms)"
+        threats_m = metrics.get("security_threats") or {}
+        t_ip_lines = ", ".join(
+            f"{item.get('ip')} ({item.get('failed_count')}x)"
+            for item in (threats_m.get("top_suspicious_ips") or [])[:5]
+        ) or "-"
         text_fallback = (
             f"Central IAM Daily Security Digest - {metrics['report_date_thai']}\n"
             f"สถานะ: {metrics['risk_label']}\n"
             f"ตัวตนทั้งหมด: {metrics['kpi']['total_identities']} | Active AD: {metrics['kpi']['active_ad']} | บัญชีผี: {ghost_count} (HR-Ghost: {metrics['kpi'].get('hr_ghost_accounts_count', 0)})\n"
             f"ความเคลื่อนไหว 24 ชม.: สร้างใหม่ {p24.get('created_count', 0)} | ปิดใช้งาน/ลาออก {p24.get('disabled_count', 0)} | เปิดใช้งานคืน {p24.get('enabled_count', 0)} | ควบคุมสิทธิ์ {p24.get('governance_count', 0)}\n"
+            f"ภัยคุกคาม/พฤติกรรมต้องสงสัย 24 ชม.: CRITICAL={threats_m.get('critical_count', 0)} | HIGH={threats_m.get('high_count', 0)} | Login พลาด (4625)={threats_m.get('failed_logins_24h', 0)} | ล็อก/บอท (4740)={threats_m.get('lockouts_bot_24h', 0)}\n"
+            f"Top Suspicious IPs: {t_ip_lines}\n"
             f"AD Gateway Cluster ({ad_gw_m.get('online_count', 1 if ad_gw_m.get('is_online') else 0)}/{ad_gw_m.get('total_count', 1)}):\n"
             f"{ad_gw_section}\n"
             f"ระบบลูกออนไลน์: {metrics['kpi']['connected_apps_online']}/{metrics['kpi']['connected_apps_total']}\n"

@@ -67,6 +67,7 @@ import {
 } from "@/lib/webPush";
 import { formatDateTime } from "@/lib/date";
 import SiemForwardingCard from "@/components/settings/SiemForwardingCard";
+import ThreatDetectionCard from "@/components/settings/ThreatDetectionCard";
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -3176,6 +3177,9 @@ export default function SettingsPage() {
 
         {/* External SIEM / Syslog Standard Forwarding (v2.20.0) */}
         <SiemForwardingCard />
+
+        {/* Suspicious Log / Threat Pattern Detection (Event ID 5505) */}
+        <ThreatDetectionCard />
       </div>
     </div>
   );

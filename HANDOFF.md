@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 09:21 ICT)  
+> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 12:59 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: Targeted 9/9 passed (prior full suite 162/162 passed), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 89.2 (Telegram Group Chat ID Discovery & Fully Responsive Audit Logs)
+> **Test Integrity:** Backend Pytest: Targeted 29/29 passed (`test_threat_detection`, `test_daily_email_digest`, `test_security_framework_v220`, `test_ad_monitor_alerts`; prior full suite 162/162 passed), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 90 (Suspicious Log Pattern / Threat Detection Engine ➔ Real-Time Telegram + Web Push & Daily Digest 07:00 AM)
 
 ---
 
@@ -17,6 +17,16 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0ad. **Suspicious Log / Threat Pattern Detection ➔ Real-Time Telegram Group + Web Push & Daily Digest 07:00 AM (Sprint 90):**
+   - **1. Event ID `5505` & Threat Detection Engine (`core/audit_events.py`, `services/threat_detection_service.py`, `models/audit.py`):**
+     - เพิ่ม Event ID **`5505`** (`THREAT_PATTERN_DETECTED`) และ **`THREAT_CONFIG_UPDATED`** (`4719`)
+     - สร้าง Threat Detection Engine แบบ Non-blocking Queue (post-commit) ตรวจจับ 6 Pattern ข้าม CIAM + Spoke Apps: **`BRUTE_FORCE_IP`** (`HIGH`), **`PASSWORD_SPRAY_IP`** (`CRITICAL`), **`BRUTE_FORCE_THEN_SUCCESS`** (`CRITICAL`), **`CRITICAL_SECURITY_EVENT`** (`5601`, `5203`, `5303`, `5403`, `4740`), **`RESIGNED_ACCOUNT_PROBING`** (`HIGH`), และ **`SENSITIVE_ADMIN_OR_OFF_HOURS`** (`5104`, `4728`, `4719`, Admin Login นอกเวลาทำการ)
+     - มี Cooldown Dedupe (ค่าเริ่มต้น 15 นาที/IP-Rule) กันแจ้งเตือนรัว บันทึก `Event ID 5505` ลง `iam_audit_logs` และส่งแจ้งเตือนเข้า **Telegram Group** + **Admin Web Push** ทันที
+   - **2. Daily Morning Digest Email 07:00 น. (`services/daily_digest_service.py`):**
+     - เพิ่มหมวด **"🛡️ เหตุการณ์ความมั่นคงปลอดภัย & พฤติกรรมต้องสงสัย (CIAM + Spokes)"** พร้อม KPI (`CRITICAL`, `HIGH`, `4625`, `4740`), Top Suspicious IPs, ตาราง Detected Patterns, plain-text fallback และยกระดับ Risk Level อัตโนมัติเมื่อพบ `CRITICAL`/`HIGH`
+   - **3. Admin-Only APIs & UI (`api/v1/audit_logs.py`, `schemas/audit.py`, `ThreatDetectionCard.tsx`, `settings/page.tsx`, `audit-logs/page.tsx`):**
+     - เปิด `GET/PUT /api/v1/audit-logs/threat-config`, `POST /api/v1/audit-logs/threat-config/test-alert` (`require_system_admin`), และ `GET /api/v1/audit-logs/threat-summary` (Console read-only) พร้อมการ์ดตั้งค่า + ปุ่มทดสอบส่ง Telegram ใน `/settings` และ Quick Pill `5505 ภัยคุกคาม` ใน `/audit-logs`
+   - **4. การตรวจสอบ:** เพิ่ม [test_threat_detection.py](file:///d:/Python/Central-IAM/backend/tests/test_threat_detection.py) — Targeted Pytest **29/29 passed**, Frontend `npx tsc --noEmit` **0 errors**
 0ac. **Telegram Group Chat ID Discovery & Fully Responsive Audit Logs (Sprint 89.2):**
    - **1. Telegram Group Discovery (`telegram_service.py`, `dashboard.py`, `api.ts`, `settings/page.tsx`):**
      - เพิ่ม `discover_telegram_chats` และ Admin-only endpoint `POST /api/v1/dashboard/health-monitor/discover-chats` เรียก Telegram `getMe` + `getUpdates` แสดง `@bot_username` และรายการกลุ่ม/Supergroup/Topic/Chat ID จริงที่ Bot เข้าร่วมแล้ว พร้อมปุ่ม **`🔍 ค้นหา Group Chat ID จาก Bot`** และ **`เลือกใช้ ID นี้`** บนหน้า `/settings`
