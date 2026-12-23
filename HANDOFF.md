@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 13:21 ICT)  
+> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 13:30 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -2192,12 +2192,16 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 23 ธันวาคม 2026 (Local Time: 08:25 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89 — Security Framework `v2.20.0`: Admin-Only Settings, Windows-Aligned Event IDs, Expandable Audit Log Explorer, Centralized Spoke Log Ingestion & External SIEM Forwarding) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 23 ธันวาคม 2026 (Local Time: 13:30 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–90.1 `4675268` — Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505` และ Daily Digest `CREATE_APP` / `ASSIGN_SPOKE_ACCESS` fix) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
-  - **Sprint 89 (Current):** `feat(security,audit): upgrade to Security Framework v2.20.0 with admin-only settings, Event IDs, expandable logs, Spoke log ingestion & SIEM forwarding`
+  - `4675268` — `fix(digest): include CREATE_APP and ASSIGN_SPOKE_ACCESS in 24h daily email changes` (Sprint 90.1)
+  - `4ab610e` — `feat(threat-detection): add suspicious log pattern engine (Event 5505) with Telegram alerts and daily digest summary` (Sprint 90)
+  - `ff73978` — `feat(telegram,audit-ui): add group chat ID discovery helper and make audit logs fully responsive` (Sprint 89.2)
+  - `c032a95` — `fix(telegram): support group supergroup migration, forum topics, and per-channel failure diagnostics` (Sprint 89.1)
+  - `e051a22` — `feat(security,audit): upgrade to Security Framework v2.20.0 with admin-only settings, Event IDs, expandable logs, Spoke log ingestion & SIEM forwarding` (Sprint 89)
   - `dc1a24c` — `fix(sync): preserve multi-account spoke mappings across restart and canonical merge` (Sprint 88)
   - `62e17a2` — `feat(webauthn): add zero-dependency Face ID / Passkey login and device management` (Sprint 87)
   - `ab10423` — `docs(handoff): record Sprint 86 commit e980876 and next session roadmap`
@@ -2214,28 +2218,33 @@ docker compose up -d api web
   - **QMS (`D:\Python\Qms\QMS`, branch `Sec1-new`):** เพิ่ม `auth_method` + `launch_origin` ใน JWT และ `sso_launch_origin` ฝั่ง Client (`node --test test/phase6V215Compliance.test.js` ผ่าน 8/8, `vite build` ผ่าน)
   - **PettyCash (`D:\Python\Pettycash`, branch `Sec1`):** อัปเกรด `v2.19.0` Entry-Origin-Aware Logout (`manage.py test` ผ่าน 70/70)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 89 Verification):**
-  - **Central-IAM Backend Test Suite (`cd backend; .\.venv\Scripts\pytest.exe`):** ผ่านครบถ้วน **162/162 tests (100% Passed)** (รวม `test_security_framework_v220.py`, `test_ad_sync_safety.py`, `test_webauthn_passkeys.py`, `test_ad_cluster_failover_and_monitoring.py`, `test_daily_email_digest.py`)
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 89–90.1 Verification):**
+  - **Central-IAM Backend Test Suite:**
+    - Full suite หลัง Sprint 89 (`e051a22`): ผ่านครบถ้วน **162/162 tests (100% Passed)**
+    - Targeted suite หลัง Sprint 90 (`4ab610e`): **29/29 passed** (`test_threat_detection`, `test_daily_email_digest`, `test_security_framework_v220`, `test_ad_monitor_alerts`)
+    - Targeted suite หลัง Sprint 90.1 (`4675268`): **22/22 passed** (`test_daily_email_digest`, `test_security_framework_v220`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Central-IAM (Sprint 88 `dc1a24c` — Backend `api`) & Re-Sync `SAP_B1`:**
-   - Rebuild และ Restart **`api`** บน `/var/www/Ciam` (หากยังไม่ได้ Deploy Sprint 87 ฝั่ง **`web`** ให้ build/up ทั้ง `api` และ `web`)
-   - กดซิงก์ `SAP_B1` 1 รอบเพื่อให้บัญชีรอง (`Duanghathai.P`, `Nattcha.S`) กลับมาครบถ้วน และตรวจสอบ Daily Digest รอบ `04:00` ถัดไปว่าไม่มี False-Positive `SPOKE_ACCOUNT_DISCOVERED`
-2. **ตรวจสอบ `AD Mass-Disable Safety Guard` ที่ทำงานรอบ `21/12 04:00`:**
-   - ตรวจรายละเอียด Audit Log (`ACTIVE_DIRECTORY_ALL` / `AD_SYNC_MASS_DISABLE_BLOCKED`) และ Payload จาก AD Proxy Gateway รอบ `21/12 04:00` เพื่อยืนยันสาเหตุที่ AD Gateway รายงานบัญชีถูกปิดจำนวนมาก (เช่น ข้อมูลตอบกลับไม่ครบ/ว่าง หรือความแตกต่างระหว่าง Primary/Backup VPN Gateway)
-3. **ทดสอบ Live Drills (Sprint 86–87) บน Production VPS (`/var/www/Ciam`):**
-   - **Face ID / Passkey บน iPhone PWA:** ล็อกอินครั้งแรก ➔ แตะปุ่ม Face ID บน `/portal` เพื่อลงทะเบียน ➔ Logout ➔ แตะปุ่ม **"เข้าสู่ระบบด้วย Face ID / Touch ID"** บน `/login` และ `/oauth/authorize`
-   - **Multi-VPN Failover & Monitoring:** ตรวจป้าย Header (`AD1`, `AD2`, `SAP`), หน้า `/settings` ตารางรายโหนด, รายงาน Telegram/Daily Digest และทดสอบสลับ Failover จริง (`:3100` ➔ `:3101`)
-4. **Deploy IRM (`1fb5f0d`) บน Production VPS (`/var/www/Irm`):**
-   - ใช้ชื่อ Service **`irm-backend`** และ **`irm-frontend`** (ตาม `docker-compose.yml`) แล้วทดสอบ End-to-End ครบ 3 กรณี: Local Login ➔ `/login`, Direct SSO ➔ `full_logout=1` ➔ `/login`, และ Portal Launch (`?launch=portal`) ➔ `return_to_portal=1` ➔ `/portal`
-5. **Commit, Push และ Deploy การแก้ไข `v2.19.0` Logout ของ APEX, QMS และ PettyCash + Rollout ระบบลูกที่เหลือ:**
-   - ตรวจสอบและ Commit/Push Branch ของ **APEX** (`feat/sec-account-expiry-2fa`), **QMS** (`Sec1-new`), และ **PettyCash** (`Sec1`) แล้ว Deploy ขึ้น VPS ของแต่ละระบบ
-   - กระจายมาตรฐาน Spoke Spec `v2.19.0` ให้ระบบลูกอื่นที่เหลือ (MTPulse, QOL, FleetSys) เพื่อให้ Dashboard Compliance แสดงครบทุก SSO Spoke
-6. **Pending Cleanup & Ongoing Infra Roadmap:**
+1. **Deploy Central-IAM (`4675268` — `api` & `web`) บน VPS (`/var/www/Ciam`):**
+   - Rebuild และ Restart ทั้ง **`api`** และ **`web`** เพื่อเปิดใช้งาน Sprint 89–90.1 ครบชุด (Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505` และ Daily Digest `CREATE_APP` / `ASSIGN_SPOKE_ACCESS` fix)
+   - *หมายเหตุ:* คง External SIEM Destination แบบ **Single-Destination** ตามที่ผู้ใช้เลือกไว้ (ไม่เพิ่ม Multi-Channel SIEM)
+2. **ตั้งค่า Telegram Group & ทดสอบ Threat Alert / Daily Digest:**
+   - กดปุ่ม `🔍 ค้นหา Group Chat ID จาก Bot` ในหน้า `/settings` เพื่อแก้เคส Group Chat ID `-4761617458` (`chat not found`) แล้วยืนยันส่งสำเร็จ **`2/2` ช่องทาง**
+   - ทดสอบส่งแจ้งเตือนจาก `ThreatDetectionCard` ใน `/settings` และทดสอบส่ง Daily Digest รอบถัดไปเพื่อยืนยันว่าแสดงรายการสร้าง Spoke/มอบสิทธิ์ (`CREATE_APP`, `ASSIGN_SPOKE_ACCESS`) และหมวด Threat Summary ถูกต้อง
+3. **ตรวจสอบ AD2 Failover & Security Follow-ups:**
+   - ยืนยันการแก้ `index.js` + `registry.json` (`127.0.0.1` / forwarded IP) บนเครื่อง AD2 โดยทดสอบปิด AD1 อีกรอบและล็อกอินผ่าน AD2 (`:3101`)
+   - เปลี่ยนรหัสผ่าน AD ของบัญชีที่เผลอแสดงในภาพแคปหน้าจอระหว่างทดสอบ
+   - ตรวจสอบเหตุการณ์ `AD_SYNC_MASS_DISABLE_BLOCKED` (`ACTIVE_DIRECTORY_ALL`) ที่พบรอบ `21/12 04:00` และ `23/12 04:00` ใน Daily Digest เพื่อยืนยันสาเหตุที่ AD Gateway รายงานบัญชีถูกปิดจำนวนมาก
+4. **Rollout Spoke Security Framework `v2.20.0` (และ `v2.19.0` ที่ค้างอยู่):**
+   - อัปเกรดระบบลูก (**IRM**, **APEX**, **QMS**, **PettyCash**, **EPCS**, **MTPulse**, **QOL**, **FleetSys**) ให้ซ่อนเมนู Settings สำหรับ non-Admin และส่ง Security Audit Logs (Event IDs) รวมศูนย์มาที่ CIAM (`POST /api/v1/logs/ingest` หรือ Mode C `logs[]`)
+   - Deploy **IRM** (`1fb5f0d` — `irm-backend`, `irm-frontend`) และ Commit/Push/Deploy Branch ที่ค้างอยู่ของ **APEX** (`feat/sec-account-expiry-2fa`), **QMS** (`Sec1-new`), และ **PettyCash** (`Sec1`)
+5. **Pending Verifications & Ongoing Infra Roadmap:**
+   - กด Re-sync `SAP_B1` 1 รอบเพื่อยืนยัน Sprint 88 (`dc1a24c`) ว่าบัญชีรอง (`Duanghathai.P`, `Nattcha.S`) กลับมาครบถ้วนและไม่มี False-Positive ใน Daily Digest
+   - ทดสอบ **Face ID / Passkey** บน iPhone PWA (Sprint 87) บน Production VPS
    - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจาก Edit Modal ใน `frontend/src/app/applications/page.tsx` (ตามหลัก Single Source of Truth) หรือทำ Push/Pull Policy ลง Spoke จริง
    - สำรวจ **SAP B1 Web Client** / **Apache Guacamole** สำหรับ `WA-RDT2`
 
