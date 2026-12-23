@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-23  
 
-**Version:** 2.21.0 (Sprint 90: Threat Pattern Detection Event ID 5505, Real-Time Telegram Group Alert & Daily Digest Threat Summary)  
+**Version:** 2.21.1 (Sprint 90.1: Daily Digest Action Allowlist Fix for CREATE_APP & ASSIGN_SPOKE_ACCESS)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

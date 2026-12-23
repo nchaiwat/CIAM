@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 12:59 ICT)  
+> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 13:21 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: Targeted 29/29 passed (`test_threat_detection`, `test_daily_email_digest`, `test_security_framework_v220`, `test_ad_monitor_alerts`; prior full suite 162/162 passed), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 90 (Suspicious Log Pattern / Threat Detection Engine ➔ Real-Time Telegram + Web Push & Daily Digest 07:00 AM)
+> **Test Integrity:** Backend Pytest: Targeted 22/22 passed (`test_daily_email_digest`, `test_security_framework_v220`; prior full suite 162/162 passed), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 90.1 (Include `CREATE_APP` & `ASSIGN_SPOKE_ACCESS` in Daily Digest 24h Changes)
 
 ---
 
@@ -17,6 +17,9 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0ae. **Daily Digest Missing `CREATE_APP` & `ASSIGN_SPOKE_ACCESS` Fix (Sprint 90.1):**
+   - **สาเหตุ:** `collect_daily_digest_metrics` ใน [daily_digest_service.py](file:///d:/Python/Central-IAM/backend/app/services/daily_digest_service.py) กรอง `action_type` ด้วย allowlist ที่ขาด `CREATE_APP` (ลงทะเบียน Spoke ใหม่ เช่น `EPCS`) และ `ASSIGN_SPOKE_ACCESS` / `CREATE_USER` (สร้าง/มอบสิทธิ์บัญชีบน Spoke จาก CIAM) รวมถึง `DELETE_APP`, `USER_ROLE_UPDATED`, `LINK_APP_ACCOUNT`, `MERGE_IDENTITY`, `ADMIN_LOCK_STATUS`, `ADMIN_UNLOCK_STATUS`
+   - **การแก้ไข:** เพิ่ม action types ดังกล่าวเข้า allowlist ของ Daily Digest และ map `ADMIN_LOCK_STATUS`/`ADMIN_UNLOCK_STATUS` เป็น `Event ID 4738` ใน [audit_events.py](file:///d:/Python/Central-IAM/backend/app/core/audit_events.py), เพิ่ม `test_daily_digest_includes_create_app_and_assign_spoke_access` — Targeted Pytest **22/22 passed**
 0ad. **Suspicious Log / Threat Pattern Detection ➔ Real-Time Telegram Group + Web Push & Daily Digest 07:00 AM (Sprint 90):**
    - **1. Event ID `5505` & Threat Detection Engine (`core/audit_events.py`, `services/threat_detection_service.py`, `models/audit.py`):**
      - เพิ่ม Event ID **`5505`** (`THREAT_PATTERN_DETECTED`) และ **`THREAT_CONFIG_UPDATED`** (`4719`)

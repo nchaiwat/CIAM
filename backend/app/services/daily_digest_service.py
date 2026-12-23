@@ -531,7 +531,9 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
     # 6. Past 24-Hour Security & Account Change Audit Events (Yesterday + overnight 04:00 sync)
     created_action_types = {
         "PROVISION_USER",
+        "CREATE_USER",
         "CREATE_LOCAL_PORTAL_ACCOUNT",
+        "ASSIGN_SPOKE_ACCESS",
         "AD_ACCOUNT_DISCOVERED",
         "SPOKE_ACCOUNT_DISCOVERED",
         "AGENT_CMD_PROVISION_USER",
@@ -552,11 +554,18 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         "AGENT_CMD_ENABLE_USER",
     }
     governance_action_types = {
+        "CREATE_APP",
+        "DELETE_APP",
+        "USER_ROLE_UPDATED",
+        "LINK_APP_ACCOUNT",
+        "MERGE_IDENTITY",
         "APPROVE_EXCEPTION",
         "REVOKE_EXCEPTION",
         "SPOKE_OVERRIDE_REJECTED",
         "LOCK_SPOKE_ACCESS",
         "UNLOCK_SPOKE_ACCESS",
+        "ADMIN_LOCK_STATUS",
+        "ADMIN_UNLOCK_STATUS",
         "HR_MASS_BLOCK_GUARD_TRIGGERED",
         "AD_SYNC_MASS_DISABLE_BLOCKED",
         "HR_BLOCK_CLEARED",

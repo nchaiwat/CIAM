@@ -1019,5 +1019,75 @@ def test_daily_digest_reports_spoke_framework_versions():
         db.close()
 
 
+def test_daily_digest_includes_create_app_and_assign_spoke_access():
+    """Verify CREATE_APP (new Spoke e.g. EPCS) and ASSIGN_SPOKE_ACCESS appear in Daily Digest 24h changes."""
+    from datetime import datetime, timezone
+    from app.models.audit import IamAuditLog
+    from app.services.daily_digest_service import collect_daily_digest_metrics, render_daily_digest_html
+
+    db = SessionLocal()
+    created_ids = []
+    try:
+        now_utc = datetime.now(timezone.utc)
+        l_app = IamAuditLog(
+            actor_username="admin",
+            action_type="CREATE_APP",
+            target_username="epcs_test",
+            affected_app_code="epcs_test",
+            execution_mode="CIAM_CONSOLE",
+            status="SUCCESS",
+            reason="Registered new Spoke EPCS Test",
+            created_at=now_utc,
+        )
+        l_assign = IamAuditLog(
+            actor_username="admin",
+            action_type="ASSIGN_SPOKE_ACCESS",
+            target_username="epcs_user_test",
+            affected_app_code="epcs_test",
+            execution_mode="PORTAL_ADMIN",
+            status="SUCCESS",
+            reason="Assigned EPCS access from CIAM",
+            created_at=now_utc,
+        )
+        l_lock = IamAuditLog(
+            actor_username="admin",
+            action_type="ADMIN_LOCK_STATUS",
+            target_username="epcs_user_test",
+            affected_app_code="epcs_test",
+            execution_mode="CIAM_CONSOLE",
+            status="SUCCESS",
+            reason="Locked status",
+            created_at=now_utc,
+        )
+        db.add_all([l_app, l_assign, l_lock])
+        db.commit()
+        created_ids = [l_app.id, l_assign.id, l_lock.id]
+        assert l_lock.event_id == 4738
+
+        metrics = asyncio.run(collect_daily_digest_metrics(db))
+        p24 = metrics["past_24h_activity"]
+        assert any(
+            c["action_type"] == "ASSIGN_SPOKE_ACCESS" and c["target_username"] == "epcs_user_test"
+            for c in p24["created_accounts"]
+        )
+        assert any(
+            c["action_type"] == "CREATE_APP" and c["target_username"] == "epcs_test"
+            for c in p24["governance_events"]
+        )
+        assert any(
+            c["action_type"] == "ADMIN_LOCK_STATUS" and c["target_username"] == "epcs_user_test"
+            for c in p24["governance_events"]
+        )
+
+        html_out = render_daily_digest_html(metrics)
+        assert "epcs_user_test" in html_out
+        assert "epcs_test" in html_out
+    finally:
+        if created_ids:
+            db.query(IamAuditLog).filter(IamAuditLog.id.in_(created_ids)).delete(synchronize_session=False)
+            db.commit()
+        db.close()
+
+
 
 
