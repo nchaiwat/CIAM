@@ -1,4 +1,6 @@
 import html
+import json
+import re
 import time
 import asyncio
 import logging
@@ -271,28 +273,117 @@ async def check_full_system_health(db: Session) -> Dict[str, Any]:
         }
     }
 
+_MIGRATED_RE = re.compile(r"auto-migrated to (-?\d+)")
+
+
+def _parse_chat_target(raw_chat_id: str) -> Tuple[str, Optional[int]]:
+    """Parse Telegram chat_id with optional Forum Topic thread_id (e.g. '-100123456:12' or '-100123456/12')."""
+    raw = str(raw_chat_id or "").strip()
+    if not raw:
+        return "", None
+    for sep in (":", "/"):
+        if sep in raw:
+            base, tail = raw.rsplit(sep, 1)
+            base_clean = base.strip()
+            tail_clean = tail.strip()
+            if base_clean and tail_clean.isdigit() and int(tail_clean) > 0:
+                return base_clean, int(tail_clean)
+    return raw, None
+
+
+def _split_chat_ids(raw: str) -> List[str]:
+    """Split comma/semicolon/newline-separated Telegram chat IDs while preserving order and uniqueness."""
+    if not raw:
+        return []
+    parts = re.split(r"[,;\n]+", str(raw))
+    out: List[str] = []
+    for p in parts:
+        clean = p.strip()
+        if clean and clean not in out:
+            out.append(clean)
+    return out
+
+
+def _extract_migrated_chat_id(msg: str) -> Optional[str]:
+    m = _MIGRATED_RE.search(msg or "")
+    return m.group(1) if m else None
+
+
+def _apply_auto_migrated_chat_id(db: Session, old_target: str, new_base_id: str) -> None:
+    """Persist Telegram Supergroup migrated chat_id (-100...) into health_monitor_schedule.chat_id."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    old_base, old_thread = _parse_chat_target(old_target)
+    if not old_base or not new_base_id or old_base == new_base_id:
+        return
+    new_target = f"{new_base_id}:{old_thread}" if old_thread else new_base_id
+    setting = db.query(SystemSetting).filter_by(setting_key="health_monitor_schedule").first()
+    if not setting or not isinstance(setting.setting_value, dict):
+        return
+    val = dict(setting.setting_value)
+    raw_ids = _split_chat_ids(val.get("chat_id", ""))
+    updated = False
+    new_ids: List[str] = []
+    for item in raw_ids:
+        if item == old_target or _parse_chat_target(item)[0] == old_base:
+            if new_target not in new_ids:
+                new_ids.append(new_target)
+            updated = True
+        elif item not in new_ids:
+            new_ids.append(item)
+    if updated:
+        val["chat_id"] = ", ".join(new_ids)
+        setting.setting_value = val
+        flag_modified(setting, "setting_value")
+        db.commit()
+        logger.info("Auto-migrated Telegram chat_id from '%s' to '%s'", old_target, new_target)
+
+
 async def send_telegram_message(bot_token: str, chat_id: str, text: str, parse_mode: str = "HTML") -> Tuple[bool, str]:
-    """Send message via Telegram Bot API."""
-    if not bot_token or not chat_id:
+    """Send message via Telegram Bot API with Forum Topic (thread_id) and Supergroup auto-migration retry."""
+    target_chat_id, thread_id = _parse_chat_target(chat_id)
+    if not bot_token or not target_chat_id:
         return False, "Bot token or Chat ID is missing"
 
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    payload = {
-        "chat_id": chat_id,
+    payload: Dict[str, Any] = {
+        "chat_id": target_chat_id,
         "text": text,
         "parse_mode": parse_mode,
-        "disable_web_page_preview": True
+        "disable_web_page_preview": True,
     }
+    if thread_id is not None:
+        payload["message_thread_id"] = thread_id
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             res = await client.post(url, json=payload)
             if res.status_code == 200:
                 return True, "Success"
-            else:
+
+            data = {}
+            try:
                 data = res.json() if res.text else {}
-                err = data.get("description", res.text[:150])
-                return False, f"Telegram API Error (HTTP {res.status_code}): {err}"
+            except Exception:
+                data = {}
+
+            migrated_id = (data.get("parameters") or {}).get("migrate_to_chat_id")
+            if res.status_code == 400 and migrated_id is not None:
+                migrated_str = str(migrated_id)
+                retry_payload = dict(payload)
+                retry_payload["chat_id"] = migrated_str
+                retry_res = await client.post(url, json=retry_payload)
+                if retry_res.status_code == 200:
+                    return True, f"Success (auto-migrated to {migrated_str})"
+                try:
+                    retry_data = retry_res.json() if retry_res.text else {}
+                except Exception:
+                    retry_data = {}
+                retry_err = retry_data.get("description", (retry_res.text or "")[:150])
+                return False, f"Telegram API Error after migrate to {migrated_str} (HTTP {retry_res.status_code}): {retry_err}"
+
+            err = data.get("description", (res.text or "")[:150])
+            return False, f"Telegram API Error (HTTP {res.status_code}): {err}"
     except Exception as exc:
         return False, f"HTTP request failed: {str(exc)}"
 
@@ -310,10 +401,8 @@ async def send_health_report(
     health = await check_full_system_health(db)
     now_str = health["timestamp_bkk"]
 
-    # Build recipients list
-    recipients = []
-    if primary_chat_id:
-        recipients.append(primary_chat_id)
+    # Build recipients list (supports comma-separated group/channel IDs + optional :thread_id)
+    recipients: List[str] = _split_chat_ids(primary_chat_id)
 
     # Add AdminUsers with telegram_id if enabled and not already included
     if config.get("notify_admins_enabled", True):
@@ -416,14 +505,31 @@ async def send_health_report(
     )
 
     success_deliveries = 0
-    delivery_errors = []
+    delivery_errors: List[str] = []
+    deliveries: List[Dict[str, Any]] = []
 
     for r_id in recipients:
         ok, msg = await send_telegram_message(bot_token, r_id, message, parse_mode="HTML")
+        migrated_id = _extract_migrated_chat_id(msg)
+        if ok and migrated_id and not custom_chat_id:
+            _apply_auto_migrated_chat_id(db, r_id, migrated_id)
+        deliveries.append({
+            "chat_id": r_id,
+            "success": bool(ok),
+            "message": msg,
+            "migrated_to": migrated_id,
+        })
         if ok:
             success_deliveries += 1
         else:
             delivery_errors.append(f"{r_id}: {msg}")
+
+    if success_deliveries == len(recipients) and len(recipients) > 0:
+        audit_status = "SUCCESS"
+    elif success_deliveries > 0:
+        audit_status = "PARTIAL_FAILED"
+    else:
+        audit_status = "FAILED"
 
     # Update system_settings last run
     setting = db.query(SystemSetting).filter_by(setting_key="health_monitor_schedule").first()
@@ -431,7 +537,7 @@ async def send_health_report(
     if setting:
         val = dict(setting.setting_value) if setting.setting_value else {}
         val["last_run_at"] = get_bangkok_now().isoformat()
-        val["last_status"] = "SUCCESS" if success_deliveries > 0 else "FAILED"
+        val["last_status"] = audit_status
         val["last_summary"] = summary_msg
         val["last_error"] = "; ".join(delivery_errors) if delivery_errors else None
         setting.setting_value = val
@@ -439,7 +545,7 @@ async def send_health_report(
         flag_modified(setting, "setting_value")
         db.commit()
 
-    # Record Audit Log
+    # Record Audit Log with per-channel delivery breakdown so Group/DM errors are visible on expand
     db.add(IamAuditLog(
         actor_username="System-HealthMonitor",
         action_type="TELEGRAM_HEALTH_ALERT",
@@ -448,7 +554,14 @@ async def send_health_report(
         execution_mode=triggered_by,
         ip_address="127.0.0.1 (SYSTEM)",
         reason=summary_msg,
-        status="SUCCESS" if success_deliveries > 0 else "FAILED"
+        status=audit_status,
+        details=json.dumps({
+            "recipients_count": len(recipients),
+            "success_deliveries": success_deliveries,
+            "failed_deliveries": len(delivery_errors),
+            "deliveries": deliveries,
+            "errors": delivery_errors,
+        }, ensure_ascii=False),
     ))
     db.commit()
 
@@ -482,10 +595,12 @@ async def send_health_report(
 
     return {
         "success": success_deliveries > 0,
+        "partial_failed": 0 < success_deliveries < len(recipients),
         "summary": summary_msg,
         "health": health,
         "recipients_count": len(recipients),
         "success_deliveries": success_deliveries,
+        "deliveries": deliveries,
         "errors": delivery_errors,
         "timestamp": now_str
     }
@@ -578,9 +693,7 @@ async def send_ad_status_alert(
     bot_token = (custom_bot_token or config.get("bot_token") or getattr(settings, "TELEGRAM_BOT_TOKEN", "")).strip()
     primary_chat_id = (custom_chat_id or config.get("chat_id") or getattr(settings, "TELEGRAM_CHAT_ID", "")).strip()
 
-    recipients = []
-    if primary_chat_id:
-        recipients.append(primary_chat_id)
+    recipients: List[str] = _split_chat_ids(primary_chat_id)
 
     if config.get("notify_admins_enabled", True):
         for tid in _get_active_admin_telegram_ids(db):
@@ -706,12 +819,32 @@ async def send_ad_status_alert(
         body = f"{title}\n⏰ <b>เวลา:</b> {now_str}\n<i>ทดสอบการส่งสัญญาณแจ้งเตือนระบบ AD สำเร็จ</i>"
 
     success_deliveries = 0
+    delivery_errors: List[str] = []
+    deliveries: List[Dict[str, Any]] = []
     for r_id in recipients:
-        ok, _ = await send_telegram_message(bot_token, r_id, body, parse_mode="HTML")
+        ok, msg = await send_telegram_message(bot_token, r_id, body, parse_mode="HTML")
+        migrated_id = _extract_migrated_chat_id(msg)
+        if ok and migrated_id and not custom_chat_id:
+            _apply_auto_migrated_chat_id(db, r_id, migrated_id)
+        deliveries.append({
+            "chat_id": r_id,
+            "success": bool(ok),
+            "message": msg,
+            "migrated_to": migrated_id,
+        })
         if ok:
             success_deliveries += 1
+        else:
+            delivery_errors.append(f"{r_id}: {msg}")
 
-    # Record Audit Log
+    if success_deliveries == len(recipients) and len(recipients) > 0:
+        audit_status = "SUCCESS"
+    elif success_deliveries > 0:
+        audit_status = "PARTIAL_FAILED"
+    else:
+        audit_status = "FAILED"
+
+    # Record Audit Log with per-channel delivery breakdown
     db.add(IamAuditLog(
         actor_username="System-AdMonitor",
         action_type=f"TELEGRAM_AD_{alert_type}",
@@ -720,7 +853,14 @@ async def send_ad_status_alert(
         execution_mode="REALTIME_MONITOR",
         ip_address="127.0.0.1 (SYSTEM)",
         reason=f"ส่งแจ้งเตือนสถานะ {node_display} ({alert_type}) สำเร็จ {success_deliveries}/{len(recipients)} ช่องทาง",
-        status="SUCCESS" if success_deliveries > 0 else "FAILED"
+        status=audit_status,
+        details=json.dumps({
+            "recipients_count": len(recipients),
+            "success_deliveries": success_deliveries,
+            "failed_deliveries": len(delivery_errors),
+            "deliveries": deliveries,
+            "errors": delivery_errors,
+        }, ensure_ascii=False),
     ))
     db.commit()
 
@@ -1107,9 +1247,7 @@ async def send_sap_status_alert(
     bot_token = (custom_bot_token or config.get("bot_token") or getattr(settings, "TELEGRAM_BOT_TOKEN", "")).strip()
     primary_chat_id = (custom_chat_id or config.get("chat_id") or getattr(settings, "TELEGRAM_CHAT_ID", "")).strip()
 
-    recipients = []
-    if primary_chat_id:
-        recipients.append(primary_chat_id)
+    recipients: List[str] = _split_chat_ids(primary_chat_id)
 
     if config.get("notify_admins_enabled", True):
         for tid in _get_active_admin_telegram_ids(db):
@@ -1210,12 +1348,32 @@ async def send_sap_status_alert(
         body = f"{title}\n⏰ <b>เวลา:</b> {now_str}\n<i>ทดสอบการส่งสัญญาณแจ้งเตือนระบบ SAP Business One สำเร็จ</i>"
 
     success_deliveries = 0
+    delivery_errors: List[str] = []
+    deliveries: List[Dict[str, Any]] = []
     for r_id in recipients:
-        ok, _ = await send_telegram_message(bot_token, r_id, body, parse_mode="HTML")
+        ok, msg = await send_telegram_message(bot_token, r_id, body, parse_mode="HTML")
+        migrated_id = _extract_migrated_chat_id(msg)
+        if ok and migrated_id and not custom_chat_id:
+            _apply_auto_migrated_chat_id(db, r_id, migrated_id)
+        deliveries.append({
+            "chat_id": r_id,
+            "success": bool(ok),
+            "message": msg,
+            "migrated_to": migrated_id,
+        })
         if ok:
             success_deliveries += 1
+        else:
+            delivery_errors.append(f"{r_id}: {msg}")
 
-    # Record Audit Log
+    if success_deliveries == len(recipients) and len(recipients) > 0:
+        audit_status = "SUCCESS"
+    elif success_deliveries > 0:
+        audit_status = "PARTIAL_FAILED"
+    else:
+        audit_status = "FAILED"
+
+    # Record Audit Log with per-channel delivery breakdown
     db.add(IamAuditLog(
         actor_username="System-SapMonitor",
         action_type=f"TELEGRAM_SAP_{alert_type}",
@@ -1224,7 +1382,14 @@ async def send_sap_status_alert(
         execution_mode="REALTIME_MONITOR",
         ip_address="127.0.0.1 (SYSTEM)",
         reason=f"ส่งแจ้งเตือนสถานะ SAP B1 ({alert_type}) สำเร็จ {success_deliveries}/{len(recipients)} ช่องทาง",
-        status="SUCCESS" if success_deliveries > 0 else "FAILED"
+        status=audit_status,
+        details=json.dumps({
+            "recipients_count": len(recipients),
+            "success_deliveries": success_deliveries,
+            "failed_deliveries": len(delivery_errors),
+            "deliveries": deliveries,
+            "errors": delivery_errors,
+        }, ensure_ascii=False),
     ))
     db.commit()
 

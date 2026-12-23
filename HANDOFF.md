@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 08:25 ICT)  
+> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 09:15 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: 162/162 passed (`.\backend\.venv\Scripts\pytest.exe`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 89 (Security Framework v2.20.0: Admin-Only Settings, Windows-Aligned Event IDs, Expandable Audit Log Explorer, Centralized Spoke Log Ingestion & External SIEM Forwarding)
+> **Test Integrity:** Backend Pytest: Targeted Telegram/AD/SAP 14/14 passed (prior full suite 162/162 passed), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 89.1 (Telegram Group Auto-Migration, Topic Support & Per-Channel Diagnostics)
 
 ---
 
@@ -17,6 +17,12 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0ab. **Telegram Group Delivery Hardening, Supergroup Auto-Migration & Per-Channel Diagnostics (Sprint 89.1):**
+   - **ปัญหา:** แจ้งเตือน Telegram แสดง `ส่งแจ้งเตือนสำเร็จ 1/2 ช่องทาง` พร้อมสถานะ `SUCCESS` โดยไม่บันทึกว่าช่องทางใด (Group Chat ID vs Admin DM) ล้มเหลวหรือ Error อะไรจาก Telegram API
+   - **การแก้ไข:**
+     - [telegram_service.py](file:///d:/Python/Central-IAM/backend/app/services/telegram_service.py): เพิ่ม `_parse_chat_target` รองรับ Forum Topic (`-100...:topic_id` / `/topic_id`), `_split_chat_ids` รองรับหลาย Chat ID คั่นด้วยจุลภาค, Auto-retry + persist `migrate_to_chat_id` เมื่อกลุ่มอัปเกรดเป็น Supergroup (`-100...`), แยกสถานะ `PARTIAL_FAILED` เมื่อส่งผ่านบางช่องทาง, และบันทึก `details.deliveries[]`/`errors[]` รายช่องทางใน `IamAuditLog` (`TELEGRAM_HEALTH_ALERT`, `TELEGRAM_AD_*`, `TELEGRAM_SAP_*`)
+     - [settings/page.tsx](file:///d:/Python/Central-IAM/frontend/src/app/settings/page.tsx): แสดง Error รายช่องทางเมื่อส่งทดสอบแบบบางส่วนไม่สำเร็จ (`errors.length > 0`) และเพิ่มคำแนะนำรูปแบบ Group/Supergroup/Topic ใต้ช่อง `Chat ID`
+     - เพิ่ม `test_telegram_group_topic_migration_and_partial_failure_diagnostics` ใน [test_ad_monitor_alerts.py](file:///d:/Python/Central-IAM/backend/tests/test_ad_monitor_alerts.py) — Targeted Pytest **14/14 passed**, Frontend `npx tsc --noEmit` **0 errors**
 0aa. **Security Framework `v2.20.0` — Admin-Only Settings, Windows-Aligned Event IDs, Expandable Audit Log Explorer, Centralized Spoke Log Ingestion & External SIEM Forwarding (Sprint 89):**
    - **1. Admin-Only Settings Visibility & RBAC (`deps.py`, `ai.py`, `applications.py`, `dashboard.py`, `web_push.py`, `AppShell.tsx`, `Sidebar.tsx`, `AdminProfileModal.tsx`, `settings/page.tsx`):**
      - เพิ่ม `ADMIN_ONLY_ROLES` / `require_system_admin` ล็อก Settings GET endpoints ทั้งหมดให้เข้าได้เฉพาะ `SUPER_ADMIN` และ `ADMIN` (`403` สำหรับ `IT_HELPDESK`/`AUDITOR`/`PORTAL_USER`); `GET /dashboard/health-monitor` คืน `config: null` สำหรับ non-Admin เพื่อคง Header `AD1`/`AD2`/`SAP` Pills โดยไม่รั่ว Telegram token/schedule

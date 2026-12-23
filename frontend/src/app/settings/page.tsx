@@ -549,11 +549,14 @@ export default function SettingsPage() {
         bot_token: telegramConfig.bot_token,
         chat_id: telegramConfig.chat_id,
       });
+      const hasPartialErrors = Boolean(res.errors && res.errors.length > 0);
       setTelegramTestResult({
-        success: res.success,
-        message: res.success
+        success: res.success && !hasPartialErrors,
+        message: hasPartialErrors
+          ? `${res.summary || "ส่งสำเร็จบางช่องทาง"} — ช่องทางที่มีปัญหา: ${res.errors.join(" | ")}`
+          : res.success
           ? `ส่งการแจ้งเตือนสำเร็จ (${res.summary})`
-          : `ไม่สามารถส่งการแจ้งเตือนได้: ${res.errors?.join(", ") || res.error || "เกิดข้อผิดพลาด"}`,
+          : `ไม่สามารถส่งการแจ้งเตือนได้: ${res.error || "เกิดข้อผิดพลาด"}`,
       });
       if (res.health) {
         setLiveHealth(res.health);
@@ -877,8 +880,8 @@ export default function SettingsPage() {
                 placeholder="เช่น -1001234567890 หรือหมายเลขแชทกลุ่ม"
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
               />
-              <p className="text-[11px] text-slate-500 mt-1">
-                หมายเลขห้องแชทกลุ่ม IT/Security สำหรับรับรายงานสุขภาพระบบและการระงับสิทธิ์อัตโนมัติ
+              <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                ห้องแชทกลุ่ม IT/Security (รองรับ Supergroup <code>-100...</code>, Forum Topic <code>-100...:topic_id</code> และคั่นหลายห้องด้วยจุลภาค <code>,</code>) — อย่าลืมเพิ่ม Bot เข้ากลุ่มและอนุญาตสิทธิ์ส่งข้อความ
               </p>
             </div>
 

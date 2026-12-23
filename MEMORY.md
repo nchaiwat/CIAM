@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-23  
 
-**Version:** 2.20.0 (Sprint 89: Security Framework v2.20.0 — Admin-Only Settings, Windows-Aligned Event IDs, Expandable Audit Log Explorer, Centralized Spoke Log Ingestion & External SIEM Forwarding)  
+**Version:** 2.20.1 (Sprint 89.1: Telegram Group Auto-Migration, Topic Support & Per-Channel Diagnostics)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

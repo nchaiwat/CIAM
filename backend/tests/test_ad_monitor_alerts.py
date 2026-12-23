@@ -166,3 +166,137 @@ def test_api_test_ad_alerts_and_check_now():
     )
     assert res_reset.status_code == 200
     assert res_reset.json()["ad_monitor"]["check_interval_seconds"] == 60
+
+
+@pytest.mark.anyio
+async def test_telegram_group_topic_migration_and_partial_failure_diagnostics():
+    """Verify Topic thread_id parsing, Supergroup auto-migration retry, and PARTIAL_FAILED audit details."""
+    import json
+    from unittest.mock import MagicMock
+    from app.models.audit import IamAuditLog
+    from app.services.telegram_service import (
+        _parse_chat_target,
+        _split_chat_ids,
+        send_health_report,
+        send_telegram_message,
+    )
+
+    assert _parse_chat_target("123456") == ("123456", None)
+    assert _parse_chat_target("-1001234567890") == ("-1001234567890", None)
+    assert _parse_chat_target("-1001234567890:42") == ("-1001234567890", 42)
+    assert _parse_chat_target("-1001234567890/7") == ("-1001234567890", 7)
+    assert _split_chat_ids("-100111, -100222:5\n-100111") == ["-100111", "-100222:5"]
+
+    # Supergroup migrate_to_chat_id auto-retry test inside send_telegram_message
+    resp_migrate = MagicMock(
+        status_code=400,
+        text='{"ok":false,"description":"Bad Request: group chat was upgraded to a supergroup chat","parameters":{"migrate_to_chat_id":-100999888777}}',
+    )
+    resp_migrate.json.return_value = {
+        "ok": False,
+        "description": "Bad Request: group chat was upgraded to a supergroup chat",
+        "parameters": {"migrate_to_chat_id": -100999888777},
+    }
+    resp_ok = MagicMock(status_code=200, text='{"ok":true}')
+    resp_ok.json.return_value = {"ok": True}
+
+    posted_payloads = []
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None):
+            posted_payloads.append(dict(json or {}))
+            return resp_migrate if len(posted_payloads) == 1 else resp_ok
+
+    with patch("app.services.telegram_service.httpx.AsyncClient", _FakeClient):
+        ok, msg = await send_telegram_message("fake-token", "-444555:9", "hello")
+        assert ok is True
+        assert "auto-migrated to -100999888777" in msg
+        assert posted_payloads[0]["chat_id"] == "-444555"
+        assert posted_payloads[0]["message_thread_id"] == 9
+        assert posted_payloads[1]["chat_id"] == "-100999888777"
+        assert posted_payloads[1]["message_thread_id"] == 9
+
+    # Partial failure (1/2) persists PARTIAL_FAILED + per-channel error details + auto-updates migrated chat_id
+    db = SessionLocal()
+    orig_setting = None
+    orig_val = None
+    try:
+        orig_setting = db.query(SystemSetting).filter_by(setting_key="health_monitor_schedule").first()
+        if orig_setting and isinstance(orig_setting.setting_value, dict):
+            orig_val = dict(orig_setting.setting_value)
+            orig_setting.setting_value = {
+                **orig_val,
+                "bot_token": "fake-token",
+                "chat_id": "-444555, -100bad",
+                "notify_admins_enabled": False,
+            }
+        else:
+            db.add(SystemSetting(
+                setting_key="health_monitor_schedule",
+                setting_value={
+                    "bot_token": "fake-token",
+                    "chat_id": "-444555, -100bad",
+                    "notify_admins_enabled": False,
+                },
+                description="test",
+            ))
+        db.commit()
+
+        async def _fake_send(bot_token, chat_id, text, parse_mode="HTML"):
+            if chat_id == "-444555":
+                return True, "Success (auto-migrated to -100999888777)"
+            return False, "Telegram API Error (HTTP 400): Bad Request: chat not found"
+
+        with patch("app.services.telegram_service.send_telegram_message", side_effect=_fake_send), \
+             patch("app.services.telegram_service.check_full_system_health", new_callable=AsyncMock) as mock_sys_health:
+            mock_sys_health.return_value = {
+                "timestamp_bkk": "2026-12-23 09:15:00",
+                "all_healthy": True,
+                "database": {"is_connected": True, "latency_ms": 2},
+                "ad_sync_agent": {"is_online": True, "online_count": 1, "total_count": 1, "cluster_status": "ONLINE", "servers": []},
+                "sap_b1": {"is_online": True, "latency_ms": 10, "message": "OK", "base_url": "https://sapb1.waapps.net"},
+                "connected_apps": {"online": 1, "total": 1},
+            }
+            res = await send_health_report(db, triggered_by="UNIT_TEST_PARTIAL")
+
+        assert res["success"] is True
+        assert res["partial_failed"] is True
+        assert res["success_deliveries"] == 1
+        assert res["recipients_count"] == 2
+        assert any("-100bad" in e and "chat not found" in e for e in res["errors"])
+
+        audit_row = (
+            db.query(IamAuditLog)
+            .filter(IamAuditLog.action_type == "TELEGRAM_HEALTH_ALERT", IamAuditLog.execution_mode == "UNIT_TEST_PARTIAL")
+            .order_by(IamAuditLog.id.desc())
+            .first()
+        )
+        assert audit_row is not None
+        assert audit_row.status == "PARTIAL_FAILED"
+        parsed = json.loads(audit_row.details)
+        assert parsed["failed_deliveries"] == 1
+        assert parsed["deliveries"][1]["chat_id"] == "-100bad"
+        assert "chat not found" in parsed["deliveries"][1]["message"]
+
+        # Verify auto-migrated chat_id persisted in DB
+        refreshed = db.query(SystemSetting).filter_by(setting_key="health_monitor_schedule").first()
+        assert "-100999888777" in refreshed.setting_value["chat_id"]
+        assert "-444555" not in refreshed.setting_value["chat_id"]
+    finally:
+        db.query(IamAuditLog).filter(IamAuditLog.execution_mode == "UNIT_TEST_PARTIAL").delete(synchronize_session=False)
+        row = db.query(SystemSetting).filter_by(setting_key="health_monitor_schedule").first()
+        if orig_val is not None and row is not None:
+            row.setting_value = orig_val
+        elif orig_val is None and row is not None:
+            db.delete(row)
+        db.commit()
+        db.close()

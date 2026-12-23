@@ -74,3 +74,4 @@
 - `backend/app/api/v1/agent.py`: เพิ่มฟิลด์ `logs[]` (optional) ใน `POST /api/v1/agent/heartbeat` สำหรับ Mode C
 - `frontend/src/app/audit-logs/page.tsx`: Expandable Audit Log Explorer พร้อม KPI Strip, Source/Event ID/Severity/Date Filters, Quick Event ID Pills, Copy JSON/CEF, Fullscreen Modal และ Pagination
 - `frontend/src/components/settings/SiemForwardingCard.tsx`: การ์ดตั้งค่าและทดสอบ External SIEM Forwarding ใน `/settings`
+- `backend/app/services/telegram_service.py`: รองรับ Group/Supergroup auto-migration (`migrate_to_chat_id` retry + persist `-100...`), Forum Topic (`<chat_id>:<thread_id>` / `<chat_id>/<thread_id>`), หลาย Chat ID คั่นด้วยจุลภาค, สถานะ `PARTIAL_FAILED` และบันทึก `details.deliveries[]`/`errors[]` รายช่องทางใน `IamAuditLog` (`TELEGRAM_HEALTH_ALERT`, `TELEGRAM_AD_*`, `TELEGRAM_SAP_*`)
