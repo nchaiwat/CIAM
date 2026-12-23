@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 21:30 ICT)  
+> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 21:58 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,7 +8,7 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: `test_humansoft_sync` 4/4 passed; full suite 167/172 prior to test helper fix (4 HumanSoft fixed & verified; 1 unrelated pre-existing stale SQLite top-5 IP row in `test_threat_detection`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Test Integrity:** Backend Pytest: Targeted 33/33 passed (`test_humansoft_sync`, `test_hr_offboarding`, `test_blueprint`, `test_daily_email_digest`, `test_security_framework_v220`; full suite 167/172 prior to test helper fix — 4 HumanSoft fixed & verified, 1 unrelated pre-existing stale SQLite top-5 IP row in `test_threat_detection`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
 > **Git Status:** Production Ready — Sprint 91 (HumanSoft Open API Shadow Read-Only HR Sync & Pending Disable / New Hire Watchtower)
 
 ---
@@ -2201,11 +2201,12 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 23 ธันวาคม 2026 (Local Time: 21:30 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–91 — Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505`, Daily Digest fix และ HumanSoft Open API Shadow Read-Only HR Sync) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 23 ธันวาคม 2026 (Local Time: 21:58 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–91 `9bbfc13` — Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505`, Daily Digest fix และ HumanSoft Open API Shadow Read-Only HR Sync) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `9bbfc13` — `feat(hr-sync): add HumanSoft Open API shadow read-only HR sync and pending disable/new hire watchtower` (Sprint 91)
   - `4675268` — `fix(digest): include CREATE_APP and ASSIGN_SPOKE_ACCESS in 24h daily email changes` (Sprint 90.1)
   - `4ab610e` — `feat(threat-detection): add suspicious log pattern engine (Event 5505) with Telegram alerts and daily digest summary` (Sprint 90)
   - `ff73978` — `feat(telegram,audit-ui): add group chat ID discovery helper and make audit logs fully responsive` (Sprint 89.2)
@@ -2227,31 +2228,36 @@ docker compose up -d api web
   - **QMS (`D:\Python\Qms\QMS`, branch `Sec1-new`):** เพิ่ม `auth_method` + `launch_origin` ใน JWT และ `sso_launch_origin` ฝั่ง Client (`node --test test/phase6V215Compliance.test.js` ผ่าน 8/8, `vite build` ผ่าน)
   - **PettyCash (`D:\Python\Pettycash`, branch `Sec1`):** อัปเกรด `v2.19.0` Entry-Origin-Aware Logout (`manage.py test` ผ่าน 70/70)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 89–90.1 Verification):**
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 89–91 Verification):**
   - **Central-IAM Backend Test Suite:**
     - Full suite หลัง Sprint 89 (`e051a22`): ผ่านครบถ้วน **162/162 tests (100% Passed)**
     - Targeted suite หลัง Sprint 90 (`4ab610e`): **29/29 passed** (`test_threat_detection`, `test_daily_email_digest`, `test_security_framework_v220`, `test_ad_monitor_alerts`)
     - Targeted suite หลัง Sprint 90.1 (`4675268`): **22/22 passed** (`test_daily_email_digest`, `test_security_framework_v220`)
+    - Targeted suite หลัง Sprint 91 (`9bbfc13`): **33/33 passed** (`test_humansoft_sync`, `test_hr_offboarding`, `test_blueprint`, `test_daily_email_digest`, `test_security_framework_v220`; Full run ก่อนแก้ test helper 167/172 — เหลือ 1 รายการไม่เกี่ยวข้องใน `test_threat_detection.py` จากข้อมูล IP เก่า 5 แถวค้างใน SQLite ทดสอบ)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Central-IAM (`4675268` — `api` & `web`) บน VPS (`/var/www/Ciam`):**
-   - Rebuild และ Restart ทั้ง **`api`** และ **`web`** เพื่อเปิดใช้งาน Sprint 89–90.1 ครบชุด (Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505` และ Daily Digest `CREATE_APP` / `ASSIGN_SPOKE_ACCESS` fix)
+1. **Deploy Central-IAM (`9bbfc13` — `api` & `web`) บน VPS (`/var/www/Ciam`):**
+   - Rebuild และ Restart ทั้ง **`api`** และ **`web`** เพื่อเปิดใช้งาน Sprint 89–91 ครบชุด (Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505`, Daily Digest `CREATE_APP` / `ASSIGN_SPOKE_ACCESS` fix และ HumanSoft Open API Shadow Read-Only HR Sync)
    - *หมายเหตุ:* คง External SIEM Destination แบบ **Single-Destination** ตามที่ผู้ใช้เลือกไว้ (ไม่เพิ่ม Multi-Channel SIEM)
-2. **ตั้งค่า Telegram Group & ทดสอบ Threat Alert / Daily Digest:**
+2. **ตั้งค่าและทดสอบ HumanSoft Open API (Shadow Read-Only — Phase 1):**
+   - เมื่อ HR ออก API Key `WA-CIAM-EmployeeSync` (สิทธิ์ **`employee:read:basic`** เท่านั้น) ให้เข้าไปที่ **`/settings#humansoft-sync`** (Admin-Only) → วาง Key → กด **`ทดสอบเชื่อมต่อ & ค้นหา Company ID`** → ยืนยัน `company_id` แบบ Raw กับ HR
+   - เปิด Kill Switch แล้วทดสอบกด **`ซิงก์ HumanSoft ทันที (Read-Only)`** ก่อน → ตรวจสอบแท็บ `api_pending` และ `api_new_hires` ใน **`/offboarding?tab=hr`** และกดยืนยันผูก 3-Key (`company_id` + `hr_external_id` + `employee_code`)
+   - เมื่อข้อมูลตรงและนิ่งแล้วค่อยเปิด Schedule **`08:00, 16:00` (ICT)** โดยยังคงโหมด **`SHADOW_NOTIFY_ONLY`** (ไม่ Auto-Disable AD/Spoke)
+3. **ตั้งค่า Telegram Group & ทดสอบ Threat Alert / Daily Digest:**
    - กดปุ่ม `🔍 ค้นหา Group Chat ID จาก Bot` ในหน้า `/settings` เพื่อแก้เคส Group Chat ID `-4761617458` (`chat not found`) แล้วยืนยันส่งสำเร็จ **`2/2` ช่องทาง**
    - ทดสอบส่งแจ้งเตือนจาก `ThreatDetectionCard` ใน `/settings` และทดสอบส่ง Daily Digest รอบถัดไปเพื่อยืนยันว่าแสดงรายการสร้าง Spoke/มอบสิทธิ์ (`CREATE_APP`, `ASSIGN_SPOKE_ACCESS`) และหมวด Threat Summary ถูกต้อง
-3. **ตรวจสอบ AD2 Failover & Security Follow-ups:**
+4. **ตรวจสอบ AD2 Failover & Security Follow-ups:**
    - ยืนยันการแก้ `index.js` + `registry.json` (`127.0.0.1` / forwarded IP) บนเครื่อง AD2 โดยทดสอบปิด AD1 อีกรอบและล็อกอินผ่าน AD2 (`:3101`)
    - เปลี่ยนรหัสผ่าน AD ของบัญชีที่เผลอแสดงในภาพแคปหน้าจอระหว่างทดสอบ
    - ตรวจสอบเหตุการณ์ `AD_SYNC_MASS_DISABLE_BLOCKED` (`ACTIVE_DIRECTORY_ALL`) ที่พบรอบ `21/12 04:00` และ `23/12 04:00` ใน Daily Digest เพื่อยืนยันสาเหตุที่ AD Gateway รายงานบัญชีถูกปิดจำนวนมาก
-4. **Rollout Spoke Security Framework `v2.20.0` (และ `v2.19.0` ที่ค้างอยู่):**
+5. **Rollout Spoke Security Framework `v2.20.0` (และ `v2.19.0` ที่ค้างอยู่):**
    - อัปเกรดระบบลูก (**IRM**, **APEX**, **QMS**, **PettyCash**, **EPCS**, **MTPulse**, **QOL**, **FleetSys**) ให้ซ่อนเมนู Settings สำหรับ non-Admin และส่ง Security Audit Logs (Event IDs) รวมศูนย์มาที่ CIAM (`POST /api/v1/logs/ingest` หรือ Mode C `logs[]`)
    - Deploy **IRM** (`1fb5f0d` — `irm-backend`, `irm-frontend`) และ Commit/Push/Deploy Branch ที่ค้างอยู่ของ **APEX** (`feat/sec-account-expiry-2fa`), **QMS** (`Sec1-new`), และ **PettyCash** (`Sec1`)
-5. **Pending Verifications & Ongoing Infra Roadmap:**
+6. **Pending Verifications & Ongoing Infra Roadmap:**
    - กด Re-sync `SAP_B1` 1 รอบเพื่อยืนยัน Sprint 88 (`dc1a24c`) ว่าบัญชีรอง (`Duanghathai.P`, `Nattcha.S`) กลับมาครบถ้วนและไม่มี False-Positive ใน Daily Digest
    - ทดสอบ **Face ID / Passkey** บน iPhone PWA (Sprint 87) บน Production VPS
    - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจาก Edit Modal ใน `frontend/src/app/applications/page.tsx` (ตามหลัก Single Source of Truth) หรือทำ Push/Pull Policy ลง Spoke จริง
