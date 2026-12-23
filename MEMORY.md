@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-23  
 
-**Version:** 2.20.1 (Sprint 89.1: Telegram Group Auto-Migration, Topic Support & Per-Channel Diagnostics)  
+**Version:** 2.20.2 (Sprint 89.2: Telegram Group Chat ID Discovery & Fully Responsive Audit Logs)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

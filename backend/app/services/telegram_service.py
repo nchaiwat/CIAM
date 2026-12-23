@@ -1618,3 +1618,129 @@ async def trigger_test_sap_alert(
         "recipients_delivered": count,
         "alert_type": alert_type
     }
+
+
+async def discover_telegram_chats(
+    db: Session,
+    custom_bot_token: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Query Telegram Bot API (getMe + getUpdates) to help Admins discover valid Group /
+    Supergroup / Channel / Forum Topic Chat IDs that this exact bot has joined.
+    """
+    config = get_health_monitor_config(db)
+    bot_token = (custom_bot_token or config.get("bot_token") or getattr(settings, "TELEGRAM_BOT_TOKEN", "")).strip()
+    if not bot_token:
+        return {
+            "success": False,
+            "error": "กรุณาระบุ Telegram Bot Token ก่อนค้นหา Group Chat ID",
+            "bot_username": None,
+            "bot_name": None,
+            "bot_id": None,
+            "chats": [],
+        }
+
+    base_url = f"https://api.telegram.org/bot{bot_token}"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            me_res = await client.get(f"{base_url}/getMe")
+            me_data = me_res.json() if me_res.text else {}
+            if me_res.status_code != 200 or not me_data.get("ok"):
+                err_desc = me_data.get("description", (me_res.text or "")[:150])
+                return {
+                    "success": False,
+                    "error": f"ไม่สามารถตรวจสอบ Bot Token ได้ (HTTP {me_res.status_code}): {err_desc}",
+                    "bot_username": None,
+                    "bot_name": None,
+                    "bot_id": None,
+                    "chats": [],
+                }
+            bot_info = me_data.get("result") or {}
+            bot_username = bot_info.get("username")
+            bot_name = bot_info.get("first_name")
+            bot_id = bot_info.get("id")
+
+            upd_res = await client.get(f"{base_url}/getUpdates", params={"limit": 50})
+            upd_data = upd_res.json() if upd_res.text else {}
+            if upd_res.status_code == 409:
+                return {
+                    "success": False,
+                    "error": "Bot นี้มีการตั้งค่า Webhook ไว้จึงไม่สามารถดึง getUpdates ได้ กรุณาใช้ @userinfobot หรือปิด Webhook ชั่วคราวเพื่อดู Group Chat ID",
+                    "bot_username": bot_username,
+                    "bot_name": bot_name,
+                    "bot_id": bot_id,
+                    "chats": [],
+                }
+            if upd_res.status_code != 200 or not upd_data.get("ok"):
+                err_desc = upd_data.get("description", (upd_res.text or "")[:150])
+                return {
+                    "success": False,
+                    "error": f"ดึงรายการแชทล่าสุดจาก Telegram ไม่สำเร็จ (HTTP {upd_res.status_code}): {err_desc}",
+                    "bot_username": bot_username,
+                    "bot_name": bot_name,
+                    "bot_id": bot_id,
+                    "chats": [],
+                }
+
+            updates = upd_data.get("result") or []
+            seen: Dict[str, Dict[str, Any]] = {}
+            for upd in updates:
+                if not isinstance(upd, dict):
+                    continue
+                for key in ("message", "edited_message", "channel_post", "my_chat_member", "chat_member"):
+                    obj = upd.get(key)
+                    if not isinstance(obj, dict):
+                        continue
+                    chat = obj.get("chat")
+                    if not isinstance(chat, dict) or chat.get("id") is None:
+                        continue
+                    raw_chat_id = str(obj.get("migrate_to_chat_id") or chat.get("id"))
+                    chat_type = str(chat.get("type") or "unknown").lower()
+                    if obj.get("migrate_to_chat_id"):
+                        chat_type = "supergroup"
+                    title = (
+                        chat.get("title")
+                        or " ".join(
+                            p for p in (chat.get("first_name"), chat.get("last_name")) if p
+                        ).strip()
+                        or chat.get("username")
+                        or raw_chat_id
+                    )
+                    thread_id = obj.get("message_thread_id") if obj.get("is_topic_message") else None
+                    suggested = f"{raw_chat_id}:{thread_id}" if thread_id else raw_chat_id
+                    dedupe_key = suggested
+                    seen[dedupe_key] = {
+                        "chat_id": raw_chat_id,
+                        "title": str(title),
+                        "type": chat_type,
+                        "username": chat.get("username"),
+                        "thread_id": int(thread_id) if thread_id else None,
+                        "suggested_target": suggested,
+                    }
+
+            type_order = {"supergroup": 0, "group": 1, "channel": 2, "private": 3}
+            chats = sorted(
+                seen.values(),
+                key=lambda c: (type_order.get(c["type"], 9), c["title"].lower()),
+            )
+            return {
+                "success": True,
+                "bot_username": bot_username,
+                "bot_name": bot_name,
+                "bot_id": bot_id,
+                "chats": chats,
+                "message": (
+                    f"พบ {len(chats)} ห้องแชทล่าสุดจาก @{bot_username}"
+                    if chats
+                    else f"ยังไม่พบข้อความหรือกลุ่มล่าสุดของ @{bot_username} กรุณาเพิ่ม @{bot_username} เข้ากลุ่ม แล้วพิมพ์ข้อความ 1 ครั้งในกลุ่มแล้วกดค้นหาอีกครั้ง"
+                ),
+            }
+    except Exception as exc:
+        return {
+            "success": False,
+            "error": f"ไม่สามารถเชื่อมต่อ Telegram API ได้: {str(exc)[:180]}",
+            "bot_username": None,
+            "bot_name": None,
+            "bot_id": None,
+            "chats": [],
+        }

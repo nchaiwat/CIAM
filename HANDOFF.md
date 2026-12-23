@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 09:15 ICT)  
+> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 09:21 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: Targeted Telegram/AD/SAP 14/14 passed (prior full suite 162/162 passed), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 89.1 (Telegram Group Auto-Migration, Topic Support & Per-Channel Diagnostics)
+> **Test Integrity:** Backend Pytest: Targeted 9/9 passed (prior full suite 162/162 passed), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 89.2 (Telegram Group Chat ID Discovery & Fully Responsive Audit Logs)
 
 ---
 
@@ -17,6 +17,12 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0ac. **Telegram Group Chat ID Discovery & Fully Responsive Audit Logs (Sprint 89.2):**
+   - **1. Telegram Group Discovery (`telegram_service.py`, `dashboard.py`, `api.ts`, `settings/page.tsx`):**
+     - เพิ่ม `discover_telegram_chats` และ Admin-only endpoint `POST /api/v1/dashboard/health-monitor/discover-chats` เรียก Telegram `getMe` + `getUpdates` แสดง `@bot_username` และรายการกลุ่ม/Supergroup/Topic/Chat ID จริงที่ Bot เข้าร่วมแล้ว พร้อมปุ่ม **`🔍 ค้นหา Group Chat ID จาก Bot`** และ **`เลือกใช้ ID นี้`** บนหน้า `/settings`
+   - **2. Fully Responsive `/audit-logs` & Telegram Delivery Card (`AppShell.tsx`, `audit-logs/page.tsx`):**
+     - เพิ่ม `min-w-0 overflow-x-hidden` ใน `AppShell.tsx`, แยกมุมมอง Card แบบ Expandable บนมือถือ/แท็บเล็ต (`lg:hidden`) กับ Table `table-fixed` กระชับบน Desktop (`lg+`) ไม่ล้นขอบขวา, Wrap บรรทัด `SIEM CEF:`, ปรับ Filter grid เป็น `sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6`, และเพิ่มการ์ด **ผลการจัดส่ง Telegram รายช่องทาง**
+   - **3. การตรวจสอบ:** เพิ่ม `test_discover_telegram_chats_and_admin_only_rbac` ใน [test_ad_monitor_alerts.py](file:///d:/Python/Central-IAM/backend/tests/test_ad_monitor_alerts.py) — Targeted Pytest **9/9 passed**, Frontend `npx tsc --noEmit` **0 errors**
 0ab. **Telegram Group Delivery Hardening, Supergroup Auto-Migration & Per-Channel Diagnostics (Sprint 89.1):**
    - **ปัญหา:** แจ้งเตือน Telegram แสดง `ส่งแจ้งเตือนสำเร็จ 1/2 ช่องทาง` พร้อมสถานะ `SUCCESS` โดยไม่บันทึกว่าช่องทางใด (Group Chat ID vs Admin DM) ล้มเหลวหรือ Error อะไรจาก Telegram API
    - **การแก้ไข:**

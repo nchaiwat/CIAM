@@ -151,7 +151,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content Area */}
       <div
-        className={`flex-1 flex flex-col min-h-screen transition-all duration-300 ease-in-out ${
+        className={`flex-1 min-w-0 overflow-x-hidden flex flex-col min-h-screen transition-all duration-300 ease-in-out ${
           collapsed ? "lg:pl-20" : "lg:pl-64"
         }`}
       >

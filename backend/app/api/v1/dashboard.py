@@ -182,7 +182,8 @@ from app.services.telegram_service import (
     get_sap_monitor_status,
     save_sap_monitor_config,
     check_and_notify_sap_status,
-    trigger_test_sap_alert
+    trigger_test_sap_alert,
+    discover_telegram_chats,
 )
 
 class HealthMonitorUpdateRequest(BaseModel):
@@ -326,6 +327,17 @@ async def trigger_test_health_alert(
         custom_chat_id=c_id
     )
     return result
+
+
+@router.post("/health-monitor/discover-chats")
+async def discover_telegram_group_chats(
+    payload: Optional[HealthMonitorTestRequest] = None,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(require_system_admin),
+):
+    """Discover Group / Supergroup / Channel / Topic Chat IDs accessible to the configured Telegram Bot."""
+    bot_tok = payload.bot_token if payload and payload.bot_token else None
+    return await discover_telegram_chats(db=db, custom_bot_token=bot_tok)
 
 
 @router.post("/health-monitor/test-ad-alert")

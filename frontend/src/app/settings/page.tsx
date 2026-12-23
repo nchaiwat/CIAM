@@ -54,6 +54,7 @@ import {
   AdGatewayServer,
   AdGatewayPingResult,
   WebPushConfig,
+  TelegramDiscoverChatsResponse,
 } from "@/lib/api";
 import {
   getExistingPushSubscription,
@@ -89,6 +90,8 @@ export default function SettingsPage() {
     success: boolean;
     message: string;
   } | null>(null);
+  const [discoveringChats, setDiscoveringChats] = useState(false);
+  const [discoveredChatsResult, setDiscoveredChatsResult] = useState<TelegramDiscoverChatsResponse | null>(null);
 
   // Real-Time AD Monitor State
   const [adMonitor, setAdMonitor] = useState<AdMonitorState | null>(null);
@@ -571,6 +574,28 @@ export default function SettingsPage() {
     }
   };
 
+  const handleDiscoverTelegramChats = async () => {
+    try {
+      setDiscoveringChats(true);
+      setDiscoveredChatsResult(null);
+      const res = await ciamApi.discoverTelegramChats({
+        bot_token: telegramConfig.bot_token || undefined,
+      });
+      setDiscoveredChatsResult(res);
+    } catch (err: any) {
+      setDiscoveredChatsResult({
+        success: false,
+        bot_username: null,
+        bot_name: null,
+        bot_id: null,
+        chats: [],
+        error: err?.message || "ไม่สามารถค้นหา Group Chat ID จาก Telegram ได้",
+      });
+    } finally {
+      setDiscoveringChats(false);
+    }
+  };
+
   const handleTestAdAlert = async (type: "OFFLINE_IMMEDIATE" | "OFFLINE_REMINDER" | "ONLINE_RECOVERED") => {
     try {
       setAdTestLoading(true);
@@ -868,9 +893,20 @@ export default function SettingsPage() {
 
             {/* Group Chat ID */}
             <div>
-              <label className="block text-xs font-bold text-slate-800 mb-1">
-                Group Chat ID สำหรับ Alert กลาง <span className="text-rose-500">*</span>
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-bold text-slate-800">
+                  Group Chat ID สำหรับ Alert กลาง <span className="text-rose-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleDiscoverTelegramChats}
+                  disabled={discoveringChats}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${discoveringChats ? "animate-spin" : ""}`} />
+                  <span>{discoveringChats ? "กำลังค้นหา..." : "🔍 ค้นหา Group Chat ID จาก Bot"}</span>
+                </button>
+              </div>
               <input
                 type="text"
                 value={telegramConfig.chat_id || ""}
@@ -883,6 +919,71 @@ export default function SettingsPage() {
               <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
                 ห้องแชทกลุ่ม IT/Security (รองรับ Supergroup <code>-100...</code>, Forum Topic <code>-100...:topic_id</code> และคั่นหลายห้องด้วยจุลภาค <code>,</code>) — อย่าลืมเพิ่ม Bot เข้ากลุ่มและอนุญาตสิทธิ์ส่งข้อความ
               </p>
+
+              {/* Discovered Telegram Chats Helper */}
+              {discoveredChatsResult && (
+                <div
+                  className={`mt-2 p-3 rounded-lg border text-[11px] space-y-2 ${
+                    discoveredChatsResult.success
+                      ? "bg-sky-50 border-sky-200 text-slate-800"
+                      : "bg-rose-50 border-rose-200 text-rose-900"
+                  }`}
+                >
+                  {discoveredChatsResult.bot_username && (
+                    <div className="font-bold text-slate-900">
+                      🤖 Bot ที่ใช้งาน:{" "}
+                      <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-blue-700">
+                        @{discoveredChatsResult.bot_username}
+                      </code>
+                      {discoveredChatsResult.bot_name ? ` (${discoveredChatsResult.bot_name})` : ""}
+                    </div>
+                  )}
+                  {discoveredChatsResult.error ? (
+                    <div className="font-medium">{discoveredChatsResult.error}</div>
+                  ) : discoveredChatsResult.chats.length === 0 ? (
+                    <div className="space-y-1 text-slate-700">
+                      <div className="font-bold text-amber-800">{discoveredChatsResult.message}</div>
+                      <ol className="list-decimal list-inside space-y-0.5">
+                        <li>เพิ่ม <strong>@{discoveredChatsResult.bot_username}</strong> เข้าไปในกลุ่ม Telegram ที่ต้องการ</li>
+                        <li>พิมพ์ข้อความ 1 ครั้งในกลุ่มนั้น (เช่น <code>/start</code> หรือ <code>hello</code>)</li>
+                        <li>กดปุ่ม <strong>ค้นหา Group Chat ID จาก Bot</strong> อีกครั้ง แล้วกดเลือก ID ที่ระบบแสดงให้</li>
+                      </ol>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <div className="font-bold text-emerald-800">{discoveredChatsResult.message}:</div>
+                      {discoveredChatsResult.chats.map((c) => (
+                        <div
+                          key={c.suggested_target}
+                          className="flex flex-wrap items-center justify-between gap-2 p-2 rounded bg-white border border-slate-200"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-900">{c.title}</span>{" "}
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 text-slate-600 border border-slate-200 uppercase">
+                              {c.type}
+                            </span>
+                            {c.thread_id && (
+                              <span className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                Topic #{c.thread_id}
+                              </span>
+                            )}
+                            <div className="font-mono text-[11px] text-blue-700">{c.suggested_target}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTelegramConfig((prev) => ({ ...prev, chat_id: c.suggested_target }))
+                            }
+                            className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                          >
+                            เลือกใช้ ID นี้
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Settings Row */}

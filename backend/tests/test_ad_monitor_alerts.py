@@ -300,3 +300,93 @@ async def test_telegram_group_topic_migration_and_partial_failure_diagnostics():
             db.delete(row)
         db.commit()
         db.close()
+
+
+@pytest.mark.anyio
+async def test_discover_telegram_chats_and_admin_only_rbac():
+    """Verify Telegram Group/Topic discovery helper and Admin-only RBAC on discover-chats endpoint."""
+    from unittest.mock import MagicMock
+    from app.core.security import create_access_token, hash_password
+    from app.models.user import AdminUser
+    from app.services.telegram_service import discover_telegram_chats
+
+    me_resp = MagicMock(status_code=200, text='{"ok":true}')
+    me_resp.json.return_value = {
+        "ok": True,
+        "result": {"id": 123, "username": "WindowAsiaCIAMBot", "first_name": "CIAM Alert"},
+    }
+    upd_resp = MagicMock(status_code=200, text='{"ok":true}')
+    upd_resp.json.return_value = {
+        "ok": True,
+        "result": [
+            {
+                "update_id": 1,
+                "message": {
+                    "chat": {"id": 7656347433, "type": "private", "first_name": "Chaiwat"},
+                },
+            },
+            {
+                "update_id": 2,
+                "my_chat_member": {
+                    "chat": {"id": -1009876543210, "type": "supergroup", "title": "IT Security Alerts"},
+                },
+            },
+            {
+                "update_id": 3,
+                "message": {
+                    "chat": {"id": -1009876543210, "type": "supergroup", "title": "IT Security Alerts"},
+                    "is_topic_message": True,
+                    "message_thread_id": 15,
+                },
+            },
+        ],
+    }
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None):
+            return me_resp if url.endswith("/getMe") else upd_resp
+
+    db = SessionLocal()
+    auditor_uname = "tg_disc_auditor_tmp"
+    try:
+        with patch("app.services.telegram_service.httpx.AsyncClient", _FakeClient):
+            result = await discover_telegram_chats(db, custom_bot_token="fake-bot-tok")
+        assert result["success"] is True
+        assert result["bot_username"] == "WindowAsiaCIAMBot"
+        targets = [c["suggested_target"] for c in result["chats"]]
+        assert "-1009876543210" in targets
+        assert "-1009876543210:15" in targets
+        assert "7656347433" in targets
+        # Supergroups sorted before private chats
+        assert result["chats"][0]["type"] == "supergroup"
+        assert result["chats"][-1]["type"] == "private"
+
+        # RBAC check: AUDITOR receives 403 on discover-chats
+        db.add(
+            AdminUser(
+                username=auditor_uname,
+                hashed_password=hash_password("TestPass!2026"),
+                full_name="Auditor Temp",
+                role="AUDITOR",
+                is_active=True,
+            )
+        )
+        db.commit()
+        auditor_hdrs = {"Authorization": f"Bearer {create_access_token(auditor_uname)}"}
+        r_denied = client.post("/api/v1/dashboard/health-monitor/discover-chats", json={}, headers=auditor_hdrs)
+        assert r_denied.status_code == 403
+    finally:
+        row = db.query(AdminUser).filter(AdminUser.username == auditor_uname).first()
+        if row:
+            db.delete(row)
+            db.commit()
+        db.close()

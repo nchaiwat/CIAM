@@ -295,7 +295,7 @@ export default function AuditLogsPage() {
     const prettyJson = parsedDetails ? JSON.stringify(parsedDetails, null, 2) : log.details || "";
 
     return (
-      <div className="p-4 sm:p-5 bg-slate-50/95 border-t border-b-2 border-blue-200/80 space-y-4">
+      <div className="p-3 sm:p-4 lg:p-5 bg-slate-50/95 border-t border-b-2 border-blue-200/80 space-y-3.5 min-w-0 max-w-full overflow-hidden">
         {/* Top Action Bar inside Expanded Drawer */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -349,38 +349,38 @@ export default function AuditLogsPage() {
         </div>
 
         {/* Metadata Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <div className="bg-white p-2.5 rounded-lg border border-slate-200 min-w-0">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">ผู้ดำเนินการ (Actor)</span>
             <span className="font-mono font-bold text-slate-900 break-words">{log.actor_username}</span>
           </div>
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+          <div className="bg-white p-2.5 rounded-lg border border-slate-200 min-w-0">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">เป้าหมาย (Target)</span>
             <span className="font-mono font-bold text-blue-700 break-words">{log.target_username}</span>
           </div>
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+          <div className="bg-white p-2.5 rounded-lg border border-slate-200 min-w-0">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">IP Address</span>
             <span className="font-mono font-bold text-slate-900 break-words">{log.ip_address || "N/A"}</span>
           </div>
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+          <div className="bg-white p-2.5 rounded-lg border border-slate-200 min-w-0">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">หมวดหมู่ / โหมด</span>
-            <span className="font-mono font-bold text-slate-800">
+            <span className="font-mono font-bold text-slate-800 break-words">
               {log.event_category || "GENERAL"} • {log.execution_mode}
             </span>
           </div>
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+          <div className="bg-white p-2.5 rounded-lg border border-slate-200 min-w-0">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">ระบบที่ได้รับผล</span>
-            <span className="font-mono font-bold text-slate-800 uppercase">{log.affected_app_code || "ALL"}</span>
+            <span className="font-mono font-bold text-slate-800 uppercase break-words">{log.affected_app_code || "ALL"}</span>
           </div>
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+          <div className="bg-white p-2.5 rounded-lg border border-slate-200 min-w-0">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">การเปลี่ยนสถานะ</span>
-            <span className="font-mono font-bold text-slate-800">
+            <span className="font-mono font-bold text-slate-800 break-words">
               {log.previous_status || log.new_status
                 ? `${log.previous_status || "-"} → ${log.new_status || "-"}`
                 : "-"}
             </span>
           </div>
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200 col-span-2">
+          <div className="bg-white p-2.5 rounded-lg border border-slate-200 sm:col-span-2 min-w-0">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">User-Agent / Client</span>
             <span className="font-mono text-[11px] text-slate-700 break-all">{log.user_agent || "-"}</span>
           </div>
@@ -494,8 +494,42 @@ export default function AuditLogsPage() {
           </div>
         )}
 
+        {/* Smart Renderer: Telegram Per-Channel Deliveries */}
+        {Array.isArray(parsedDetails?.deliveries) && parsedDetails.deliveries.length > 0 && (
+          <div className="bg-white rounded-lg border border-sky-200 overflow-hidden">
+            <div className="px-3.5 py-2 bg-sky-50 border-b border-sky-200 flex items-center justify-between text-xs font-extrabold text-sky-950">
+              <span>ผลการจัดส่ง Telegram รายช่องทาง</span>
+              <span className="font-mono text-[11px]">
+                {parsedDetails.success_deliveries ?? 0}/{parsedDetails.recipients_count ?? parsedDetails.deliveries.length}
+              </span>
+            </div>
+            <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2">
+              {parsedDetails.deliveries.map((d: any, idx: number) => (
+                <div
+                  key={idx}
+                  className={`p-2.5 rounded border text-xs min-w-0 ${
+                    d.success ? "bg-emerald-50/70 border-emerald-200" : "bg-rose-50/80 border-rose-200"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-slate-900 break-all">Chat ID: {d.chat_id}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                        d.success ? "bg-emerald-200 text-emerald-950" : "bg-rose-200 text-rose-950"
+                      }`}
+                    >
+                      {d.success ? "สำเร็จ" : "ล้มเหลว"}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-700 mt-1 break-words">{d.message}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* CEF Preview line */}
-        <div className="bg-slate-900 text-sky-300 font-mono text-[10px] px-3 py-2 rounded-md overflow-x-auto whitespace-nowrap border border-slate-800">
+        <div className="bg-slate-900 text-sky-300 font-mono text-[10px] px-3 py-2 rounded-md whitespace-pre-wrap break-all border border-slate-800">
           <span className="text-slate-400 mr-2 font-bold">SIEM CEF:</span>
           {cefLine}
         </div>
@@ -504,7 +538,7 @@ export default function AuditLogsPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0 max-w-full">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3 border-b-2 border-slate-300">
         <div>
@@ -637,7 +671,7 @@ export default function AuditLogsPage() {
           </div>
 
           {/* Multi-dimension dropdowns */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2 min-w-0">
             {/* Source App (Spoke) */}
             <select
               value={sourceFilter}
@@ -645,7 +679,7 @@ export default function AuditLogsPage() {
                 setSourceFilter(e.target.value);
                 setPage(1);
               }}
-              className="px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+              className="w-full min-w-0 px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
               aria-label="แหล่งที่มาของ Log"
             >
               <option value="">ทุกแหล่งที่มา (CIAM + Spokes)</option>
@@ -663,7 +697,7 @@ export default function AuditLogsPage() {
                 setEventIdFilter(e.target.value);
                 setPage(1);
               }}
-              className="px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600 lg:col-span-2"
+              className="w-full min-w-0 px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600 xl:col-span-2"
               aria-label="รหัสเหตุการณ์ Event ID"
             >
               <option value="">ทุก Event ID (ทั้งหมด)</option>
@@ -685,7 +719,7 @@ export default function AuditLogsPage() {
                 setCategoryFilter(e.target.value);
                 setPage(1);
               }}
-              className="px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+              className="w-full min-w-0 px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
               aria-label="หมวดหมู่เหตุการณ์"
             >
               <option value="">ทุกหมวดหมู่</option>
@@ -703,7 +737,7 @@ export default function AuditLogsPage() {
                 setSeverityFilter(e.target.value);
                 setPage(1);
               }}
-              className="px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+              className="w-full min-w-0 px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
               aria-label="ระดับความรุนแรง"
             >
               <option value="">ทุกระดับความรุนแรง</option>
@@ -721,7 +755,7 @@ export default function AuditLogsPage() {
                 setStatusFilter(e.target.value);
                 setPage(1);
               }}
-              className="px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
+              className="w-full min-w-0 px-2.5 py-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600"
               aria-label="สถานะผลลัพธ์"
             >
               <option value="">ทุกสถานะ</option>
@@ -796,20 +830,115 @@ export default function AuditLogsPage() {
         </form>
       </div>
 
-      {/* Expandable Audit Table */}
-      <div className="bg-white rounded-lg border-2 border-slate-300 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-800">
+      {/* Expandable Audit List (Responsive: Cards on Mobile/Tablet, Compact Table on Desktop) */}
+      <div className="bg-white rounded-lg border-2 border-slate-300 shadow-sm overflow-hidden min-w-0 max-w-full">
+        {/* Mobile & Tablet Card View (< lg) */}
+        <div className="lg:hidden divide-y divide-slate-200">
+          {loading ? (
+            <div className="py-12 text-center text-slate-500 font-semibold text-sm">
+              กำลังโหลดประวัติการตรวจสอบ...
+            </div>
+          ) : logs.length === 0 ? (
+            <div className="py-12 text-center text-slate-500 font-semibold text-sm">
+              ไม่พบรายการประวัติที่ตรงตามเงื่อนไข
+            </div>
+          ) : (
+            logs.map((log) => {
+              const isExpanded = expandedIds.has(log.id);
+              const srcCode = (log.source_app_code || "CIAM").toUpperCase();
+              return (
+                <div key={log.id} className={isExpanded ? "bg-blue-50/40" : "bg-white"}>
+                  <div
+                    onClick={() => toggleExpandRow(log.id)}
+                    className="p-3.5 space-y-2 cursor-pointer hover:bg-blue-50/40 transition-colors"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isExpanded ? (
+                          <ChevronDown className="w-4 h-4 text-blue-700 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                        )}
+                        <span className="font-mono text-[11px] font-black px-1.5 py-0.5 rounded bg-slate-900 text-amber-300">
+                          {log.event_id ?? 5999}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${getSourceBadgeClass(
+                            srcCode
+                          )}`}
+                        >
+                          {srcCode}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${getSeverityBadgeClass(
+                            log.severity
+                          )}`}
+                        >
+                          {log.severity || "INFO"}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-extrabold border ${
+                          log.status === "SUCCESS" || log.status === "COMPLETED"
+                            ? "text-emerald-900 bg-emerald-100 border-emerald-300"
+                            : log.status === "QUEUED"
+                            ? "text-sky-900 bg-sky-100 border-sky-300"
+                            : "text-rose-900 bg-rose-100 border-rose-300"
+                        }`}
+                      >
+                        {log.status}
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="font-bold text-slate-900 text-xs leading-snug">
+                        {log.event_label_th || log.action_type}
+                      </div>
+                      <div className="font-mono text-[10px] text-slate-500">{log.action_type}</div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
+                      <div className="text-slate-800 font-semibold break-all">
+                        {log.actor_username}
+                        {log.target_username && log.target_username !== log.actor_username && (
+                          <>
+                            <span className="text-slate-400 font-normal"> → </span>
+                            <span className="font-mono text-blue-700">{log.target_username}</span>
+                          </>
+                        )}
+                      </div>
+                      <div className="font-mono text-[10px] text-slate-500">
+                        {formatDateTime(log.created_at)}
+                        {log.ip_address ? ` • ${log.ip_address}` : ""}
+                      </div>
+                    </div>
+
+                    {log.reason && (
+                      <div className="text-[11px] text-slate-600 line-clamp-2 break-words">
+                        {log.reason}
+                      </div>
+                    )}
+                  </div>
+                  {isExpanded && renderExpandedDetails(log)}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Compact Table View (lg+) */}
+        <div className="hidden lg:block overflow-x-auto">
+          <table className="w-full table-fixed text-left text-xs text-slate-800">
             <thead className="bg-slate-100 border-b-2 border-slate-300 text-[11px] font-extrabold text-slate-800 uppercase tracking-wider">
               <tr>
-                <th className="py-3 px-2.5 w-8"></th>
-                <th className="py-3 px-3 whitespace-nowrap">วันและเวลา</th>
-                <th className="py-3 px-3 whitespace-nowrap">แหล่งที่มา</th>
-                <th className="py-3 px-3 min-w-[230px]">Event ID &amp; เหตุการณ์</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">ความรุนแรง</th>
-                <th className="py-3 px-3 whitespace-nowrap">ผู้ดำเนินการ → เป้าหมาย</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">สถานะ</th>
-                <th className="py-3 px-3 min-w-[200px]">สรุปเหตุผล</th>
+                <th className="py-3 px-2 w-8"></th>
+                <th className="py-3 px-2.5 w-[138px]">วันและเวลา</th>
+                <th className="py-3 px-2 w-[78px]">แหล่งที่มา</th>
+                <th className="py-3 px-2.5">Event ID &amp; เหตุการณ์</th>
+                <th className="py-3 px-2 w-[90px]">ความรุนแรง</th>
+                <th className="py-3 px-2.5 w-[200px] xl:w-[230px]">ผู้ดำเนินการ → เป้าหมาย</th>
+                <th className="py-3 px-2 w-[112px]">สถานะ</th>
+                <th className="py-3 px-2.5 hidden 2xl:table-cell w-[240px]">สรุปเหตุผล</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -833,24 +962,24 @@ export default function AuditLogsPage() {
                     <Fragment key={log.id}>
                       <tr
                         onClick={() => toggleExpandRow(log.id)}
-                        className={`transition-colors cursor-pointer ${
+                        className={`transition-colors cursor-pointer align-top ${
                           isExpanded ? "bg-blue-50/90" : "hover:bg-blue-50/50"
                         }`}
                         title="คลิกเพื่อขยาย/ย่อรายละเอียด"
                       >
-                        <td className="py-3 px-2.5 text-slate-500">
+                        <td className="py-3 px-2 text-slate-500">
                           {isExpanded ? (
                             <ChevronDown className="w-4 h-4 text-blue-700" />
                           ) : (
                             <ChevronRight className="w-4 h-4" />
                           )}
                         </td>
-                        <td className="py-3 px-3 font-mono text-[11px] text-slate-600 font-semibold whitespace-nowrap">
+                        <td className="py-3 px-2.5 font-mono text-[11px] text-slate-600 font-semibold whitespace-nowrap">
                           {formatDateTime(log.created_at)}
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
+                        <td className="py-3 px-2">
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-extrabold border ${getSourceBadgeClass(
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold border truncate max-w-full ${getSourceBadgeClass(
                               srcCode
                             )}`}
                             title={log.source_app_name || srcCode}
@@ -858,47 +987,55 @@ export default function AuditLogsPage() {
                             {srcCode}
                           </span>
                         </td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-start gap-2">
+                        <td className="py-3 px-2.5 min-w-0">
+                          <div className="flex items-start gap-2 min-w-0">
                             <span className="font-mono text-[11px] font-black px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 shrink-0 mt-0.5">
                               {log.event_id ?? 5999}
                             </span>
-                            <div className="min-w-0">
-                              <div className="font-bold text-slate-900 leading-snug">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-slate-900 leading-snug break-words">
                                 {log.event_label_th || log.action_type}
                               </div>
-                              <div className="font-mono text-[10px] text-slate-500 truncate max-w-[260px]">
+                              <div className="font-mono text-[10px] text-slate-500 truncate">
                                 {log.action_type}
                               </div>
+                              {log.reason && (
+                                <div
+                                  className="2xl:hidden text-[11px] text-slate-600 truncate mt-0.5"
+                                  title={log.reason}
+                                >
+                                  {log.reason}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-2.5 whitespace-nowrap">
+                        <td className="py-3 px-2">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold border ${getSeverityBadgeClass(
+                            className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${getSeverityBadgeClass(
                               log.severity
                             )}`}
                           >
                             {log.severity || "INFO"}
                           </span>
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="font-bold text-slate-900 text-xs">
+                        <td className="py-3 px-2.5 min-w-0">
+                          <div className="font-bold text-slate-900 text-xs break-words">
                             {log.actor_username}
                             {log.target_username && log.target_username !== log.actor_username && (
                               <span className="text-slate-400 font-normal"> → </span>
                             )}
                             {log.target_username && log.target_username !== log.actor_username && (
-                              <span className="font-mono text-blue-700">{log.target_username}</span>
+                              <span className="font-mono text-blue-700 break-all">{log.target_username}</span>
                             )}
                           </div>
                           {log.ip_address && (
-                            <div className="font-mono text-[10px] text-slate-500">{log.ip_address}</div>
+                            <div className="font-mono text-[10px] text-slate-500 truncate">{log.ip_address}</div>
                           )}
                         </td>
-                        <td className="py-3 px-2.5 whitespace-nowrap">
+                        <td className="py-3 px-2">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold border ${
+                            className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-extrabold border whitespace-nowrap ${
                               log.status === "SUCCESS" || log.status === "COMPLETED"
                                 ? "text-emerald-900 bg-emerald-100 border-emerald-300"
                                 : log.status === "QUEUED"
@@ -909,7 +1046,7 @@ export default function AuditLogsPage() {
                             {log.status}
                           </span>
                         </td>
-                        <td className="py-3 px-3 max-w-[280px]">
+                        <td className="py-3 px-2.5 hidden 2xl:table-cell min-w-0">
                           <div className="truncate text-xs text-slate-700 font-medium" title={log.reason || ""}>
                             {log.reason || "-"}
                           </div>

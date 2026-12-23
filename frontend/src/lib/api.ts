@@ -1002,6 +1002,7 @@ export const ciamApi = {
   triggerTestHealthAlert: (payload?: { bot_token?: string; chat_id?: string }) =>
     fetchApi<{
       success: boolean;
+      partial_failed?: boolean;
       summary: string;
       health: LiveHealthSnapshot;
       recipients_count: number;
@@ -1010,6 +1011,12 @@ export const ciamApi = {
       timestamp: string;
       error?: string;
     }>("/dashboard/health-monitor/test-alert", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+
+  discoverTelegramChats: (payload?: { bot_token?: string }) =>
+    fetchApi<TelegramDiscoverChatsResponse>("/dashboard/health-monitor/discover-chats", {
       method: "POST",
       body: JSON.stringify(payload || {}),
     }),
@@ -1450,6 +1457,25 @@ export interface AdminTokenResponse {
   access_token: string;
   token_type: string;
   user: AdminUserOut;
+}
+
+export interface TelegramDiscoveredChat {
+  chat_id: string;
+  title: string;
+  type: "supergroup" | "group" | "channel" | "private" | string;
+  username?: string | null;
+  thread_id?: number | null;
+  suggested_target: string;
+}
+
+export interface TelegramDiscoverChatsResponse {
+  success: boolean;
+  bot_username: string | null;
+  bot_name: string | null;
+  bot_id: number | null;
+  chats: TelegramDiscoveredChat[];
+  message?: string;
+  error?: string;
 }
 
 export interface HealthMonitorConfig {
