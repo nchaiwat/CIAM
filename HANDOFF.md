@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 23 ธันวาคม 2026 (Local Time: 21:58 ICT)  
+> **Date Updated:** 25 ธันวาคม 2026 (Local Time: 21:38 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: Targeted 33/33 passed (`test_humansoft_sync`, `test_hr_offboarding`, `test_blueprint`, `test_daily_email_digest`, `test_security_framework_v220`; full suite 167/172 prior to test helper fix — 4 HumanSoft fixed & verified, 1 unrelated pre-existing stale SQLite top-5 IP row in `test_threat_detection`), Frontend TypeScript: 0 errors (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 91 (HumanSoft Open API Shadow Read-Only HR Sync & Pending Disable / New Hire Watchtower)
+> **Test Integrity:** Backend Pytest: **173/173 passed (100%)** (including new `test_v220_audit_kpi_filters_dmy_dates_and_related_events`), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`)  
+> **Git Status:** Production Ready — Sprint 91.1 (Audit Logs `dd/mm/yyyy` Date Inputs, Clickable KPI Filters & Related Events Correlation)
 
 ---
 
@@ -17,6 +17,16 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0ag. **Audit Logs `dd/mm/yyyy` Date Inputs, Clickable KPI Filters & Related Events Correlation (Sprint 91.1):**
+   - **1. ช่องวันที่มาตรฐาน `dd/mm/yyyy` (`frontend/src/components/ui/DateInputDMY.tsx`, `audit_logs.py`, `audit-logs/page.tsx`):**
+     - สร้างคอมโพเนนต์ `DateInputDMY` แสดงและรับค่าแบบ **`dd/mm/yyyy`** คงที่ทุก OS/Browser locale พร้อม auto-format ตัวเลข, ปุ่มปฏิทิน Native (`showPicker`), และปุ่มล้างวันที่ แทน `<input type="date">` เดิมทั้งช่อง `ตั้งแต่:` และ `ถึง:`
+     - ขยาย `_parse_date_bound` ใน `audit_logs.py` ให้รองรับทั้ง **`DD/MM/YYYY`** และ `YYYY-MM-DD` (Timezone `Asia/Bangkok`)
+   - **2. Clickable KPI Cards + Multi-Value Filter (`audit_logs.py`, `audit-logs/page.tsx`):**
+     - เปลี่ยนการ์ด KPI ทั้ง 4 ใบ (`รายการที่ตรงเงื่อนไข`, `ความเสี่ยงสูง / วิกฤต`, `สถานะล้มเหลว (FAILED)`, `Log จากระบบลูก (Spoke)`) เป็นปุ่ม Interactive กดกรองได้ทันที (และกดซ้ำเพื่อยกเลิก) พร้อมซิงก์ Dropdown (`HIGH,CRITICAL`, `FAILED,ERROR,PARTIAL_FAILED`, `SPOKES_ONLY`)
+   - **3. Correlated Related Events Engine (`schemas/audit.py`, `api/v1/audit_logs.py`, `lib/api.ts`, `audit-logs/page.tsx`):**
+     - เพิ่ม `include_related`, `related_window_minutes`, `related_limit` ใน `GET /api/v1/audit-logs` และเปิด Endpoint ใหม่ `GET /api/v1/audit-logs/{log_id}/related` เชื่อมโยงเหตุการณ์ก่อน/หลังด้วย IP จริง, Actor/Target ที่ไม่ซ้ำกับบัญชีระบบ, หรือระบบเดียวกันสำหรับเหตุการณ์ Infra
+     - เมื่อคลิก **`ความเสี่ยงสูง / วิกฤต`** หรือ **`สถานะล้มเหลว`** ระบบเปิด `include_related=true` อัตโนมัติ (ถ้าผลลัพธ์ <= 10 แถวจะกาง Inline Timeline ทันที) พร้อมแถบเลือกช่วงเวลา (`±15 นาที` / `±30 นาที` / `±2 ชม.` / `±24 ชม.`) และ Quick Pivot (`ค้นหา IP นี้` / `ค้นหาผู้ใช้นี้`) ในแถวที่ขยาย
+   - **4. การตรวจสอบ & เอกสาร:** เพิ่ม `test_v220_audit_kpi_filters_dmy_dates_and_related_events` ใน `test_security_framework_v220.py` (Full Backend Pytest **173/173 passed**), Frontend `npx tsc --noEmit` **0 errors**, และอัปเดต `docs/blueprint/03`–`04` (+ mirror ใน `backend/`)
 0af. **HumanSoft Open API Shadow Read-Only HR Sync & Pending Disable / New Hire Watchtower (Sprint 91):**
    - **สถาปัตยกรรม Zero-Risk Decoupled Shadow Mode (Phase 1):** ไม่เพิ่มเมนูใหม่บน Sidebar แยกตั้งค่า Admin-Only ใน `/settings#humansoft-sync` (`require_system_admin`) และส่วนตรวจสอบปฏิบัติการใน `/offboarding?tab=hr` (คงอัปโหลด Excel/CSV เดิมไว้เป็น Fallback)
    - **Connector & Fail-Closed Guards (`backend/app/connectors/humansoft.py`):** รองรับเฉพาะ 2 Read-Only GET APIs (`employee:read:basic`: `get-employee-list`, `get-employee-info`) ภายใต้ Domain Allowlist (`PROD`/`UAT`, `follow_redirects=False`, timeout 15s), แปลง `company_id` เป็น Base64 สำหรับ `get-employee-list` และส่ง `employee_code` แบบ Raw สำหรับ `get-employee-info`, ไม่ใช้ `employee_status`, รองรับ HTTP `429` + `Retry-After`, และ Abort แบบ Fail-Closed ทันทีเมื่อข้อมูลไม่ครบตาม `_TOTAL_RECORDS` หรือพบหน้าซ้ำ

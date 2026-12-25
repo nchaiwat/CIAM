@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-23  
+**Last Updated:** 2026-12-25  
 
-**Version:** 2.22.0 (Sprint 91: HumanSoft Open API Shadow Read-Only HR Sync & Pending Disable / New Hire Watchtower)  
+**Version:** 2.22.1 (Sprint 91.1: Audit Logs `dd/mm/yyyy` Date Inputs, Clickable KPI Filters & Related Events Correlation)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 

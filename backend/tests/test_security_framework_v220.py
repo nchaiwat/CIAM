@@ -406,3 +406,184 @@ def test_v220_siem_forwarding_formats_ssrf_guard_udp_roundtrip_and_export():
         db.commit()
         invalidate_siem_config_cache()
         db.close()
+
+
+def test_v220_audit_kpi_filters_dmy_dates_and_related_events():
+    """Verify DD/MM/YYYY date parsing, multi-value KPI filters, SPOKES_ONLY, and related event correlation."""
+    from datetime import datetime, timedelta, timezone
+
+    db = SessionLocal()
+    tag = uuid.uuid4().hex[:6]
+    corr_ip = "203.0.113.77"
+    corr_user = f"corr_user_{tag}"
+    other_ip = "198.51.100.42"
+    other_user = f"other_user_{tag}"
+    base_dt = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)
+    created_ids = []
+    try:
+        sa_hdrs = _get_super_admin_headers()
+
+        def _add_log(**kwargs) -> IamAuditLog:
+            row = IamAuditLog(**kwargs)
+            db.add(row)
+            db.flush()
+            created_ids.append(row.id)
+            return row
+
+        l_fail_1 = _add_log(
+            actor_username=corr_user,
+            action_type="USER_LOGIN_FAILED",
+            target_username=corr_user,
+            affected_app_code="CIAM",
+            execution_mode="PORTAL_AUTH",
+            reason=f"bad pwd 1 {tag}",
+            ip_address=corr_ip,
+            status="FAILED",
+            severity="MEDIUM",
+            created_at=base_dt - timedelta(minutes=3),
+        )
+        l_fail_2 = _add_log(
+            actor_username=corr_user,
+            action_type="USER_LOGIN_FAILED",
+            target_username=corr_user,
+            affected_app_code="CIAM",
+            execution_mode="PORTAL_AUTH",
+            reason=f"bad pwd 2 {tag}",
+            ip_address=corr_ip,
+            status="FAILED",
+            severity="MEDIUM",
+            created_at=base_dt - timedelta(minutes=2),
+        )
+        l_threat = _add_log(
+            actor_username="THREAT_ENGINE",
+            action_type="THREAT_PATTERN_DETECTED",
+            target_username=corr_user,
+            affected_app_code="CIAM",
+            execution_mode="SECURITY_WATCH",
+            reason=f"brute force {tag}",
+            ip_address=corr_ip,
+            status="SUCCESS",
+            severity="HIGH",
+            event_id=5505,
+            event_category="SYSTEM_ALERT",
+            details=json.dumps({"ip_address": corr_ip, "target_username": corr_user}),
+            created_at=base_dt,
+        )
+        l_success = _add_log(
+            actor_username=corr_user,
+            action_type="SPOKE_LOGIN_SUCCESS",
+            target_username=corr_user,
+            source_app_code="APEX",
+            source_app_name="APEX App",
+            affected_app_code="APEX",
+            execution_mode="SPOKE_INGEST",
+            reason=f"login ok {tag}",
+            ip_address=corr_ip,
+            status="SUCCESS",
+            severity="INFO",
+            created_at=base_dt + timedelta(minutes=1),
+        )
+        l_partial = _add_log(
+            actor_username=f"admin:{other_user}",
+            action_type="TELEGRAM_HEALTH_ALERT",
+            target_username="TELEGRAM_GROUP",
+            affected_app_code="CIAM",
+            execution_mode="AUTO_SCHEDULED",
+            reason=f"partial fail {tag}",
+            ip_address=other_ip,
+            status="PARTIAL_FAILED",
+            severity="CRITICAL",
+            created_at=base_dt + timedelta(minutes=2),
+        )
+        l_unrelated = _add_log(
+            actor_username=other_user,
+            action_type="USER_LOGOUT",
+            target_username=other_user,
+            affected_app_code="CIAM",
+            execution_mode="PORTAL_AUTH",
+            reason=f"unrelated {tag}",
+            ip_address=other_ip,
+            status="SUCCESS",
+            severity="INFO",
+            created_at=base_dt + timedelta(minutes=5),
+        )
+        l_outside_date = _add_log(
+            actor_username=corr_user,
+            action_type="USER_LOGIN_FAILED",
+            target_username=corr_user,
+            affected_app_code="CIAM",
+            execution_mode="PORTAL_AUTH",
+            reason=f"old fail {tag}",
+            ip_address=corr_ip,
+            status="FAILED",
+            severity="MEDIUM",
+            created_at=base_dt - timedelta(days=5),
+        )
+        db.commit()
+
+        # 1) DD/MM/YYYY date bounds match YYYY-MM-DD identically (in Asia/Bangkok: 20/12/2026)
+        r_dmy = client.get(
+            f"/api/v1/audit-logs?search={tag}&date_from=20/12/2026&date_to=20/12/2026",
+            headers=sa_hdrs,
+        )
+        assert r_dmy.status_code == 200, r_dmy.text
+        dmy_ids = {i["id"] for i in r_dmy.json()["items"]}
+        assert l_outside_date.id not in dmy_ids
+        assert {l_fail_1.id, l_fail_2.id, l_threat.id, l_success.id, l_partial.id, l_unrelated.id} == dmy_ids
+
+        # 2) Multi-value severity filter (HIGH,CRITICAL) + include_related=true
+        r_high = client.get(
+            f"/api/v1/audit-logs?search={tag}&severity=HIGH,CRITICAL&include_related=true&related_window_minutes=30",
+            headers=sa_hdrs,
+        )
+        assert r_high.status_code == 200, r_high.text
+        high_items = r_high.json()["items"]
+        assert {i["id"] for i in high_items} == {l_threat.id, l_partial.id}
+
+        threat_row = next(i for i in high_items if i["id"] == l_threat.id)
+        rel_ids = {r["id"] for r in threat_row["related_events"]}
+        assert {l_fail_1.id, l_fail_2.id, l_success.id}.issubset(rel_ids)
+        assert l_unrelated.id not in rel_ids
+        assert l_outside_date.id not in rel_ids
+        assert threat_row["related_count"] >= 3
+        first_rel = next(r for r in threat_row["related_events"] if r["id"] == l_fail_1.id)
+        assert "IP เดียวกัน" in first_rel["relation_reasons"]
+        assert first_rel["time_delta_seconds"] == -180
+
+        # 3) Multi-value status filter (FAILED,ERROR,PARTIAL_FAILED)
+        r_fail = client.get(
+            f"/api/v1/audit-logs?search={tag}&status=FAILED,ERROR,PARTIAL_FAILED",
+            headers=sa_hdrs,
+        )
+        assert r_fail.status_code == 200, r_fail.text
+        fail_ids = {i["id"] for i in r_fail.json()["items"]}
+        assert {l_fail_1.id, l_fail_2.id, l_partial.id, l_outside_date.id} == fail_ids
+
+        # 4) SPOKES_ONLY filter
+        r_spoke = client.get(
+            f"/api/v1/audit-logs?search={tag}&source_app=SPOKES_ONLY",
+            headers=sa_hdrs,
+        )
+        assert r_spoke.status_code == 200, r_spoke.text
+        assert {i["id"] for i in r_spoke.json()["items"]} == {l_success.id}
+
+        # 5) Dedicated GET /api/v1/audit-logs/{log_id}/related endpoint
+        r_rel = client.get(
+            f"/api/v1/audit-logs/{l_threat.id}/related?window_minutes=30&limit=20",
+            headers=sa_hdrs,
+        )
+        assert r_rel.status_code == 200, r_rel.text
+        rel_data = r_rel.json()
+        assert rel_data["anchor"]["id"] == l_threat.id
+        assert rel_data["window_minutes"] == 30
+        assert any(corr_ip in c for c in rel_data["correlation_criteria"])
+        assert {r["id"] for r in rel_data["related_events"]} == {l_fail_1.id, l_fail_2.id, l_success.id}
+
+        # 6) 404 for missing log ID
+        r_404 = client.get("/api/v1/audit-logs/999999999/related", headers=sa_hdrs)
+        assert r_404.status_code == 404
+    finally:
+        if created_ids:
+            db.query(IamAuditLog).filter(IamAuditLog.id.in_(created_ids)).delete(synchronize_session=False)
+            db.commit()
+        db.close()

@@ -25,7 +25,9 @@ from app.schemas.audit import (
     AuditLogListResponse,
     AuditLogMetaResponse,
     AuditLogOut,
+    AuditLogRelatedResponse,
     AuditLogSummaryStats,
+    RelatedAuditLogOut,
     SiemConfigOut,
     SiemConfigUpdate,
     SiemTestRequest,
@@ -60,7 +62,12 @@ router = APIRouter(prefix="/audit-logs", tags=["Audit Trail & Compliance"])
 ingest_router = APIRouter(prefix="/logs", tags=["Centralized Spoke Log Ingestion"])
 
 
-def _enrich_audit_log(log: IamAuditLog) -> AuditLogOut:
+def _enrich_audit_log(
+    log: IamAuditLog,
+    *,
+    related_events: Optional[List[RelatedAuditLogOut]] = None,
+    related_count: int = 0,
+) -> AuditLogOut:
     src_code = (log.source_app_code or "CIAM").strip().upper()
     ev_def = get_event_definition(log.event_id, log.action_type, src_code)
     return AuditLogOut(
@@ -87,7 +94,309 @@ def _enrich_audit_log(log: IamAuditLog) -> AuditLogOut:
         status=log.status,
         details=log.details,
         created_at=log.created_at,
+        related_events=related_events or [],
+        related_count=related_count,
     )
+
+
+def _enrich_related_audit_log(
+    log: IamAuditLog,
+    *,
+    relation_reasons: List[str],
+    time_delta_seconds: int,
+) -> RelatedAuditLogOut:
+    src_code = (log.source_app_code or "CIAM").strip().upper()
+    ev_def = get_event_definition(log.event_id, log.action_type, src_code)
+    return RelatedAuditLogOut(
+        id=log.id,
+        event_id=log.event_id or ev_def["event_id"],
+        event_category=log.event_category or ev_def["category"],
+        event_label_th=ev_def["label_th"],
+        event_label_en=ev_def["label_en"],
+        windows_ref=ev_def.get("windows_ref"),
+        severity=(log.severity or ev_def["default_severity"]).upper(),
+        source_app_code=src_code,
+        source_app_name=log.source_app_name or ("Central IAM" if src_code == "CIAM" else src_code),
+        external_event_id=log.external_event_id,
+        user_agent=log.user_agent,
+        actor_username=log.actor_username,
+        action_type=log.action_type,
+        target_username=log.target_username,
+        affected_app_code=log.affected_app_code,
+        previous_status=log.previous_status,
+        new_status=log.new_status,
+        execution_mode=log.execution_mode,
+        reason=log.reason,
+        ip_address=log.ip_address,
+        status=log.status,
+        details=log.details,
+        created_at=log.created_at,
+        relation_reasons=relation_reasons,
+        time_delta_seconds=time_delta_seconds,
+    )
+
+
+GENERIC_CORR_IPS = {
+    "", "-", "127.0.0.1", "::1", "localhost",
+    "127.0.0.1 (system)", "system", "n/a", "none",
+}
+GENERIC_CORR_USERS = {
+    "", "-", "system", "all", "auto_scheduler", "ciam",
+    "threat_engine", "siem_forwarder", "humansoft_open_api",
+    "active_directory_all", "health_monitor", "unknown", "anonymous",
+}
+GENERIC_CORR_APPS = {"", "-", "all", "ciam"}
+
+
+def _to_utc_aware(dt: Optional[datetime]) -> datetime:
+    if dt is None:
+        return datetime.now(timezone.utc)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _normalize_corr_user(raw: Optional[str]) -> str:
+    if not raw:
+        return ""
+    s = raw.strip().lower()
+    for prefix in ("admin:", "user:", "system:"):
+        if s.startswith(prefix):
+            s = s[len(prefix):].strip()
+            break
+    if s in GENERIC_CORR_USERS:
+        return ""
+    return s
+
+
+def _normalize_corr_ip(raw: Optional[str]) -> str:
+    if not raw:
+        return ""
+    s = raw.strip().lower()
+    if s in GENERIC_CORR_IPS:
+        return ""
+    return s
+
+
+def _extract_correlation_signals(log: IamAuditLog) -> Dict[str, Any]:
+    ips = set()
+    users = set()
+    apps = set()
+    criteria: List[str] = []
+
+    ip_norm = _normalize_corr_ip(log.ip_address)
+    if ip_norm:
+        ips.add(ip_norm)
+
+    actor_norm = _normalize_corr_user(log.actor_username)
+    if actor_norm:
+        users.add(actor_norm)
+
+    target_norm = _normalize_corr_user(log.target_username)
+    if target_norm:
+        users.add(target_norm)
+
+    if log.details:
+        try:
+            parsed = json.loads(log.details)
+            if isinstance(parsed, dict):
+                d_ip = _normalize_corr_ip(str(parsed.get("ip_address") or ""))
+                if d_ip:
+                    ips.add(d_ip)
+                d_target = _normalize_corr_user(str(parsed.get("target_username") or ""))
+                if d_target:
+                    users.add(d_target)
+                affected = parsed.get("affected_users")
+                if isinstance(affected, list):
+                    for u in affected:
+                        u_norm = _normalize_corr_user(str(u or ""))
+                        if u_norm:
+                            users.add(u_norm)
+        except (ValueError, TypeError):
+            pass
+
+    aff_app = (log.affected_app_code or "").strip().upper()
+    if aff_app and aff_app.lower() not in GENERIC_CORR_APPS:
+        apps.add(aff_app)
+    src_app = (log.source_app_code or "").strip().upper()
+    if src_app and src_app.lower() not in GENERIC_CORR_APPS:
+        apps.add(src_app)
+
+    system_target = ""
+    if not ips and not users:
+        raw_t = (log.target_username or "").strip().upper()
+        if raw_t and raw_t not in ("-", ""):
+            system_target = raw_t
+
+    for ip_val in sorted(ips):
+        criteria.append(f"IP: {ip_val}")
+    for u_val in sorted(users):
+        criteria.append(f"ผู้ใช้: {u_val}")
+    if not ips and not users:
+        for app_val in sorted(apps):
+            criteria.append(f"ระบบ: {app_val}")
+        if system_target:
+            criteria.append(f"เป้าหมายระบบ: {system_target}")
+
+    return {
+        "ips": ips,
+        "users": users,
+        "apps": apps,
+        "system_target": system_target,
+        "action_type": (log.action_type or "").strip().upper(),
+        "event_category": (log.event_category or "").strip().upper(),
+        "criteria": criteria,
+    }
+
+
+def _match_related_reasons(anchor_sig: Dict[str, Any], candidate: IamAuditLog) -> List[str]:
+    reasons: List[str] = []
+    cand_ip = _normalize_corr_ip(candidate.ip_address)
+    if cand_ip and cand_ip in anchor_sig["ips"]:
+        reasons.append("IP เดียวกัน")
+
+    cand_target = _normalize_corr_user(candidate.target_username)
+    if cand_target and cand_target in anchor_sig["users"]:
+        reasons.append("เป้าหมายเดียวกัน")
+
+    cand_actor = _normalize_corr_user(candidate.actor_username)
+    if cand_actor and cand_actor in anchor_sig["users"]:
+        reasons.append("ผู้ดำเนินการเดียวกัน")
+
+    if not reasons and not anchor_sig["ips"] and not anchor_sig["users"]:
+        cand_aff = (candidate.affected_app_code or "").strip().upper()
+        cand_src = (candidate.source_app_code or "").strip().upper()
+        cand_tgt = (candidate.target_username or "").strip().upper()
+        if (cand_aff and cand_aff in anchor_sig["apps"]) or (cand_src and cand_src in anchor_sig["apps"]):
+            reasons.append("ระบบเดียวกัน")
+        elif anchor_sig["system_target"] and cand_tgt == anchor_sig["system_target"]:
+            reasons.append("ระบบเดียวกัน")
+    elif not reasons and anchor_sig["apps"]:
+        cand_aff = (candidate.affected_app_code or "").strip().upper()
+        cand_act = (candidate.action_type or "").strip().upper()
+        cand_cat = (candidate.event_category or "").strip().upper()
+        if cand_aff in anchor_sig["apps"] and (
+            cand_act == anchor_sig["action_type"]
+            or (anchor_sig["event_category"] and cand_cat == anchor_sig["event_category"])
+        ):
+            # Only for system-initiated events (avoid pairing unrelated logins by app)
+            if not _normalize_corr_user(candidate.actor_username):
+                reasons.append("ระบบเดียวกัน")
+
+    return reasons
+
+
+def _fetch_related_for_batch(
+    db: Session,
+    anchors: List[IamAuditLog],
+    *,
+    window_minutes: int = 30,
+    max_per_item: int = 8,
+) -> Dict[int, Tuple[List[RelatedAuditLogOut], int, List[str]]]:
+    if not anchors:
+        return {}
+
+    signals_by_id: Dict[int, Dict[str, Any]] = {}
+    anchor_times: Dict[int, datetime] = {}
+    union_ips = set()
+    union_users = set()
+    union_apps = set()
+    union_sys_targets = set()
+
+    for a in anchors:
+        sig = _extract_correlation_signals(a)
+        signals_by_id[a.id] = sig
+        anchor_times[a.id] = _to_utc_aware(a.created_at)
+        union_ips.update(sig["ips"])
+        union_users.update(sig["users"])
+        if not sig["ips"] and not sig["users"]:
+            union_apps.update(sig["apps"])
+            if sig["system_target"]:
+                union_sys_targets.add(sig["system_target"])
+        elif sig["apps"]:
+            union_apps.update(sig["apps"])
+
+    or_clauses = []
+    if union_ips:
+        or_clauses.append(func.lower(IamAuditLog.ip_address).in_(list(union_ips)))
+    if union_users:
+        user_variants = set(union_users)
+        for u in union_users:
+            user_variants.add(f"admin:{u}")
+            user_variants.add(f"user:{u}")
+        user_var_list = list(user_variants)
+        or_clauses.append(func.lower(IamAuditLog.actor_username).in_(user_var_list))
+        or_clauses.append(func.lower(IamAuditLog.target_username).in_(user_var_list))
+    if union_apps:
+        app_list = list(union_apps)
+        or_clauses.append(func.upper(IamAuditLog.affected_app_code).in_(app_list))
+        or_clauses.append(func.upper(IamAuditLog.source_app_code).in_(app_list))
+    if union_sys_targets:
+        or_clauses.append(func.upper(IamAuditLog.target_username).in_(list(union_sys_targets)))
+
+    if not or_clauses:
+        return {a.id: ([], 0, signals_by_id[a.id]["criteria"]) for a in anchors}
+
+    window_delta = timedelta(minutes=window_minutes)
+    min_dt_utc = min(anchor_times.values()) - window_delta
+    max_dt_utc = max(anchor_times.values()) + window_delta
+
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    if dialect_name == "sqlite":
+        sql_min = min_dt_utc.replace(tzinfo=None)
+        sql_max = max_dt_utc.replace(tzinfo=None)
+    else:
+        sql_min = min_dt_utc
+        sql_max = max_dt_utc
+
+    candidates = (
+        db.query(IamAuditLog)
+        .filter(
+            IamAuditLog.created_at >= sql_min,
+            IamAuditLog.created_at <= sql_max,
+            or_(*or_clauses),
+        )
+        .order_by(desc(IamAuditLog.created_at), desc(IamAuditLog.id))
+        .limit(600)
+        .all()
+    )
+
+    window_seconds = window_minutes * 60
+    results: Dict[int, Tuple[List[RelatedAuditLogOut], int, List[str]]] = {}
+
+    for a in anchors:
+        a_dt = anchor_times[a.id]
+        a_sig = signals_by_id[a.id]
+        matched: List[Tuple[int, datetime, IamAuditLog, List[str]]] = []
+
+        for cand in candidates:
+            if cand.id == a.id:
+                continue
+            cand_dt = _to_utc_aware(cand.created_at)
+            delta_sec = int((cand_dt - a_dt).total_seconds())
+            if abs(delta_sec) > window_seconds:
+                continue
+            reasons = _match_related_reasons(a_sig, cand)
+            if not reasons:
+                continue
+            matched.append((delta_sec, cand_dt, cand, reasons))
+
+        total_related = len(matched)
+        matched.sort(key=lambda t: (abs(t[0]), t[1], t[2].id))
+        top_slice = matched[:max_per_item]
+        top_slice.sort(key=lambda t: (t[1], t[2].id))
+
+        enriched_slice = [
+            _enrich_related_audit_log(
+                cand,
+                relation_reasons=reasons,
+                time_delta_seconds=delta_sec,
+            )
+            for delta_sec, _cand_dt, cand, reasons in top_slice
+        ]
+        results[a.id] = (enriched_slice, total_related, a_sig["criteria"])
+
+    return results
 
 
 def _parse_date_bound(raw: Optional[str], *, end_of_day: bool = False) -> Optional[datetime]:
@@ -95,8 +404,12 @@ def _parse_date_bound(raw: Optional[str], *, end_of_day: bool = False) -> Option
         return None
     s = raw.strip()
     try:
-        if len(s) == 10:  # YYYY-MM-DD in Asia/Bangkok
+        dt: Optional[datetime] = None
+        if len(s) == 10 and s[2] == "/" and s[5] == "/":  # DD/MM/YYYY in Asia/Bangkok
+            dt = datetime.strptime(s, "%d/%m/%Y").replace(tzinfo=BANGKOK_TZ)
+        elif len(s) == 10 and s[4] == "-" and s[7] == "-":  # YYYY-MM-DD in Asia/Bangkok
             dt = datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=BANGKOK_TZ)
+        if dt is not None:
             if end_of_day:
                 dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
             return dt.astimezone(timezone.utc)
@@ -143,12 +456,27 @@ def _apply_audit_filters(
         query = query.filter(IamAuditLog.action_type == action_type.strip())
 
     if status_filter and status_filter.strip():
-        query = query.filter(func.upper(IamAuditLog.status) == status_filter.strip().upper())
+        status_list: List[str] = []
+        for token in status_filter.split(","):
+            tok = token.strip().upper()
+            if not tok:
+                continue
+            if tok == "FAILED_ALL":
+                status_list.extend(["FAILED", "ERROR", "PARTIAL_FAILED"])
+            else:
+                status_list.append(tok)
+        if status_list:
+            query = query.filter(func.upper(IamAuditLog.status).in_(list(dict.fromkeys(status_list))))
 
     if source_app and source_app.strip():
         src = source_app.strip().upper()
         if src == "CIAM":
             query = query.filter(or_(IamAuditLog.source_app_code.is_(None), func.upper(IamAuditLog.source_app_code) == "CIAM"))
+        elif src in ("SPOKES_ONLY", "NON_CIAM"):
+            query = query.filter(
+                IamAuditLog.source_app_code.isnot(None),
+                func.upper(IamAuditLog.source_app_code) != "CIAM",
+            )
         else:
             query = query.filter(func.upper(IamAuditLog.source_app_code) == src)
 
@@ -159,7 +487,17 @@ def _apply_audit_filters(
         query = query.filter(func.upper(IamAuditLog.event_category) == category.strip().upper())
 
     if severity and severity.strip():
-        query = query.filter(func.upper(IamAuditLog.severity) == severity.strip().upper())
+        sev_list: List[str] = []
+        for token in severity.split(","):
+            tok = token.strip().upper()
+            if not tok:
+                continue
+            if tok == "HIGH_CRITICAL":
+                sev_list.extend(["HIGH", "CRITICAL"])
+            else:
+                sev_list.append(tok)
+        if sev_list:
+            query = query.filter(func.upper(IamAuditLog.severity).in_(list(dict.fromkeys(sev_list))))
 
     dt_from = _parse_date_bound(date_from, end_of_day=False)
     if dt_from is not None:
@@ -216,13 +554,16 @@ def get_audit_log_metadata(
 def list_audit_logs(
     search: Optional[str] = Query(None, description="Search actor, target, IP, reason, source, or Event ID"),
     action_type: Optional[str] = Query(None, description="Filter action: OFFBOARD_USER, ENABLE_USER, etc."),
-    status: Optional[str] = Query(None, description="Filter status: SUCCESS, FAILED"),
-    source_app: Optional[str] = Query(None, description="Filter source system: CIAM, IRM, QMS, etc."),
+    status: Optional[str] = Query(None, description="Filter status: SUCCESS, FAILED, or comma-separated"),
+    source_app: Optional[str] = Query(None, description="Filter source system: CIAM, IRM, QMS, SPOKES_ONLY, etc."),
     event_id: Optional[int] = Query(None, description="Filter numeric Event ID (e.g. 4624, 4625, 4725)"),
     category: Optional[str] = Query(None, description="Filter category: AUTH, IDENTITY, POLICY, etc."),
-    severity: Optional[str] = Query(None, description="Filter severity: INFO, LOW, MEDIUM, HIGH, CRITICAL"),
-    date_from: Optional[str] = Query(None, description="Start date YYYY-MM-DD (Asia/Bangkok) or ISO8601"),
-    date_to: Optional[str] = Query(None, description="End date YYYY-MM-DD (Asia/Bangkok) or ISO8601"),
+    severity: Optional[str] = Query(None, description="Filter severity: INFO, LOW, MEDIUM, HIGH, CRITICAL, or comma-separated"),
+    date_from: Optional[str] = Query(None, description="Start date DD/MM/YYYY or YYYY-MM-DD (Asia/Bangkok) or ISO8601"),
+    date_to: Optional[str] = Query(None, description="End date DD/MM/YYYY or YYYY-MM-DD (Asia/Bangkok) or ISO8601"),
+    include_related: bool = Query(False, description="Include correlated nearby events per log row"),
+    related_window_minutes: int = Query(30, ge=5, le=1440),
+    related_limit: int = Query(8, ge=1, le=25),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -257,8 +598,24 @@ def list_audit_logs(
         .all()
     )
 
+    related_map: Dict[int, Tuple[List[RelatedAuditLogOut], int, List[str]]] = {}
+    if include_related and items:
+        related_map = _fetch_related_for_batch(
+            db,
+            items,
+            window_minutes=related_window_minutes,
+            max_per_item=related_limit,
+        )
+
+    enriched_items = []
+    for item in items:
+        rel_events, rel_count, _criteria = related_map.get(item.id, ([], 0, []))
+        enriched_items.append(
+            _enrich_audit_log(item, related_events=rel_events, related_count=rel_count)
+        )
+
     return AuditLogListResponse(
-        items=[_enrich_audit_log(item) for item in items],
+        items=enriched_items,
         total=total,
         page=page,
         page_size=page_size,
@@ -602,6 +959,39 @@ async def test_threat_detection_alert(
             headers={"Retry-After": str(retry_after)},
         )
     return await send_test_threat_alert(db, triggered_by=current_admin.username)
+
+
+@router.get("/{log_id}/related", response_model=AuditLogRelatedResponse)
+def get_related_audit_logs(
+    log_id: int,
+    window_minutes: int = Query(30, ge=5, le=1440),
+    limit: int = Query(20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    """Find correlated audit events occurring before/after a target log entry."""
+    anchor = db.query(IamAuditLog).filter(IamAuditLog.id == log_id).first()
+    if not anchor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"ไม่พบประวัติ Audit Log ID {log_id}",
+        )
+
+    related_map = _fetch_related_for_batch(
+        db,
+        [anchor],
+        window_minutes=window_minutes,
+        max_per_item=limit,
+    )
+    rel_events, total_related, criteria = related_map.get(anchor.id, ([], 0, []))
+
+    return AuditLogRelatedResponse(
+        anchor=_enrich_audit_log(anchor, related_events=rel_events, related_count=total_related),
+        window_minutes=window_minutes,
+        correlation_criteria=criteria,
+        total_related=total_related,
+        related_events=rel_events,
+    )
 
 
 # ---------------------------------------------------------------------------

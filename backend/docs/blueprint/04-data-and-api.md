@@ -231,7 +231,8 @@ erDiagram
 | `GET/PUT/POST /api/v1/audit-logs/siem-config*` | `SUPER_ADMIN` / `ADMIN` | ล็อกด้วย `require_system_admin` (Masked `auth_token`) |
 | `GET/PUT/POST /api/v1/audit-logs/threat-config*` | `SUPER_ADMIN` / `ADMIN` | ตั้งค่าและทดสอบ Threat Detection (`Event ID 5505`) |
 | `GET /api/v1/audit-logs/threat-summary` | Console Roles | Read-only สรุปภัยคุกคามและ Top Suspicious IPs (24 ชม.) |
-| `GET /api/v1/audit-logs`, `/meta`, `/export` | Console Roles | Read-only สำหรับ `AUDITOR` / `IT_HELPDESK` / `ADMIN` / `SUPER_ADMIN` |
+| `GET /api/v1/audit-logs`, `/meta`, `/export` | Console Roles | Read-only สำหรับ `AUDITOR` / `IT_HELPDESK` / `ADMIN` / `SUPER_ADMIN` (รองรับ `DD/MM/YYYY`, `severity`/`status` comma-separated, `SPOKES_ONLY`, `include_related=true`) |
+| `GET /api/v1/audit-logs/{log_id}/related` | Console Roles | ค้นหาเหตุการณ์ที่เกี่ยวเนื่องก่อน/หลังรายการอ้างอิง (`window_minutes`, `limit`, คืน `correlation_criteria`, `relation_reasons`, `time_delta_seconds`) |
 | `POST /api/v1/logs/ingest` | Spoke M2M API Key | `X-Spoke-App-Code` + `X-Management-API-Key` (`hmac.compare_digest`) |
 
 ---

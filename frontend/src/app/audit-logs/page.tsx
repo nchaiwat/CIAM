@@ -26,6 +26,8 @@ import {
   FileCode,
   RotateCcw,
   ChevronsUpDown,
+  Link2,
+  Clock,
 } from "lucide-react";
 import {
   ciamApi,
@@ -33,9 +35,65 @@ import {
   AuditLogItem,
   AuditLogMetaResponse,
   AuditLogQueryParams,
+  AuditLogRelatedResponse,
   AuditLogSummaryStats,
+  RelatedAuditLogItem,
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/date";
+import DateInputDMY from "@/components/ui/DateInputDMY";
+
+const HIGH_CRITICAL_SEVERITY = "HIGH,CRITICAL";
+const FAILED_ALL_STATUS = "FAILED,ERROR,PARTIAL_FAILED";
+const SPOKES_ONLY_SOURCE = "SPOKES_ONLY";
+
+const RELATED_WINDOW_OPTIONS = [
+  { value: 15, label: "±15 นาที" },
+  { value: 30, label: "±30 นาที" },
+  { value: 120, label: "±2 ชม." },
+  { value: 1440, label: "±24 ชม." },
+];
+
+function formatRelativeDelta(seconds: number): string {
+  if (seconds === 0) return "เวลาเดียวกัน";
+  const sign = seconds < 0 ? "-" : "+";
+  const abs = Math.abs(seconds);
+  if (abs < 60) return `${sign}${abs} วิ`;
+  if (abs < 3600) return `${sign}${Math.round(abs / 60)} นาที`;
+  if (abs < 86400) return `${sign}${(abs / 3600).toFixed(1)} ชม.`;
+  return `${sign}${Math.round(abs / 86400)} วัน`;
+}
+
+function getPivotUser(raw?: string | null): string {
+  if (!raw) return "";
+  let s = raw.trim();
+  for (const prefix of ["admin:", "user:", "system:"]) {
+    if (s.toLowerCase().startsWith(prefix)) {
+      s = s.slice(prefix.length).trim();
+      break;
+    }
+  }
+  const low = s.toLowerCase();
+  if (
+    !s ||
+    [
+      "-",
+      "system",
+      "all",
+      "auto_scheduler",
+      "ciam",
+      "threat_engine",
+      "siem_forwarder",
+      "humansoft_open_api",
+      "active_directory_all",
+      "health_monitor",
+      "unknown",
+      "anonymous",
+    ].includes(low)
+  ) {
+    return "";
+  }
+  return s;
+}
 
 const QUICK_EVENT_PILLS: { eventId: number; label: string; color: string }[] = [
   { eventId: 4624, label: "4624 Login สำเร็จ", color: "emerald" },
@@ -149,11 +207,17 @@ export default function AuditLogsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [includeRelated, setIncludeRelated] = useState(false);
+  const [relatedWindowMinutes, setRelatedWindowMinutes] = useState(30);
   const [page, setPage] = useState(1);
   const pageSize = 25;
 
-  // Expandable inline row state + optional fullscreen modal
+  // Expandable inline row state + inline related sub-panels + deep-dive cache + fullscreen modal
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
+  const [expandedRelatedIds, setExpandedRelatedIds] = useState<Set<number>>(new Set());
+  const [drawerRelatedMap, setDrawerRelatedMap] = useState<
+    Record<number, { loading: boolean; data: AuditLogRelatedResponse | null; windowMinutes: number; error?: string }>
+  >({});
   const [fullscreenLog, setFullscreenLog] = useState<AuditLogItem | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -167,10 +231,25 @@ export default function AuditLogsPage() {
       status: statusFilter || undefined,
       date_from: dateFrom || undefined,
       date_to: dateTo || undefined,
+      include_related: includeRelated || undefined,
+      related_window_minutes: includeRelated ? relatedWindowMinutes : undefined,
+      related_limit: includeRelated ? 8 : undefined,
       page,
       page_size: pageSize,
     }),
-    [search, sourceFilter, eventIdFilter, categoryFilter, severityFilter, statusFilter, dateFrom, dateTo, page]
+    [
+      search,
+      sourceFilter,
+      eventIdFilter,
+      categoryFilter,
+      severityFilter,
+      statusFilter,
+      dateFrom,
+      dateTo,
+      includeRelated,
+      relatedWindowMinutes,
+      page,
+    ]
   );
 
   useEffect(() => {
@@ -188,9 +267,10 @@ export default function AuditLogsPage() {
   }, []);
 
   const fetchLogs = async (overrideParams?: AuditLogQueryParams) => {
+    const paramsToUse = overrideParams ?? activeFilters;
     try {
       setLoading(true);
-      const res = await ciamApi.getAuditLogs(overrideParams ?? activeFilters);
+      const res = await ciamApi.getAuditLogs(paramsToUse);
       setLogs(res.items);
       setTotal(res.total);
       setSummary(
@@ -201,6 +281,15 @@ export default function AuditLogsPage() {
           spoke_events_count: res.items.filter((i) => (i.source_app_code || "CIAM") !== "CIAM").length,
         }
       );
+      if (paramsToUse.include_related && res.items.length <= 10) {
+        setExpandedRelatedIds(
+          new Set(res.items.filter((i) => (i.related_events?.length || 0) > 0).map((i) => i.id))
+        );
+      } else if (!paramsToUse.include_related) {
+        setExpandedRelatedIds(new Set());
+      } else {
+        setExpandedRelatedIds(new Set());
+      }
     } catch (err) {
       console.error("Failed to load audit logs:", err);
     } finally {
@@ -210,7 +299,31 @@ export default function AuditLogsPage() {
 
   useEffect(() => {
     fetchLogs();
-  }, [sourceFilter, eventIdFilter, categoryFilter, severityFilter, statusFilter, dateFrom, dateTo, page]);
+  }, [sourceFilter, eventIdFilter, categoryFilter, severityFilter, statusFilter, dateFrom, dateTo, includeRelated, relatedWindowMinutes, page]);
+
+  const fetchDrawerRelated = async (logId: number, windowMin: number) => {
+    setDrawerRelatedMap((prev) => ({
+      ...prev,
+      [logId]: { loading: true, data: prev[logId]?.data ?? null, windowMinutes: windowMin },
+    }));
+    try {
+      const data = await ciamApi.getRelatedAuditLogs(logId, windowMin, 20);
+      setDrawerRelatedMap((prev) => ({
+        ...prev,
+        [logId]: { loading: false, data, windowMinutes: windowMin },
+      }));
+    } catch (err: any) {
+      setDrawerRelatedMap((prev) => ({
+        ...prev,
+        [logId]: {
+          loading: false,
+          data: null,
+          windowMinutes: windowMin,
+          error: err?.message || "ไม่สามารถโหลดเหตุการณ์ที่เกี่ยวเนื่องได้",
+        },
+      }));
+    }
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -227,12 +340,92 @@ export default function AuditLogsPage() {
     setStatusFilter("");
     setDateFrom("");
     setDateTo("");
+    setIncludeRelated(false);
+    setExpandedRelatedIds(new Set());
     setPage(1);
     fetchLogs({ page: 1, page_size: pageSize });
   };
 
+  const handlePivotSearch = (term: string) => {
+    const clean = term.trim();
+    if (!clean) return;
+    setSearch(clean);
+    setSeverityFilter("");
+    setStatusFilter("");
+    setEventIdFilter("");
+    setCategoryFilter("");
+    setIncludeRelated(false);
+    setFullscreenLog(null);
+    setPage(1);
+    fetchLogs({
+      search: clean,
+      source_app: sourceFilter || undefined,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+      page: 1,
+      page_size: pageSize,
+    });
+  };
+
+  const handleKpiAllClick = () => {
+    setSeverityFilter("");
+    setStatusFilter("");
+    if (sourceFilter === SPOKES_ONLY_SOURCE) setSourceFilter("");
+    setIncludeRelated(false);
+    setExpandedRelatedIds(new Set());
+    setPage(1);
+  };
+
+  const handleKpiHighRiskClick = () => {
+    if (severityFilter === HIGH_CRITICAL_SEVERITY) {
+      setSeverityFilter("");
+      setIncludeRelated(false);
+      setExpandedRelatedIds(new Set());
+    } else {
+      setSeverityFilter(HIGH_CRITICAL_SEVERITY);
+      setStatusFilter("");
+      setIncludeRelated(true);
+    }
+    setPage(1);
+  };
+
+  const handleKpiFailedClick = () => {
+    if (statusFilter === FAILED_ALL_STATUS) {
+      setStatusFilter("");
+      setIncludeRelated(false);
+      setExpandedRelatedIds(new Set());
+    } else {
+      setStatusFilter(FAILED_ALL_STATUS);
+      setSeverityFilter("");
+      setIncludeRelated(true);
+    }
+    setPage(1);
+  };
+
+  const handleKpiSpokeClick = () => {
+    setSourceFilter((prev) => (prev === SPOKES_ONLY_SOURCE ? "" : SPOKES_ONLY_SOURCE));
+    setPage(1);
+  };
+
   const toggleExpandRow = (id: number) => {
     setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+        const existing = drawerRelatedMap[id];
+        if (!existing || existing.windowMinutes !== relatedWindowMinutes) {
+          fetchDrawerRelated(id, relatedWindowMinutes);
+        }
+      }
+      return next;
+    });
+  };
+
+  const toggleRelatedSubPanel = (id: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setExpandedRelatedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -240,11 +433,26 @@ export default function AuditLogsPage() {
     });
   };
 
+  const handleExpandCollapseAllRelated = () => {
+    const withRelated = logs.filter((l) => (l.related_events?.length || 0) > 0).map((l) => l.id);
+    if (expandedRelatedIds.size > 0) {
+      setExpandedRelatedIds(new Set());
+    } else {
+      setExpandedRelatedIds(new Set(withRelated));
+    }
+  };
+
   const handleExpandCollapseAll = () => {
     if (expandedIds.size > 0) {
       setExpandedIds(new Set());
     } else {
       setExpandedIds(new Set(logs.map((l) => l.id)));
+      logs.forEach((l) => {
+        const existing = drawerRelatedMap[l.id];
+        if (!existing || existing.windowMinutes !== relatedWindowMinutes) {
+          fetchDrawerRelated(l.id, relatedWindowMinutes);
+        }
+      });
     }
   };
 
@@ -285,6 +493,132 @@ export default function AuditLogsPage() {
   const hasAnyFilter = Boolean(
     search || sourceFilter || eventIdFilter || categoryFilter || severityFilter || statusFilter || dateFrom || dateTo
   );
+  const isHighRiskActive = severityFilter === HIGH_CRITICAL_SEVERITY;
+  const isFailedActive = statusFilter === FAILED_ALL_STATUS;
+  const isSpokesOnlyActive = sourceFilter === SPOKES_ONLY_SOURCE;
+  const logsWithRelatedCount = useMemo(
+    () => logs.filter((l) => (l.related_events?.length || 0) > 0).length,
+    [logs]
+  );
+
+  const renderRelatedTimelineItems = (relItems: RelatedAuditLogItem[], compact = false) => (
+    <div className="space-y-1.5">
+      {relItems.map((rel) => {
+        const relSrc = (rel.source_app_code || "CIAM").toUpperCase();
+        return (
+          <div
+            key={rel.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              setFullscreenLog(rel);
+            }}
+            className="bg-white hover:bg-indigo-50/70 rounded-md border border-indigo-200/80 px-2.5 py-2 transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0"
+            title="คลิกเพื่อเปิดรายละเอียดเหตุการณ์นี้"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span
+                className={`font-mono text-[10px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${
+                  rel.time_delta_seconds < 0
+                    ? "bg-slate-100 text-slate-700 border-slate-300"
+                    : "bg-indigo-100 text-indigo-900 border-indigo-300"
+                }`}
+              >
+                {formatRelativeDelta(rel.time_delta_seconds)}
+              </span>
+              <span className="font-mono text-[10px] text-slate-500 whitespace-nowrap">
+                {formatDateTime(rel.created_at)}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border shrink-0 ${getSourceBadgeClass(
+                  relSrc
+                )}`}
+              >
+                {relSrc}
+              </span>
+              <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 shrink-0">
+                {rel.event_id ?? 5999}
+              </span>
+              <span className="font-bold text-slate-900 text-[11px] truncate max-w-[260px]">
+                {rel.event_label_th || rel.action_type}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold border shrink-0 ${getSeverityBadgeClass(
+                  rel.severity
+                )}`}
+              >
+                {rel.severity || "INFO"}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold border shrink-0 ${
+                  rel.status === "SUCCESS" || rel.status === "COMPLETED"
+                    ? "text-emerald-900 bg-emerald-100 border-emerald-300"
+                    : rel.status === "QUEUED"
+                    ? "text-sky-900 bg-sky-100 border-sky-300"
+                    : "text-rose-900 bg-rose-100 border-rose-300"
+                }`}
+              >
+                {rel.status}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] shrink-0">
+              {!compact && (
+                <span className="font-mono text-slate-600 break-all">
+                  {rel.actor_username}
+                  {rel.target_username && rel.target_username !== rel.actor_username
+                    ? ` → ${rel.target_username}`
+                    : ""}
+                  {rel.ip_address ? ` • ${rel.ip_address}` : ""}
+                </span>
+              )}
+              {(rel.relation_reasons || []).map((reasonTag, idx) => (
+                <span
+                  key={idx}
+                  className="px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold"
+                >
+                  {reasonTag}
+                </span>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderInlineRelatedPanel = (log: AuditLogItem) => {
+    const relItems = log.related_events || [];
+    const relCount = log.related_count ?? relItems.length;
+    if (relItems.length === 0) return null;
+    return (
+      <div className="px-3 sm:px-4 py-2.5 bg-indigo-50/60 border-l-4 border-indigo-400 border-t border-indigo-200/80 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-1.5 font-extrabold text-indigo-950">
+            <Link2 className="w-3.5 h-3.5 text-indigo-600" />
+            <span>
+              เหตุการณ์ที่เกี่ยวเนื่องกับ Log #{log.id} (±{relatedWindowMinutes >= 60 ? `${relatedWindowMinutes / 60} ชม.` : `${relatedWindowMinutes} นาที`}) — แสดง {relItems.length}
+              {relCount > relItems.length ? ` จาก ${relCount}` : ""} รายการ
+            </span>
+          </div>
+          {relCount > relItems.length && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!expandedIds.has(log.id)) {
+                  toggleExpandRow(log.id);
+                }
+              }}
+              className="text-indigo-700 hover:text-indigo-900 font-bold underline cursor-pointer"
+            >
+              ดูทั้งหมดในรายละเอียดแถว
+            </button>
+          )}
+        </div>
+        {renderRelatedTimelineItems(relItems)}
+      </div>
+    );
+  };
 
   const renderExpandedDetails = (log: AuditLogItem) => {
     const parsedDetails = parseLogDetails(log.details);
@@ -294,6 +628,15 @@ export default function AuditLogsPage() {
     const probes = Array.isArray(parsedDetails?.ad_gateway_probes) ? parsedDetails.ad_gateway_probes : null;
     const cefLine = buildCefPreview(log);
     const prettyJson = parsedDetails ? JSON.stringify(parsedDetails, null, 2) : log.details || "";
+    const drawerRel = drawerRelatedMap[log.id];
+    const pivotIp =
+      log.ip_address &&
+      !["-", "127.0.0.1", "::1", "localhost", "127.0.0.1 (system)", "system", "n/a", "none"].includes(
+        log.ip_address.trim().toLowerCase()
+      )
+        ? log.ip_address.trim()
+        : "";
+    const pivotUser = getPivotUser(log.target_username) || getPivotUser(log.actor_username);
 
     return (
       <div className="p-3 sm:p-4 lg:p-5 bg-slate-50/95 border-t border-b-2 border-blue-200/80 space-y-3.5 min-w-0 max-w-full overflow-hidden">
@@ -529,6 +872,106 @@ export default function AuditLogsPage() {
           </div>
         )}
 
+        {/* Smart Renderer: Deep-Dive Correlated Related Events */}
+        <div className="bg-indigo-50/50 rounded-lg border border-indigo-200 overflow-hidden">
+          <div className="px-3.5 py-2 bg-indigo-100/80 border-b border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 font-extrabold text-indigo-950">
+              <Link2 className="w-4 h-4 text-indigo-700" />
+              <span>
+                เหตุการณ์ที่เกี่ยวเนื่อง (
+                {(drawerRel?.windowMinutes ?? relatedWindowMinutes) >= 60
+                  ? `±${(drawerRel?.windowMinutes ?? relatedWindowMinutes) / 60} ชม.`
+                  : `±${drawerRel?.windowMinutes ?? relatedWindowMinutes} นาที`}
+                )
+              </span>
+              {drawerRel?.data && (
+                <span className="px-1.5 py-0.5 rounded-full bg-indigo-700 text-white text-[10px] font-mono">
+                  {drawerRel.data.total_related}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <select
+                value={drawerRel?.windowMinutes ?? relatedWindowMinutes}
+                onChange={(e) => fetchDrawerRelated(log.id, Number(e.target.value))}
+                className="px-2 py-0.5 bg-white border border-indigo-300 rounded text-[11px] font-bold text-indigo-900 focus:outline-none"
+                aria-label="ช่วงเวลาเหตุการณ์ที่เกี่ยวเนื่อง"
+              >
+                {RELATED_WINDOW_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {pivotIp && (
+                <button
+                  type="button"
+                  onClick={() => handlePivotSearch(pivotIp)}
+                  className="px-2 py-0.5 rounded bg-white hover:bg-indigo-50 border border-indigo-300 text-[10px] font-bold text-indigo-800 cursor-pointer"
+                >
+                  ค้นหา IP นี้
+                </button>
+              )}
+              {pivotUser && (
+                <button
+                  type="button"
+                  onClick={() => handlePivotSearch(pivotUser)}
+                  className="px-2 py-0.5 rounded bg-white hover:bg-indigo-50 border border-indigo-300 text-[10px] font-bold text-indigo-800 cursor-pointer"
+                >
+                  ค้นหาผู้ใช้นี้
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => fetchDrawerRelated(log.id, drawerRel?.windowMinutes ?? relatedWindowMinutes)}
+                className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+              >
+                {drawerRel?.loading ? "กำลังโหลด..." : "รีเฟรช"}
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3 space-y-2">
+            {drawerRel?.data?.correlation_criteria && drawerRel.data.correlation_criteria.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                <span className="font-bold text-indigo-800">เกณฑ์เชื่อมโยง:</span>
+                {drawerRel.data.correlation_criteria.map((c, idx) => (
+                  <span
+                    key={idx}
+                    className="px-1.5 py-0.5 rounded bg-white border border-indigo-200 font-mono text-indigo-900"
+                  >
+                    {c}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {drawerRel?.loading ? (
+              <div className="text-xs text-indigo-700 font-semibold py-2">กำลังค้นหาเหตุการณ์ที่เกี่ยวเนื่อง...</div>
+            ) : drawerRel?.error ? (
+              <div className="text-xs text-rose-700 font-semibold py-2">{drawerRel.error}</div>
+            ) : !drawerRel ? (
+              <div className="flex items-center justify-between gap-2 text-xs text-indigo-800">
+                <span>กดเพื่อดึงเหตุการณ์ก่อน/หลังที่เกิดจาก IP, บัญชี หรือระบบเดียวกัน</span>
+                <button
+                  type="button"
+                  onClick={() => fetchDrawerRelated(log.id, relatedWindowMinutes)}
+                  className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  โหลดเหตุการณ์ที่เกี่ยวเนื่อง
+                </button>
+              </div>
+            ) : drawerRel.data && drawerRel.data.related_events.length > 0 ? (
+              renderRelatedTimelineItems(drawerRel.data.related_events)
+            ) : (
+              <div className="text-xs text-slate-600 py-1">
+                ไม่พบเหตุการณ์ที่เกี่ยวเนื่องในช่วงเวลาที่เลือก — ลองขยายช่วงเวลาเป็น ±2 ชม. หรือ ±24 ชม.
+              </div>
+            )}
+          </div>
+        </div>
+
         {/* CEF Preview line */}
         <div className="bg-slate-900 text-sky-300 font-mono text-[10px] px-3 py-2 rounded-md whitespace-pre-wrap break-all border border-slate-800">
           <span className="text-slate-400 mr-2 font-bold">SIEM CEF:</span>
@@ -600,40 +1043,89 @@ export default function AuditLogsPage() {
         </div>
       </div>
 
-      {/* KPI Summary Strip */}
+      {/* KPI Summary Strip (Clickable Filter Cards) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-lg border-2 border-slate-200 px-4 py-3 shadow-2xs flex items-center justify-between">
-          <div>
+        <button
+          type="button"
+          onClick={handleKpiAllClick}
+          className={`text-left bg-white rounded-lg border-2 px-4 py-3 shadow-2xs flex items-center justify-between transition cursor-pointer hover:shadow-sm ${
+            !isHighRiskActive && !isFailedActive && !isSpokesOnlyActive
+              ? "border-blue-400 ring-1 ring-blue-200 bg-blue-50/30"
+              : "border-slate-200 hover:border-blue-300"
+          }`}
+        >
+          <div className="min-w-0">
             <div className="text-[11px] font-bold text-slate-500 uppercase">รายการที่ตรงเงื่อนไข</div>
             <div className="text-2xl font-black text-slate-900 mt-0.5">{summary.total.toLocaleString()}</div>
+            <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
+              {isHighRiskActive || isFailedActive || isSpokesOnlyActive
+                ? "คลิกเพื่อล้างตัวกรอง KPI"
+                : "แสดงทั้งหมดตามเงื่อนไข"}
+            </div>
           </div>
-          <Layers className="w-7 h-7 text-blue-500/80" />
-        </div>
-        <div className="bg-white rounded-lg border-2 border-rose-200 px-4 py-3 shadow-2xs flex items-center justify-between">
-          <div>
+          <Layers className="w-7 h-7 text-blue-500/80 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={handleKpiHighRiskClick}
+          className={`text-left rounded-lg border-2 px-4 py-3 shadow-2xs flex items-center justify-between transition cursor-pointer hover:shadow-sm ${
+            isHighRiskActive
+              ? "bg-rose-50 border-rose-500 ring-2 ring-rose-300"
+              : "bg-white border-rose-200 hover:border-rose-400 hover:bg-rose-50/40"
+          }`}
+        >
+          <div className="min-w-0">
             <div className="text-[11px] font-bold text-rose-700 uppercase">ความเสี่ยงสูง / วิกฤต</div>
             <div className="text-2xl font-black text-rose-700 mt-0.5">
               {summary.critical_high_count.toLocaleString()}
             </div>
+            <div className="text-[10px] font-bold text-rose-600/90 mt-0.5">
+              {isHighRiskActive ? "กำลังกรอง • คลิกอีกครั้งเพื่อยกเลิก" : "คลิกกรอง + ดูเหตุการณ์เกี่ยวเนื่อง"}
+            </div>
           </div>
-          <ShieldAlert className="w-7 h-7 text-rose-500/80" />
-        </div>
-        <div className="bg-white rounded-lg border-2 border-amber-200 px-4 py-3 shadow-2xs flex items-center justify-between">
-          <div>
+          <ShieldAlert className="w-7 h-7 text-rose-500/80 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={handleKpiFailedClick}
+          className={`text-left rounded-lg border-2 px-4 py-3 shadow-2xs flex items-center justify-between transition cursor-pointer hover:shadow-sm ${
+            isFailedActive
+              ? "bg-amber-50 border-amber-500 ring-2 ring-amber-300"
+              : "bg-white border-amber-200 hover:border-amber-400 hover:bg-amber-50/40"
+          }`}
+        >
+          <div className="min-w-0">
             <div className="text-[11px] font-bold text-amber-800 uppercase">สถานะล้มเหลว (FAILED)</div>
             <div className="text-2xl font-black text-amber-700 mt-0.5">{summary.failed_count.toLocaleString()}</div>
+            <div className="text-[10px] font-bold text-amber-700/90 mt-0.5">
+              {isFailedActive ? "กำลังกรอง • คลิกอีกครั้งเพื่อยกเลิก" : "คลิกกรอง + ดูเหตุการณ์เกี่ยวเนื่อง"}
+            </div>
           </div>
-          <AlertTriangle className="w-7 h-7 text-amber-500/80" />
-        </div>
-        <div className="bg-white rounded-lg border-2 border-teal-200 px-4 py-3 shadow-2xs flex items-center justify-between">
-          <div>
+          <AlertTriangle className="w-7 h-7 text-amber-500/80 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={handleKpiSpokeClick}
+          className={`text-left rounded-lg border-2 px-4 py-3 shadow-2xs flex items-center justify-between transition cursor-pointer hover:shadow-sm ${
+            isSpokesOnlyActive
+              ? "bg-teal-50 border-teal-500 ring-2 ring-teal-300"
+              : "bg-white border-teal-200 hover:border-teal-400 hover:bg-teal-50/40"
+          }`}
+        >
+          <div className="min-w-0">
             <div className="text-[11px] font-bold text-teal-800 uppercase">Log จากระบบลูก (Spoke)</div>
             <div className="text-2xl font-black text-teal-700 mt-0.5">
               {summary.spoke_events_count.toLocaleString()}
             </div>
+            <div className="text-[10px] font-bold text-teal-700/90 mt-0.5">
+              {isSpokesOnlyActive ? "กำลังกรองเฉพาะ Spokes • คลิกยกเลิก" : "คลิกดูเฉพาะ Log ระบบลูก"}
+            </div>
           </div>
-          <Server className="w-7 h-7 text-teal-500/80" />
-        </div>
+          <Server className="w-7 h-7 text-teal-500/80 shrink-0" />
+        </button>
       </div>
 
       {/* Filter Bar */}
@@ -684,6 +1176,7 @@ export default function AuditLogsPage() {
               aria-label="แหล่งที่มาของ Log"
             >
               <option value="">ทุกแหล่งที่มา (CIAM + Spokes)</option>
+              <option value={SPOKES_ONLY_SOURCE}>🧩 เฉพาะระบบลูกทั้งหมด (Spokes Only)</option>
               {(meta?.sources || [{ code: "CIAM", name: "Central IAM (IdP)", is_ciam: true }]).map((s) => (
                 <option key={s.code} value={s.code}>
                   {s.is_ciam ? `🏛️ ${s.code} — ${s.name}` : `🧩 ${s.code} — ${s.name}`}
@@ -742,6 +1235,7 @@ export default function AuditLogsPage() {
               aria-label="ระดับความรุนแรง"
             >
               <option value="">ทุกระดับความรุนแรง</option>
+              <option value={HIGH_CRITICAL_SEVERITY}>HIGH + CRITICAL (ความเสี่ยงสูง / วิกฤต)</option>
               <option value="CRITICAL">CRITICAL (วิกฤต)</option>
               <option value="HIGH">HIGH (สูง)</option>
               <option value="MEDIUM">MEDIUM (ปานกลาง)</option>
@@ -760,6 +1254,7 @@ export default function AuditLogsPage() {
               aria-label="สถานะผลลัพธ์"
             >
               <option value="">ทุกสถานะ</option>
+              <option value={FAILED_ALL_STATUS}>ล้มเหลวทั้งหมด (FAILED / PARTIAL / ERROR)</option>
               <option value="SUCCESS">สำเร็จ (SUCCESS)</option>
               <option value="FAILED">ล้มเหลว (FAILED)</option>
               <option value="PARTIAL_FAILED">ล้มเหลวบางส่วน</option>
@@ -794,30 +1289,28 @@ export default function AuditLogsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <label className="flex items-center gap-1 text-slate-600 font-semibold">
+              <div className="flex items-center gap-1 text-slate-600 font-semibold">
                 <span>ตั้งแต่:</span>
-                <input
-                  type="date"
+                <DateInputDMY
                   value={dateFrom}
-                  onChange={(e) => {
-                    setDateFrom(e.target.value);
+                  onChange={(iso) => {
+                    setDateFrom(iso);
                     setPage(1);
                   }}
-                  className="px-2 py-1 border border-slate-300 rounded text-xs font-mono text-slate-800"
+                  ariaLabel="วันที่เริ่มต้น (dd/mm/yyyy)"
                 />
-              </label>
-              <label className="flex items-center gap-1 text-slate-600 font-semibold">
+              </div>
+              <div className="flex items-center gap-1 text-slate-600 font-semibold">
                 <span>ถึง:</span>
-                <input
-                  type="date"
+                <DateInputDMY
                   value={dateTo}
-                  onChange={(e) => {
-                    setDateTo(e.target.value);
+                  onChange={(iso) => {
+                    setDateTo(iso);
                     setPage(1);
                   }}
-                  className="px-2 py-1 border border-slate-300 rounded text-xs font-mono text-slate-800"
+                  ariaLabel="วันที่สิ้นสุด (dd/mm/yyyy)"
                 />
-              </label>
+              </div>
               <button
                 type="button"
                 onClick={handleExpandCollapseAll}
@@ -830,6 +1323,79 @@ export default function AuditLogsPage() {
           </div>
         </form>
       </div>
+
+      {/* Active KPI Filter & Related Events Control Strip */}
+      {(isHighRiskActive || isFailedActive || isSpokesOnlyActive || includeRelated) && (
+        <div className="bg-indigo-50/90 border-2 border-indigo-200 rounded-lg px-4 py-2.5 flex flex-col md:flex-row md:items-center md:justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {isHighRiskActive && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold">
+                <ShieldAlert className="w-3 h-3" />
+                กรอง: ความเสี่ยงสูง / วิกฤต (HIGH + CRITICAL)
+              </span>
+            )}
+            {isFailedActive && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-600 text-white font-bold">
+                <AlertTriangle className="w-3 h-3" />
+                กรอง: สถานะล้มเหลว (FAILED / PARTIAL / ERROR)
+              </span>
+            )}
+            {isSpokesOnlyActive && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-700 text-white font-bold">
+                <Server className="w-3 h-3" />
+                กรอง: เฉพาะ Log ระบบลูก (Spokes)
+              </span>
+            )}
+            <label className="inline-flex items-center gap-1.5 font-bold text-indigo-950 cursor-pointer ml-1">
+              <input
+                type="checkbox"
+                checked={includeRelated}
+                onChange={(e) => {
+                  setIncludeRelated(e.target.checked);
+                  if (!e.target.checked) setExpandedRelatedIds(new Set());
+                }}
+                className="w-3.5 h-3.5 accent-indigo-600"
+              />
+              <Link2 className="w-3.5 h-3.5 text-indigo-600" />
+              <span>แสดง Event ที่เกี่ยวเนื่อง</span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {includeRelated && (
+              <>
+                <div className="inline-flex items-center gap-1 text-indigo-900 font-semibold">
+                  <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>ช่วงเวลา:</span>
+                  <select
+                    value={relatedWindowMinutes}
+                    onChange={(e) => setRelatedWindowMinutes(Number(e.target.value))}
+                    className="px-2 py-0.5 bg-white border border-indigo-300 rounded text-xs font-bold text-indigo-900 focus:outline-none"
+                    aria-label="ช่วงเวลาค้นหาเหตุการณ์เกี่ยวเนื่อง"
+                  >
+                    {RELATED_WINDOW_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {logsWithRelatedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExpandCollapseAllRelated}
+                    className="px-2.5 py-1 rounded bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-800 text-[11px] font-bold cursor-pointer"
+                  >
+                    {expandedRelatedIds.size > 0
+                      ? "ซ่อนเหตุการณ์ที่เกี่ยวเนื่องทั้งหมด"
+                      : `เปิดดูที่เกี่ยวเนื่องทั้งหมด (${logsWithRelatedCount})`}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Expandable Audit List (Responsive: Cards on Mobile/Tablet, Compact Table on Desktop) */}
       <div className="bg-white rounded-lg border-2 border-slate-300 shadow-sm overflow-hidden min-w-0 max-w-full">
@@ -919,7 +1485,22 @@ export default function AuditLogsPage() {
                         {log.reason}
                       </div>
                     )}
+
+                    {includeRelated && (log.related_events?.length || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => toggleRelatedSubPanel(log.id, e)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 hover:bg-indigo-200 border border-indigo-300 text-[10px] font-extrabold text-indigo-900 cursor-pointer"
+                      >
+                        <Link2 className="w-3 h-3" />
+                        <span>
+                          เกี่ยวเนื่อง {log.related_count ?? log.related_events?.length} รายการ{" "}
+                          {expandedRelatedIds.has(log.id) ? "(ซ่อน)" : "(แสดง)"}
+                        </span>
+                      </button>
+                    )}
                   </div>
+                  {includeRelated && expandedRelatedIds.has(log.id) && renderInlineRelatedPanel(log)}
                   {isExpanded && renderExpandedDetails(log)}
                 </div>
               );
@@ -1008,6 +1589,19 @@ export default function AuditLogsPage() {
                                   {log.reason}
                                 </div>
                               )}
+                              {includeRelated && (log.related_events?.length || 0) > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => toggleRelatedSubPanel(log.id, e)}
+                                  className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 hover:bg-indigo-200 border border-indigo-300 text-[10px] font-extrabold text-indigo-900 cursor-pointer"
+                                >
+                                  <Link2 className="w-3 h-3" />
+                                  <span>
+                                    เกี่ยวเนื่อง {log.related_count ?? log.related_events?.length} รายการ{" "}
+                                    {expandedRelatedIds.has(log.id) ? "(ซ่อน)" : "(แสดง)"}
+                                  </span>
+                                </button>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -1053,6 +1647,14 @@ export default function AuditLogsPage() {
                           </div>
                         </td>
                       </tr>
+
+                      {includeRelated && expandedRelatedIds.has(log.id) && (log.related_events?.length || 0) > 0 && (
+                        <tr>
+                          <td colSpan={8} className="p-0">
+                            {renderInlineRelatedPanel(log)}
+                          </td>
+                        </tr>
+                      )}
 
                       {isExpanded && (
                         <tr>

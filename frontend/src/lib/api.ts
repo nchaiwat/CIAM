@@ -330,6 +330,19 @@ export interface OffboardExecuteResult {
   checklist: AppExecutionResult[];
 }
 
+export interface RelatedAuditLogItem extends AuditLogItem {
+  relation_reasons: string[];
+  time_delta_seconds: number;
+}
+
+export interface AuditLogRelatedResponse {
+  anchor: AuditLogItem;
+  window_minutes: number;
+  correlation_criteria: string[];
+  total_related: number;
+  related_events: RelatedAuditLogItem[];
+}
+
 export interface AuditLogItem {
   id: number;
   event_id?: number | null;
@@ -354,6 +367,8 @@ export interface AuditLogItem {
   status: string;
   details: string | null;
   created_at: string;
+  related_events?: RelatedAuditLogItem[];
+  related_count?: number;
 }
 
 export interface AuditLogSummaryStats {
@@ -405,6 +420,9 @@ export interface AuditLogQueryParams {
   severity?: string;
   date_from?: string;
   date_to?: string;
+  include_related?: boolean;
+  related_window_minutes?: number;
+  related_limit?: number;
   page?: number;
   page_size?: number;
 }
@@ -982,11 +1000,23 @@ export const ciamApi = {
     if (params?.severity) query.set("severity", params.severity);
     if (params?.date_from) query.set("date_from", params.date_from);
     if (params?.date_to) query.set("date_to", params.date_to);
+    if (params?.include_related) query.set("include_related", "true");
+    if (params?.related_window_minutes !== undefined) {
+      query.set("related_window_minutes", String(params.related_window_minutes));
+    }
+    if (params?.related_limit !== undefined) {
+      query.set("related_limit", String(params.related_limit));
+    }
     if (params?.page) query.set("page", String(params.page));
     if (params?.page_size) query.set("page_size", String(params.page_size));
     const qs = query.toString();
     return fetchApi<AuditLogsResponse>(`/audit-logs${qs ? `?${qs}` : ""}`);
   },
+
+  getRelatedAuditLogs: (logId: number, windowMinutes = 30, limit = 20) =>
+    fetchApi<AuditLogRelatedResponse>(
+      `/audit-logs/${logId}/related?window_minutes=${windowMinutes}&limit=${limit}`
+    ),
 
   exportAuditLogs: (format: "csv" | "json" | "cef", params?: AuditLogQueryParams) => {
     const query = new URLSearchParams();

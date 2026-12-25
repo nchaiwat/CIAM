@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
-class AuditLogOut(BaseModel):
+class AuditLogBase(BaseModel):
     id: int
     event_id: Optional[int] = None
     event_category: Optional[str] = None
@@ -29,6 +29,24 @@ class AuditLogOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class RelatedAuditLogOut(AuditLogBase):
+    relation_reasons: List[str] = Field(default_factory=list)
+    time_delta_seconds: int = 0
+
+
+class AuditLogOut(AuditLogBase):
+    related_events: List[RelatedAuditLogOut] = Field(default_factory=list)
+    related_count: int = 0
+
+
+class AuditLogRelatedResponse(BaseModel):
+    anchor: AuditLogOut
+    window_minutes: int
+    correlation_criteria: List[str] = Field(default_factory=list)
+    total_related: int = 0
+    related_events: List[RelatedAuditLogOut] = Field(default_factory=list)
 
 
 class AuditLogSummaryStats(BaseModel):
