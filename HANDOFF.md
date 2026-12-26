@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 25 ธันวาคม 2026 (Local Time: 21:38 ICT)  
+> **Date Updated:** 26 ธันวาคม 2026 (Local Time: 11:15 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -17,6 +17,11 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0ah. **Executive Presentation Deck (`WindowAsia_CIAM_Executive_Presentation_v2.20.pptx`) & Architecture Diagrams:**
+   - สร้างสไลด์นำเสนอผู้บริหารฉบับ Non-Tech Friendly จำนวน **14 สไลด์ (16:9 Widescreen, กราฟิก Native Vector แก้ไขต่อได้ + Speaker Notes ภาษาไทยครบทุกหน้า)** ที่ [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) (126 KB)
+   - ครอบคลุมตั้งแต่ **5 Pain Points เดิม → ทำไมต้องมี CIAM → ประสบการณ์พนักงาน (SSO/Face ID/VPN) → Governance & HumanSoft Watchtower → Security Framework `v2.20.0` → Before/After & ROI → Roadmap & Executive Ask**
+   - มี **2 แผนภาพสถาปัตยกรรมละเอียด**: (1) **On-Premise AD Sync Agent** (Cloud VPS `157.173.219.153` → Multi-VPN `AD1 :3100`/`AD2 :3101` → Guardrails → LAN LDAP `389/636` → DC `wa.net` ไม่เปิดพอร์ต AD ออกเน็ต) และ (2) **SAP Business One** (Track A: Service Layer v2 REST `/b1s/v2` Sync/Monitor/Offboard `Locked: tYES` และ Track B: Portal Zero-Trust 3 ด่าน → `wa_rdt2.rdp` → `WA-RDT2 192.168.12.18` → SAP B1 Client + Roadmap Web Client/Guacamole)
+   - ผ่านการตรวจโครงสร้าง `python-pptx` (0 bounds issues) และ Render PNG ตรวจด้วยตาจริงผ่าน Microsoft PowerPoint (Slides 1, 2, 3, 6, 7, 10, 12, 13, 14)
 0ag. **Audit Logs `dd/mm/yyyy` Date Inputs, Clickable KPI Filters & Related Events Correlation (Sprint 91.1):**
    - **1. ช่องวันที่มาตรฐาน `dd/mm/yyyy` (`frontend/src/components/ui/DateInputDMY.tsx`, `audit_logs.py`, `audit-logs/page.tsx`):**
      - สร้างคอมโพเนนต์ `DateInputDMY` แสดงและรับค่าแบบ **`dd/mm/yyyy`** คงที่ทุก OS/Browser locale พร้อม auto-format ตัวเลข, ปุ่มปฏิทิน Native (`showPicker`), และปุ่มล้างวันที่ แทน `<input type="date">` เดิมทั้งช่อง `ตั้งแต่:` และ `ถึง:`
@@ -2211,11 +2216,12 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 23 ธันวาคม 2026 (Local Time: 21:58 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–91 `9bbfc13` — Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505`, Daily Digest fix และ HumanSoft Open API Shadow Read-Only HR Sync) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 26 ธันวาคม 2026 (Local Time: 11:15 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–91.1 `305186f` — Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs + `dd/mm/yyyy` + Clickable KPI + Related Events Correlation, Threat Detection Engine `Event ID 5505`, Daily Digest fix, HumanSoft Open API Shadow Read-Only HR Sync และ Executive PowerPoint Presentation) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `305186f` — `feat(audit-logs): add dd/mm/yyyy date inputs, clickable KPI filters, and correlated related events` (Sprint 91.1)
   - `9bbfc13` — `feat(hr-sync): add HumanSoft Open API shadow read-only HR sync and pending disable/new hire watchtower` (Sprint 91)
   - `4675268` — `fix(digest): include CREATE_APP and ASSIGN_SPOKE_ACCESS in 24h daily email changes` (Sprint 90.1)
   - `4ab610e` — `feat(threat-detection): add suspicious log pattern engine (Event 5505) with Telegram alerts and daily digest summary` (Sprint 90)
@@ -2238,23 +2244,27 @@ docker compose up -d api web
   - **QMS (`D:\Python\Qms\QMS`, branch `Sec1-new`):** เพิ่ม `auth_method` + `launch_origin` ใน JWT และ `sso_launch_origin` ฝั่ง Client (`node --test test/phase6V215Compliance.test.js` ผ่าน 8/8, `vite build` ผ่าน)
   - **PettyCash (`D:\Python\Pettycash`, branch `Sec1`):** อัปเกรด `v2.19.0` Entry-Origin-Aware Logout (`manage.py test` ผ่าน 70/70)
 
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 89–91 Verification):**
+* **เอกสารนำเสนอผู้บริหาร (Executive Deliverable):**
+  - [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) — 14 สไลด์ 16:9 พร้อม Architecture Diagrams (AD Sync Agent & SAP B1) และ Speaker Notes ภาษาไทย
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 89–91.1 Verification):**
   - **Central-IAM Backend Test Suite:**
+    - Full suite ล่าสุดหลัง Sprint 91.1 (`305186f`): ผ่านครบถ้วน **173/173 passed (100%)** (รวม `test_v220_audit_kpi_filters_dmy_dates_and_related_events`)
     - Full suite หลัง Sprint 89 (`e051a22`): ผ่านครบถ้วน **162/162 tests (100% Passed)**
     - Targeted suite หลัง Sprint 90 (`4ab610e`): **29/29 passed** (`test_threat_detection`, `test_daily_email_digest`, `test_security_framework_v220`, `test_ad_monitor_alerts`)
     - Targeted suite หลัง Sprint 90.1 (`4675268`): **22/22 passed** (`test_daily_email_digest`, `test_security_framework_v220`)
-    - Targeted suite หลัง Sprint 91 (`9bbfc13`): **33/33 passed** (`test_humansoft_sync`, `test_hr_offboarding`, `test_blueprint`, `test_daily_email_digest`, `test_security_framework_v220`; Full run ก่อนแก้ test helper 167/172 — เหลือ 1 รายการไม่เกี่ยวข้องใน `test_threat_detection.py` จากข้อมูล IP เก่า 5 แถวค้างใน SQLite ทดสอบ)
+    - Targeted suite หลัง Sprint 91 (`9bbfc13`): **33/33 passed** (`test_humansoft_sync`, `test_hr_offboarding`, `test_blueprint`, `test_daily_email_digest`, `test_security_framework_v220`)
   - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
   - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Central-IAM (`9bbfc13` — `api` & `web`) บน VPS (`/var/www/Ciam`):**
-   - Rebuild และ Restart ทั้ง **`api`** และ **`web`** เพื่อเปิดใช้งาน Sprint 89–91 ครบชุด (Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs, Threat Detection Engine `Event ID 5505`, Daily Digest `CREATE_APP` / `ASSIGN_SPOKE_ACCESS` fix และ HumanSoft Open API Shadow Read-Only HR Sync)
+1. **Deploy Central-IAM (`305186f` — `api` & `web`) บน VPS (`/var/www/Ciam`):**
+   - Rebuild และ Restart ทั้ง **`api`** และ **`web`** เพื่อเปิดใช้งาน Sprint 89–91.1 ครบชุด (Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs + **`dd/mm/yyyy`** + **Clickable KPI Filters** + **Related Events Correlation**, Threat Detection Engine `Event ID 5505`, Daily Digest `CREATE_APP` / `ASSIGN_SPOKE_ACCESS` fix และ HumanSoft Open API Shadow Read-Only HR Sync)
    - *หมายเหตุ:* คง External SIEM Destination แบบ **Single-Destination** ตามที่ผู้ใช้เลือกไว้ (ไม่เพิ่ม Multi-Channel SIEM)
-2. **ตั้งค่าและทดสอบ HumanSoft Open API (Shadow Read-Only — Phase 1):**
-   - เมื่อ HR ออก API Key `WA-CIAM-EmployeeSync` (สิทธิ์ **`employee:read:basic`** เท่านั้น) ให้เข้าไปที่ **`/settings#humansoft-sync`** (Admin-Only) → วาง Key → กด **`ทดสอบเชื่อมต่อ & ค้นหา Company ID`** → ยืนยัน `company_id` แบบ Raw กับ HR
+2. **นำเสนอผู้บริหาร & ตั้งค่าทดสอบ HumanSoft Open API (Shadow Read-Only — Phase 1):**
+   - ใช้ไฟล์ [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) นำเสนอผู้บริหารเพื่อขออนุมัตินโยบาย Go-Live Gate `v2.20.0` และประสาน HR ออก Key
+   - แจ้ง HR / HumanSoft ออก API Key `WA-CIAM-EmployeeSync` (สิทธิ์ **`employee:read:basic`** เท่านั้น, 2 GET endpoints, Raw `company_id`, optional `identify_user_id`, Whitelist IP `157.173.219.153`) แล้วเข้าไปที่ **`/settings#humansoft-sync`** (Admin-Only) → วาง Key → กด **`ทดสอบเชื่อมต่อ & ค้นหา Company ID`** → ยืนยัน `company_id` แบบ Raw กับ HR
    - เปิด Kill Switch แล้วทดสอบกด **`ซิงก์ HumanSoft ทันที (Read-Only)`** ก่อน → ตรวจสอบแท็บ `api_pending` และ `api_new_hires` ใน **`/offboarding?tab=hr`** และกดยืนยันผูก 3-Key (`company_id` + `hr_external_id` + `employee_code`)
    - เมื่อข้อมูลตรงและนิ่งแล้วค่อยเปิด Schedule **`08:00, 16:00` (ICT)** โดยยังคงโหมด **`SHADOW_NOTIFY_ONLY`** (ไม่ Auto-Disable AD/Spoke)
 3. **ตั้งค่า Telegram Group & ทดสอบ Threat Alert / Daily Digest:**

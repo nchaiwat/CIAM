@@ -1,8 +1,10 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-25  
+**Last Updated:** 2026-12-26  
 
 **Version:** 2.22.1 (Sprint 91.1: Audit Logs `dd/mm/yyyy` Date Inputs, Clickable KPI Filters & Related Events Correlation)  
+
+**Executive Presentation:** [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) (14 slides, 16:9, Non-Tech + AD Sync Agent & SAP B1 Architecture Diagrams)  
 
 **Project:** Centralized Identity & Access Governance System (Central IAM)  
 
