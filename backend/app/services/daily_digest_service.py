@@ -682,6 +682,14 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
     except Exception as hs_dig_err:
         logger.debug("HumanSoft digest summary skipped: %s", hs_dig_err)
 
+    # 6D. File Share Access Governance Summary (\\wa-files, read-only 2-level monitor)
+    file_share_summary = None
+    try:
+        from app.services.file_share_service import get_file_share_digest_summary
+        file_share_summary = get_file_share_digest_summary(db, hours=24)
+    except Exception as fs_dig_err:
+        logger.debug("File Share digest summary skipped: %s", fs_dig_err)
+
     # 7. Risk Level Determination
     if (
         len(discrepancies) > 0
@@ -735,6 +743,7 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         },
         "security_threats": threat_summary,
         "humansoft_sync": humansoft_summary,
+        "file_share_sync": file_share_summary,
         "ad_gateway": {
             "is_online": bool(ad_cluster["any_online"]),
             "all_online": bool(ad_cluster["all_online"]),
@@ -1034,6 +1043,96 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
                   </div>
                 </td>
               </tr>"""
+
+    fs_sync = metrics.get("file_share_sync")
+    file_share_section_html = ""
+    if fs_sync:
+        fs_items = fs_sync.get("items") or []
+        fs_rows = ""
+        for item in fs_items[:15]:
+            ctype = str(item.get("change_type") or "")
+            if ctype == "REVOKED":
+                c_bg, c_fg = "#fee2e2", "#b91c1c"
+            elif ctype == "GRANTED":
+                c_bg, c_fg = "#dcfce7", "#15803d"
+            elif ctype == "LEVEL_CHANGED":
+                c_bg, c_fg = "#fef3c7", "#b45309"
+            else:
+                c_bg, c_fg = "#e0f2fe", "#0369a1"
+            fs_rows += (
+                f"<tr style='border-bottom:1px solid #f1f5f9;'>"
+                f"<td style='padding:6px 8px;'><span style='display:inline-block;background:{c_bg};color:{c_fg};font-size:10px;font-weight:700;padding:2px 6px;border-radius:9999px;white-space:nowrap;'>{html_lib.escape(str(item.get('change_label') or ctype))}</span></td>"
+                f"<td style='padding:6px 8px;font-size:11px;font-family:monospace;color:#0f172a;'>{html_lib.escape(str(item.get('username') or '-'))}</td>"
+                f"<td style='padding:6px 8px;font-size:11px;color:#334155;'>{html_lib.escape(str(item.get('folder_path') or item.get('root_folder_name') or '-'))}</td>"
+                f"<td style='padding:6px 8px;font-size:11px;color:#475569;'>{html_lib.escape(str(item.get('summary_th') or '-'))[:95]}</td>"
+                f"<td style='padding:6px 8px;font-size:10px;color:#64748b;white-space:nowrap;'>{html_lib.escape(str(item.get('timestamp') or '-'))}</td>"
+                f"</tr>"
+            )
+        if fs_rows:
+            fs_table = (
+                "<div style='border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;background:#ffffff;margin-top:10px;'>"
+                "<table width='100%' cellpadding='0' cellspacing='0' style='border-collapse:collapse;text-align:left;'>"
+                "<thead><tr style='background:#f1f5f9;color:#475569;border-bottom:1px solid #e2e8f0;'>"
+                "<th style='padding:6px 8px;font-size:10px;font-weight:700;'>ประเภท</th>"
+                "<th style='padding:6px 8px;font-size:10px;font-weight:700;'>ผู้ใช้ / Principal</th>"
+                "<th style='padding:6px 8px;font-size:10px;font-weight:700;'>โฟลเดอร์</th>"
+                "<th style='padding:6px 8px;font-size:10px;font-weight:700;'>รายละเอียด</th>"
+                "<th style='padding:6px 8px;font-size:10px;font-weight:700;'>เวลา</th>"
+                "</tr></thead><tbody>" + fs_rows + "</tbody></table></div>"
+            )
+        else:
+            fs_table = (
+                "<div style='background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:9px 12px;border-radius:6px;font-size:11px;font-weight:600;margin-top:10px;'>"
+                "✅ ไม่มีการเพิ่ม ถอดถอน หรือเปลี่ยนระดับสิทธิ์บน File Share ในรอบ 24 ชม. ที่ผ่านมา"
+                "</div>"
+            )
+        fs_root_label = html_lib.escape(str(fs_sync.get("root_path") or r"\\wa-files"))
+        file_share_section_html = f"""
+              <!-- SECTION: FILE SHARE ACCESS GOVERNANCE -->
+              <tr>
+                <td style="padding: 4px 28px 20px 28px;">
+                  <h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 700; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px;">
+                    📂 สรุปการเปลี่ยนแปลงสิทธิ์ File Share ({fs_root_label}) รอบ 24 ชม.
+                  </h3>
+                  <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px;">
+                    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse;">
+                      <tr>
+                        <td width="25%" style="padding: 3px;">
+                          <div style="background:#dcfce7;border:1px solid #86efac;border-radius:6px;padding:7px;text-align:center;">
+                            <div style="font-size:16px;font-weight:800;color:#15803d;">+{fs_sync.get('granted_24h', 0)}</div>
+                            <div style="font-size:10px;font-weight:700;color:#166534;">เพิ่มสิทธิ์ใหม่</div>
+                          </div>
+                        </td>
+                        <td width="25%" style="padding: 3px;">
+                          <div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:6px;padding:7px;text-align:center;">
+                            <div style="font-size:16px;font-weight:800;color:#b91c1c;">{fs_sync.get('revoked_24h', 0)}</div>
+                            <div style="font-size:10px;font-weight:700;color:#991b1b;">ถอดถอน/ยกเลิกสิทธิ์</div>
+                          </div>
+                        </td>
+                        <td width="25%" style="padding: 3px;">
+                          <div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:6px;padding:7px;text-align:center;">
+                            <div style="font-size:16px;font-weight:800;color:#b45309;">{fs_sync.get('level_changed_24h', 0)}</div>
+                            <div style="font-size:10px;font-weight:700;color:#92400e;">เปลี่ยนระดับสิทธิ์</div>
+                          </div>
+                        </td>
+                        <td width="25%" style="padding: 3px;">
+                          <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;padding:7px;text-align:center;">
+                            <div style="font-size:16px;font-weight:800;color:#dc2626;">{fs_sync.get('stale_risk_count', 0)}</div>
+                            <div style="font-size:10px;font-weight:700;color:#475569;">สิทธิ์ค้างเสี่ยง</div>
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
+                    <div style="font-size: 11px; color: #475569; margin-top: 8px;">
+                      ติดตามทั้งหมด <strong>{fs_sync.get('total_folders', 0)}</strong> โฟลเดอร์ | ผู้ใช้ <strong>{fs_sync.get('total_unique_users', 0)}</strong> คน |
+                      ลาออก/AD ปิด: <strong style="color:#dc2626;">{fs_sync.get('resigned_or_disabled_count', 0)}</strong> |
+                      Orphan SID: <strong>{fs_sync.get('orphan_sid_count', 0)}</strong> |
+                      ซิงก์ล่าสุด: {html_lib.escape(str(fs_sync.get('last_sync_at') or '-'))}
+                    </div>
+                    {fs_table}
+                  </div>
+                </td>
+              </tr>"""
     t_crit = int(threats.get("critical_count") or 0)
     t_high = int(threats.get("high_count") or 0)
     t_fail = int(threats.get("failed_logins_24h") or 0)
@@ -1306,6 +1405,8 @@ def render_daily_digest_html(metrics: Dict[str, Any]) -> str:
               </tr>
 
               {humansoft_section_html}
+
+              {file_share_section_html}
 
               <!-- CALL TO ACTION BUTTON -->
               <tr>
@@ -1761,6 +1862,15 @@ async def send_daily_digest_email(
                 f"HumanSoft Shadow Sync ({hs_m.get('last_run_status', 'IDLE')}): "
                 f"รอตรวจปิดสิทธิ์={hc.get('pending_disable', 0)} | พนักงานใหม่={hc.get('new_hire', 0)} | Re-hire={hc.get('rehire_conflict', 0)}\n"
             )
+        fs_m = metrics.get("file_share_sync")
+        fs_text_line = ""
+        if fs_m:
+            fs_m_root = fs_m.get("root_path", r"\\wa-files")
+            fs_text_line = (
+                f"File Share ({fs_m_root}) 24 ชม.: "
+                f"เพิ่ม +{fs_m.get('granted_24h', 0)} | ถอดถอน {fs_m.get('revoked_24h', 0)} | "
+                f"เปลี่ยนระดับ {fs_m.get('level_changed_24h', 0)} | สิทธิ์ค้างเสี่ยง {fs_m.get('stale_risk_count', 0)}\n"
+            )
         text_fallback = (
             f"Central IAM Daily Security Digest - {metrics['report_date_thai']}\n"
             f"สถานะ: {metrics['risk_label']}\n"
@@ -1769,6 +1879,7 @@ async def send_daily_digest_email(
             f"ภัยคุกคาม/พฤติกรรมต้องสงสัย 24 ชม.: CRITICAL={threats_m.get('critical_count', 0)} | HIGH={threats_m.get('high_count', 0)} | Login พลาด (4625)={threats_m.get('failed_logins_24h', 0)} | ล็อก/บอท (4740)={threats_m.get('lockouts_bot_24h', 0)}\n"
             f"Top Suspicious IPs: {t_ip_lines}\n"
             f"{hs_text_line}"
+            f"{fs_text_line}"
             f"AD Gateway Cluster ({ad_gw_m.get('online_count', 1 if ad_gw_m.get('is_online') else 0)}/{ad_gw_m.get('total_count', 1)}):\n"
             f"{ad_gw_section}\n"
             f"ระบบลูกออนไลน์: {metrics['kpi']['connected_apps_online']}/{metrics['kpi']['connected_apps_total']}\n"

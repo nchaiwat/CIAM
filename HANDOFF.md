@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 26 ธันวาคม 2026 (Local Time: 11:15 ICT)  
+> **Date Updated:** 27 ธันวาคม 2026 (Local Time: 15:20 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: **173/173 passed (100%)** (including new `test_v220_audit_kpi_filters_dmy_dates_and_related_events`), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`)  
-> **Git Status:** Production Ready — Sprint 91.1 (Audit Logs `dd/mm/yyyy` Date Inputs, Clickable KPI Filters & Related Events Correlation)
+> **Test Integrity:** Backend Pytest: **174/174 passed (100%)** (including new `test_file_share_governance.py`), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (17/17 routes)**  
+> **Git Status:** Production Ready — Sprint 92 (Read-Only File Share Access Governance for `\\wa-files` — 2-Level Monitor, Revocation Tracking, Daily Digest & Per-Folder/Per-User Excel Export)
 
 ---
 
@@ -17,6 +17,22 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0ai. **Read-Only File Share Access Governance (`\\wa-files` — Sprint 92):**
+   - **ขอบเขต (Strictly Read-Only, No Phase 2 Auto-Revoke):** ตรวจสอบสิทธิ์การเข้าถึงโฟลเดอร์บน On-Premise File Server `\\wa-files` ความลึก **2 ระดับ (Level 1 / Level 2)** ทั้ง **Direct ACE** และ **AD Security Groups** โดยไม่แก้ไข NTFS ACL / AD Group อัตโนมัติ แสดงเฉพาะการเพิ่ม เปลี่ยนระดับ และถอดถอน/ยกเลิกสิทธิ์
+   - **Backend Models, Engine & API (`models/file_share.py`, `schemas/file_share.py`, `services/file_share_service.py`, `api/v1/file_shares.py`, `initial_data.py`, `main.py`):**
+     - เพิ่ม 4 ตาราง (`file_share_sync_runs`, `file_share_folders`, `file_share_permissions`, `file_share_change_logs`)
+     - API Key เข้ารหัสด้วย Fernet + `hmac.compare_digest` (`X-FileShare-API-Key`), Rate Limit `30/min`, 5-tier access normalization (`DENY` > `FULL_ACCESS` > `MODIFY` > `READ_ONLY` > `LIST_ONLY`), SMB Share permission intersection cap, Merge `DIRECT`/`GROUP`/`BOTH`, Matching `MasterIdentity` + Risk Flags (`RESIGNED_HR`, `AD_DISABLED`, `ORPHAN_SID`, `DIRECT_USER_ACE`, `EVERYONE_WRITE`, `NON_ADMIN_FULL_ACCESS`, `CROSS_DEPARTMENT`)
+     - Fail-Closed Empty Wipe Guard (`409 Conflict` + Event `5303` เมื่อส่งมา 0 โฟลเดอร์ขณะ DB มี ≥ 5 โฟลเดอร์), Baseline vs Diff (`GRANTED`, `REVOKED`, `LEVEL_CHANGED`, `FOLDER_ADDED`, `FOLDER_REMOVED`)
+     - เปิด Endpoint `/api/v1/file-shares/*` (Read/Export = `get_current_admin`, Config/Rotate Key/Script Download = `require_system_admin`) พร้อม Export Excel `.xlsx` (2 ชีต `User Permissions` + `Recent Changes`) และ UTF-8 BOM `.csv` บันทึก Audit Log `5602` + Client IP
+     - เพิ่ม Audit Event IDs `4670` (`FILE_SHARE_PERMISSION_CHANGED`) และ `5304` (`FILE_SHARE_SYNC`) ใน `core/audit_events.py`
+   - **On-Premise Read-Only PowerShell Agent (`scripts/file-share-agent/Invoke-CiamFileShareSync.ps1`):** ใช้เฉพาะ `Get-SmbShare`, `Get-Acl`, `Get-ADGroupMember` ส่ง Snapshot ผ่าน HTTPS 443 และรับ Key ผ่านพารามิเตอร์ `-ApiKey` (ไม่ฝัง Secret Key จริงในไฟล์สคริปต์)
+   - **Integrations (`services/daily_digest_service.py`, `api/v1/offboarding.py`, `schemas/offboarding.py`):**
+     - เพิ่มส่วนสรุปการเปลี่ยนแปลงสิทธิ์ File Share 24 ชม. ในอีเมล Daily Digest 07:00 น. (ทั้ง HTML และ Plain-Text Fallback; แก้ Python 3.11 f-string backslash compatibility แล้ว)
+     - เพิ่ม `file_share_folders` แบบ Read-Only ใน `POST /api/v1/offboarding/preview`
+   - **Frontend UI (`lib/api.ts`, `Sidebar.tsx`, `app/file-shares/page.tsx`, `app/directory/page.tsx`):**
+     - เพิ่มเมนู Sidebar `สิทธิ์ File Share` (`/file-shares`) พร้อม 4 KPI Cards และ 4 แท็บ (`โครงสร้างโฟลเดอร์ (2 Level)`, `รายชื่อผู้ใช้ทั้งหมด (Per-User)`, `การเปลี่ยนแปลง & ถอดถอนสิทธิ์`, `ตั้งค่า Agent & สคริปต์` เฉพาะ Admin)
+     - รองรับ Export Excel/CSV รายโฟลเดอร์หลักและรายคน รวมถึงเพิ่มส่วน Read-Only `สิทธิ์ File Share (\\wa-files)` และปุ่มดาวน์โหลด Excel รายคนภายใน User Detail Modal หน้า `/directory`
+   - **การตรวจสอบ & เอกสาร:** เพิ่ม `backend/tests/test_file_share_governance.py` (Backend Pytest **174/174 passed**, `npx tsc --noEmit` **0 errors**, `npm run build` **17/17 routes**) และอัปเดต `docs/blueprint/01`, `03`, `04`, `05` (+ mirror ไป `backend/docs/blueprint/`)
 0ah. **Executive Presentation Deck (`WindowAsia_CIAM_Executive_Presentation_v2.20.pptx`) & Architecture Diagrams:**
    - สร้างสไลด์นำเสนอผู้บริหารฉบับ Non-Tech Friendly จำนวน **14 สไลด์ (16:9 Widescreen, กราฟิก Native Vector แก้ไขต่อได้ + Speaker Notes ภาษาไทยครบทุกหน้า)** ที่ [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) (126 KB)
    - ครอบคลุมตั้งแต่ **5 Pain Points เดิม → ทำไมต้องมี CIAM → ประสบการณ์พนักงาน (SSO/Face ID/VPN) → Governance & HumanSoft Watchtower → Security Framework `v2.20.0` → Before/After & ROI → Roadmap & Executive Ask**

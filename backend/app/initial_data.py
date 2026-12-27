@@ -16,6 +16,12 @@ from app.models.hr_offboarding import (
     HrApiSyncRun,
 )
 from app.models.webauthn import UserPasskey, WebAuthnChallenge
+from app.models.file_share import (
+    FileShareSyncRun,
+    FileShareFolder,
+    FileSharePermission,
+    FileShareChangeLog,
+)
 from sqlalchemy import func
 from app.core.config import settings
 

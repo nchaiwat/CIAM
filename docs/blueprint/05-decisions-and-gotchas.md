@@ -68,3 +68,14 @@
   4. **Fail-Closed Pagination & Duplicate-Page Guard:** แยกดึง `sys_del_flag=N` และ `Y` ครบทุกหน้า ตรวจเทียบ `_TOTAL_RECORDS` และตรวจจับหน้าซ้ำด้วย `(company_id, employee_id, employee_code)` เพื่อป้องกันเซิร์ฟเวอร์คืนหน้าเดิมซ้ำจนข้อมูลไม่ครบหรือวนลูปไม่จบ
   5. **Secret Encryption & Masking:** เข้ารหัส `Ocp-Apim-Subscription-Key` ด้วย Fernet (derive จาก `settings.SECRET_KEY`) ห้ามคืนค่า Plaintext ใน API หรือใส่ในเอกสาร และเพิ่ม `subscription_key` / `ocp-apim-subscription-key` เข้า `SENSITIVE_KEY_MARKERS`
   6. **JSON Update Persistence:** ทุกการอัปเดต `humansoft_api_config` ใน `system_settings` ต้องเรียก `flag_modified(setting, "setting_value")` เสมอ
+
+---
+
+## 6. ADR-12 & Gotchas — Read-Only File Share Access Governance (Sprint 92)
+
+- **ADR-12 (Strictly Read-Only File Share Monitor — No Phase 2 Auto-Revoke):** การตรวจสอบสิทธิ์บน `\\wa-files` จำกัดเฉพาะ **2 ระดับ (Level 1 / Level 2)** และทำงานแบบ **Read-Only 100%** ไม่มีการเก็บ Domain Admin Credentials หรือสร้างคิวสั่งถอนสิทธิ์/แก้ไข NTFS ACL อัตโนมัติ ระบบทำหน้าที่ตรวจจับและรายงานทั้งการเพิ่มสิทธิ์ เปลี่ยนระดับสิทธิ์ และถอดถอน/ยกเลิกสิทธิ์ (รวมถึงการนำออกจาก AD Group) ในหน้า `/file-shares`, อีเมลสรุปเช้า 07:00 น. และ Offboarding Preview
+- **Gotchas สำคัญ:**
+  1. **Share Permission Intersection Cap:** สิทธิ์ใช้งานจริงผ่าน SMB ไม่สามารถสูงกว่า Share Permission ได้ (เช่น NTFS = `FULL_ACCESS` แต่ SMB Share = `READ_ONLY` → สิทธิ์สุทธิ = `READ_ONLY`) และ `DENY` ต้องชนะ `ALLOW` เสมอ
+  2. **Fail-Closed Empty Wipe Guard:** หาก Agent ส่งมา 0 โฟลเดอร์ขณะที่ฐานข้อมูลมีโฟลเดอร์ Active ≥ 5 โฟลเดอร์ ระบบจะปฏิเสธด้วย HTTP `409 Conflict` (`5303`) เพื่อป้องกันปัญหา Network/Permission ชั่วคราวทำให้แจ้งเตือน `REVOKED` เทียมทั้งบริษัท
+  3. **API Key Security:** ห้ามฝัง API Key จริงลงในไฟล์สคริปต์ `Invoke-CiamFileShareSync.ps1` ที่ดาวน์โหลดหรือ commit ใน Git สคริปต์ต้องรับ Key ผ่านพารามิเตอร์ `-ApiKey` ตอนรัน Task Scheduler บนเครื่อง `wa-files` เท่านั้น
+  4. **Timezone Safety on SQLite Tests:** การเทียบ `datetime` จากฐานข้อมูล (SQLite คืน naive UTC) กับ `datetime.now(timezone.utc)` ต้องผ่าน `_to_utc_aware()` เพื่อป้องกัน `TypeError: can't compare offset-naive and offset-aware datetimes`

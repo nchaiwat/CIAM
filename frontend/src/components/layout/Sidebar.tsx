@@ -8,6 +8,7 @@ import {
   Users,
   UserX,
   Layers,
+  FolderLock,
   FileCheck2,
   ShieldCheck,
   ChevronLeft,
@@ -87,6 +88,12 @@ export default function Sidebar({
       labelTh: "ระบบที่เชื่อมต่อ",
       href: "/applications",
       icon: Layers,
+    },
+    {
+      name: "File Share",
+      labelTh: "สิทธิ์ File Share",
+      href: "/file-shares",
+      icon: FolderLock,
     },
     {
       name: "Audit Trail",

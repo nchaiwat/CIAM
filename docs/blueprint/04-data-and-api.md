@@ -262,3 +262,33 @@ erDiagram
 | `POST /api/v1/hr-offboarding/humansoft/snapshots/{id}/enforce-disable` | `require_ops_write` | สั่งระงับสิทธิ์จริงเมื่อ IT กดยืนยัน (บล็อก Re-hire conflict & Protected) |
 | `POST /api/v1/hr-offboarding/humansoft/snapshots/{id}/dismiss` | `require_ops_write` | ข้าม/รับทราบรายการ |
 | `POST /api/v1/hr-offboarding/humansoft/snapshots/{id}/refresh-info` | `require_ops_write` | เรียก `get-employee-info` รายคนเพื่ออัปเดต `signout_dt`/`begin_dt` |
+
+---
+
+## 6. ส่วนขยาย Data Model & API Inventory — Read-Only File Share Access Governance (Sprint 92)
+
+### 6.1 ตารางใหม่ (4 ตาราง)
+- **`file_share_sync_runs`**: ประวัติรอบรับ Snapshot รายวัน (`run_code`, `server_name`, `root_path`, `agent_host`, `status`, `is_baseline`, `total_folders`, `total_entries`, `total_unique_users`, `granted_count`, `revoked_count`, `changed_count`, `stale_risk_count`, `orphan_sid_count`, `duration_ms`, `error_message`, `started_at`, `completed_at`)
+- **`file_share_folders`**: โครงสร้างโฟลเดอร์ 2 ระดับ (`server_name`, `share_name`, `root_folder_name`, `folder_name`, `folder_path`, `parent_path`, `depth` ∈ {1, 2}, `is_active`, `first_seen_at`, `last_seen_at`)
+- **`file_share_permissions`** (`UNIQUE(folder_id, principal_key)`): สิทธิ์สุทธิต่อโฟลเดอร์/ผู้ใช้ (`principal_type`, `username`, `principal_name`, `principal_sid`, `identity_id`, `access_level`, `raw_rights`, `access_source` ∈ {`DIRECT`,`GROUP`,`BOTH`}, `via_groups_json`, `is_inherited`, `share_permission`, `risk_flags_json`, `is_active`, `first_seen_at`, `last_seen_at`)
+- **`file_share_change_logs`**: บันทึก Diff รายวัน (`sync_run_id`, `change_type` ∈ {`GRANTED`,`REVOKED`,`LEVEL_CHANGED`,`FOLDER_ADDED`,`FOLDER_REMOVED`}, `server_name`, `root_folder_name`, `folder_path`, `depth`, `username`, `principal_name`, `identity_id`, `previous_access_level`, `new_access_level`, `previous_source`, `new_source`, `via_groups_json`, `summary_th`, `detected_at`)
+
+### 6.2 ทะเบียน Endpoint `/api/v1/file-shares/*`
+| Endpoint | สิทธิ์ขั้นต่ำ | หมายเหตุ |
+| :--- | :---: | :--- |
+| `POST /api/v1/file-shares/agent/sync` | M2M API Key (`X-FileShare-API-Key`) | Rate Limit `30/min`, Fail-Closed Empty Wipe Guard (`409 Conflict`), อ้างอิง `MAX_UPLOAD_BODY_BYTES` |
+| `GET /api/v1/file-shares/summary` | `get_current_admin` | สรุป KPI โฟลเดอร์ L1/L2, ผู้ใช้, เปลี่ยนแปลง 24 ชม., สิทธิ์ค้างเสี่ยง |
+| `GET /api/v1/file-shares/folders` | `get_current_admin` | โครงสร้างต้นไม้โฟลเดอร์ 2 ระดับพร้อมจำนวนผู้ใช้/ความเสี่ยง |
+| `GET /api/v1/file-shares/permissions` | `get_current_admin` | กรองตาม `root_folder_name`, `folder_path`, `include_subfolders`, `username`, `access_level`, `access_source`, `risk_flag`, `risk_only`, `search` |
+| `GET /api/v1/file-shares/users/{username}` | `get_current_admin` | รายการโฟลเดอร์และสิทธิ์ทั้งหมดของพนักงานรายบุคคล (ใช้ใน Directory Modal) |
+| `GET /api/v1/file-shares/changes` | `get_current_admin` | ประวัติการเพิ่ม/เปลี่ยนระดับ/ถอดถอนสิทธิ์ กรองตาม `days`, `change_type`, `root_folder_name`, `search` |
+| `GET /api/v1/file-shares/runs` | `get_current_admin` | ประวัติรอบการรับข้อมูลจาก Agent |
+| `GET /api/v1/file-shares/export` | `get_current_admin` | ดาวน์โหลดรายงาน `xlsx` (2 ชีต) หรือ `csv` (UTF-8 BOM) พร้อมบันทึก Audit Log `FILE_SHARE_REPORT_EXPORT` (`5602`) + Client IP |
+| `GET/PUT /api/v1/file-shares/config` | `require_system_admin` | ตั้งค่า Agent (`enabled`, `server_name`, `root_path`, `schedule_hint`, exclusions, digest flag) ไม่คืน Key จริง |
+| `POST /api/v1/file-shares/config/rotate-key` | `require_system_admin` | สร้าง API Key ใหม่ (แสดงครั้งเดียว, เก็บแบบเข้ารหัส Fernet ใน `system_settings`) |
+| `GET /api/v1/file-shares/agent/script` | `require_system_admin` | ดาวน์โหลดสคริปต์ `Invoke-CiamFileShareSync.ps1` (ไม่ฝัง API Key จริง) |
+
+### 6.3 Audit Event IDs ที่เพิ่มใหม่ (`audit_events.py`)
+- **`4670`** (`FILE_SHARE_PERMISSION_CHANGED`, `IDENTITY`, `MEDIUM`): แมพกับ `FILE_SHARE_ACCESS_GRANTED` / `REVOKED` / `CHANGED`
+- **`5304`** (`FILE_SHARE_SYNC`, `SYNC`, `INFO`): แมพกับ `FILE_SHARE_SYNC_COMPLETED`
+- Reuse รหัสเดิม: `4719` (Config/Key Rotate), `5104` (View Key), `5303` (Empty Sync Blocked), `5602` (Report Export)

@@ -38,6 +38,8 @@ import {
   Unlock,
   X,
   Clock,
+  FolderLock,
+  Download,
 } from "lucide-react";
 import {
   ciamApi,
@@ -47,6 +49,7 @@ import {
   UserActivateResponse,
   AppAccountSummary,
   LocalPortalAccountResponse,
+  FileSharePermissionItem,
 } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/date";
 import * as XLSX from "xlsx";
@@ -94,6 +97,9 @@ function DirectoryPageContent() {
   const [ghostOnly, setGhostOnly] = useState(false);
   const [filtersReady, setFiltersReady] = useState(false);
   const [selectedUser, setSelectedUser] = useState<UserListItem | null>(null);
+  const [selectedUserFileShares, setSelectedUserFileShares] = useState<FileSharePermissionItem[]>([]);
+  const [loadingUserFileShares, setLoadingUserFileShares] = useState(false);
+  const [exportingUserFileShare, setExportingUserFileShare] = useState(false);
 
   // Debounce search input by 300ms for instant real-time typing response
   useEffect(() => {
@@ -679,6 +685,8 @@ function DirectoryPageContent() {
 
   const handleInspectUser = async (user: UserListItem) => {
     setSelectedUser(user);
+    setSelectedUserFileShares([]);
+    setLoadingUserFileShares(true);
     try {
       const detail = await ciamApi.getUserDetail(user.id);
       if (detail?.user) {
@@ -686,6 +694,33 @@ function DirectoryPageContent() {
       }
     } catch {
       // Keep list summary fallback if detail fetch fails
+    }
+    try {
+      const fsItems = await ciamApi.getFileShareUserAccess(user.username);
+      setSelectedUserFileShares(fsItems || []);
+    } catch {
+      setSelectedUserFileShares([]);
+    } finally {
+      setLoadingUserFileShares(false);
+    }
+  };
+
+  const handleDownloadUserFileShareExcel = async (username: string) => {
+    setExportingUserFileShare(true);
+    try {
+      const { blob, filename } = await ciamApi.exportFileShareReport("xlsx", { username });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(`ดาวน์โหลดรายงาน File Share ไม่สำเร็จ: ${err.message}`);
+    } finally {
+      setExportingUserFileShare(false);
     }
   };
 
@@ -2313,6 +2348,79 @@ function DirectoryPageContent() {
                     })
                 )}
               </div>
+            </div>
+
+            {/* Read-Only File Share Access Section (\\wa-files) */}
+            <div className="space-y-2 pt-3 border-t border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <FolderLock className="w-4 h-4 text-blue-600" />
+                  <span>สิทธิ์ File Share (\\wa-files)</span>
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">
+                    {selectedUserFileShares.length} โฟลเดอร์
+                  </span>
+                </div>
+                {selectedUserFileShares.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadUserFileShareExcel(selectedUser.username)}
+                    disabled={exportingUserFileShare}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {exportingUserFileShare ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Download className="w-3 h-3" />
+                    )}
+                    <span>ดาวน์โหลด Excel ของคนนี้</span>
+                  </button>
+                )}
+              </div>
+
+              {loadingUserFileShares ? (
+                <div className="text-[11px] text-slate-400 flex items-center gap-1.5 py-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> กำลังตรวจสอบสิทธิ์ File Share...
+                </div>
+              ) : selectedUserFileShares.length === 0 ? (
+                <div className="text-[11px] text-slate-400 py-1">
+                  ไม่พบสิทธิ์เข้าถึงโฟลเดอร์บน \\wa-files (หรือยังไม่ได้ซิงก์ข้อมูล)
+                </div>
+              ) : (
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg bg-slate-50/50">
+                  {selectedUserFileShares.map((fs) => (
+                    <div
+                      key={fs.id}
+                      className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 truncate" title={fs.folder_path}>
+                          {fs.root_folder_name} {fs.depth === 2 ? `› ${fs.folder_name}` : ""}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {fs.access_source === "BOTH"
+                            ? "Direct + Group"
+                            : fs.access_source === "GROUP"
+                            ? `AD Group${fs.via_groups?.length ? ` (${fs.via_groups.join(", ")})` : ""}`
+                            : "Direct ACE"}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
+                          fs.access_level === "FULL_ACCESS"
+                            ? "bg-rose-50 text-rose-700 border-rose-200"
+                            : fs.access_level === "MODIFY"
+                            ? "bg-amber-50 text-amber-800 border-amber-200"
+                            : fs.access_level === "DENY"
+                            ? "bg-slate-900 text-white border-slate-700"
+                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        }`}
+                      >
+                        {fs.access_level}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Action Bar */}

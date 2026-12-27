@@ -14,6 +14,15 @@ class AffectedAppInfo(BaseModel):
     current_status: str # 'ACTIVE' or 'DISABLED'
     action_to_take: str # e.g. 'Disable via REST API PATCH' or 'Queue RPA Bot to Deactivate'
 
+class FileShareAffectedFolder(BaseModel):
+    folder_path: str
+    root_folder_name: str
+    depth: int
+    access_level: str
+    access_source: str
+    via_groups: List[str] = []
+    action_note: str
+
 class OffboardPreviewResponse(BaseModel):
     identity_id: int
     employee_id: Optional[str] = None
@@ -23,6 +32,7 @@ class OffboardPreviewResponse(BaseModel):
     ad_current_status: str # 'ACTIVE' or 'DISABLED'
     affected_applications: List[AffectedAppInfo]
     total_apps_affected: int
+    file_share_folders: List[FileShareAffectedFolder] = []
 
 class OffboardExecuteRequest(BaseModel):
     username: str

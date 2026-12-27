@@ -93,3 +93,23 @@
 - `backend/app/services/daily_digest_service.py`: แสดงส่วนสรุป HumanSoft Shadow Sync ใน HTML และ Plain-Text Fallback เฉพาะเมื่อเปิดใช้งานและ `include_in_daily_digest=True`
 - `frontend/src/components/settings/HumanSoftSyncCard.tsx`: การ์ดตั้งค่า Admin-Only ใน `/settings#humansoft-sync` พร้อม Kill Switch, Schedule Toggle, Masked Encrypted API Key, Company ID Discovery และปุ่มซิงก์ทันที
 - `frontend/src/components/offboarding/HrResignationPanel.tsx`: เพิ่ม Status Strip, แท็บย่อย `api_pending` (รอตรวจปิดสิทธิ์ / Re-hire / รอยืนยันผูก), แท็บย่อย `api_new_hires` (พนักงานใหม่ แจ้งเตือนเท่านั้น), และตารางประวัติ `hr_api_sync_runs` ในแท็บ `history`
+
+---
+
+## 6. Read-Only File Share Access Governance Modules (`\\wa-files` — Sprint 92)
+
+- `backend/app/models/file_share.py`: โมเดล SQLAlchemy 4 ตาราง (`FileShareSyncRun`, `FileShareFolder`, `FileSharePermission`, `FileShareChangeLog`)
+- `backend/app/schemas/file_share.py`: Pydantic Schemas สำหรับการรับ Snapshot, Query Tree/Permissions/Changes, Config/Key Rotation และ Sync Runs
+- `backend/app/services/file_share_service.py`:
+  - `get_file_share_config`, `save_file_share_config`, `rotate_file_share_api_key`, `verify_file_share_api_key` (Fernet + `hmac.compare_digest` + `SystemSetting: file_share_agent_config`)
+  - `ingest_file_share_snapshot`: 5-tier access normalization (`DENY` > `FULL_ACCESS` > `MODIFY` > `READ_ONLY` > `LIST_ONLY`), SMB Share permission intersection cap, merge Direct ACE + AD Group (`DIRECT`/`GROUP`/`BOTH`), match `MasterIdentity` & risk flags (`RESIGNED_HR`, `AD_DISABLED`, `ORPHAN_SID`, `DIRECT_USER_ACE`, `EVERYONE_WRITE`, `NON_ADMIN_FULL_ACCESS`, `CROSS_DEPARTMENT`), Fail-Closed empty wipe guard (`FileShareEmptySyncBlockedError`), Baseline vs Diff (`GRANTED`, `REVOKED`, `LEVEL_CHANGED`, `FOLDER_ADDED`, `FOLDER_REMOVED`)
+  - `get_file_share_summary`, `get_file_share_folder_tree`, `query_file_share_permissions`, `get_user_file_share_access`, `query_file_share_changes`, `list_file_share_runs`, `get_file_share_digest_summary`
+  - `build_file_share_export_xlsx` (2 ชีต `User Permissions` + `Recent Changes` ด้วย `openpyxl`), `build_file_share_export_csv` (UTF-8 BOM)
+  - `render_powershell_agent_script`: สร้างสคริปต์ Read-Only PowerShell (`Invoke-CiamFileShareSync.ps1`) โดยไม่ฝัง API Key จริง
+- `backend/app/api/v1/file_shares.py`: Router `/api/v1/file-shares` (Agent sync, Read/Export สำหรับ Console Roles, Config/Rotate Key/Script Download เฉพาะ `require_system_admin`)
+- `backend/app/core/audit_events.py`: เพิ่ม Event ID `4670` (`FILE_SHARE_PERMISSION_CHANGED`) และ `5304` (`FILE_SHARE_SYNC`) พร้อม mapping สำหรับ grant/revoke/change/config/export
+- `backend/app/services/daily_digest_service.py`: ผนวกส่วนสรุป `file_share_sync` (การเพิ่ม/เปลี่ยนระดับ/ถอดถอนสิทธิ์ในรอบ 24 ชม.) ทั้งใน HTML และ Plain-Text Fallback
+- `backend/app/api/v1/offboarding.py` & `backend/app/schemas/offboarding.py`: แนบ `file_share_folders` แบบ Read-Only ใน `OffboardPreviewResponse`
+- `scripts/file-share-agent/Invoke-CiamFileShareSync.ps1`: สคริปต์ PowerShell Agent แบบ Read-Only 100% สำหรับตั้ง Task Scheduler รายวันบนเครื่อง `wa-files`
+- `frontend/src/app/file-shares/page.tsx`: หน้าจัดการหลัก 4 แท็บ (`โครงสร้างโฟลเดอร์ 2 Level`, `รายชื่อผู้ใช้ทั้งหมด Per-User`, `การเปลี่ยนแปลง & ถอดถอนสิทธิ์`, `ตั้งค่า Agent & สคริปต์ Admin-Only`) พร้อมปุ่มดาวน์โหลด Excel/CSV รายโฟลเดอร์หลักและรายบุคคล
+- `frontend/src/app/directory/page.tsx`: เพิ่มส่วนแสดงสิทธิ์ File Share (`\\wa-files`) แบบ Read-Only และปุ่มดาวน์โหลด Excel รายคนภายใน User Detail Modal

@@ -21,6 +21,7 @@ from app.api.v1.ai import router as ai_router
 from app.api.v1.web_push import router as notifications_router
 from app.api.v1.blueprint import router as blueprint_router
 from app.api.v1.hr_offboarding import router as hr_offboarding_router
+from app.api.v1.file_shares import router as file_shares_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -100,6 +101,7 @@ app.add_middleware(
         "X-Spoke-Client-ID",
         "X-Spoke-App-Code",
         "X-Spoke-API-Key",
+        "X-FileShare-API-Key",
         "X-Request-Timestamp",
         "X-MCP-API-Key",
         "X-VPN-Verified",
@@ -123,6 +125,7 @@ async def api_security_guard_middleware(request: Request, call_next):
         is_upload_route = (
             "/hr-offboarding/upload-preview" in path_lower
             or "/hr-offboarding/master-seed" in path_lower
+            or "/file-shares/agent/sync" in path_lower
         )
         max_bytes = (
             settings.MAX_UPLOAD_BODY_BYTES
@@ -177,6 +180,7 @@ app.include_router(ai_router, prefix=settings.API_V1_PREFIX)
 app.include_router(notifications_router, prefix=settings.API_V1_PREFIX)
 app.include_router(blueprint_router, prefix=settings.API_V1_PREFIX)
 app.include_router(hr_offboarding_router, prefix=settings.API_V1_PREFIX)
+app.include_router(file_shares_router, prefix=settings.API_V1_PREFIX)
 
 # Register Model Context Protocol (MCP) Router & Remote Transport
 from app.mcp import create_remote_mcp_app, mcp_router

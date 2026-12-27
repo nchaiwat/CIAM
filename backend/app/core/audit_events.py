@@ -104,6 +104,7 @@ EVENT_CATALOG: Dict[int, AuditEventDef] = {
     4726: AuditEventDef(4726, "ACCOUNT_DELETED", "IDENTITY", CATEGORY_LABELS["IDENTITY"], "ลบบัญชีผู้ใช้", "User Account Deleted", "HIGH", "MS Event ID 4726"),
     4728: AuditEventDef(4728, "PRIVILEGE_MODIFIED", "IDENTITY", CATEGORY_LABELS["IDENTITY"], "เปลี่ยนแปลงบทบาทและสิทธิ์ผู้ดูแล", "Role / Privilege Modified", "HIGH", "MS Event ID 4728"),
     4738: AuditEventDef(4738, "ACCOUNT_MODIFIED", "IDENTITY", CATEGORY_LABELS["IDENTITY"], "แก้ไข / เชื่อมโยงบัญชี / ข้อยกเว้น", "User Account Modified / Linked / Synced", "LOW", "MS Event ID 4738"),
+    4670: AuditEventDef(4670, "FILE_SHARE_PERMISSION_CHANGED", "IDENTITY", CATEGORY_LABELS["IDENTITY"], "เปลี่ยนแปลง/ถอดถอนสิทธิ์ File Share", "File Share Permission Changed", "MEDIUM", "MS Event ID 4670"),
 
     # --- POLICY (Windows 4719 + CIAM 51xx) ---
     4719: AuditEventDef(4719, "POLICY_CHANGED", "POLICY", CATEGORY_LABELS["POLICY"], "แก้ไขการตั้งค่าระบบ / นโยบายความปลอดภัย", "System Security / Audit Policy Changed", "MEDIUM", "MS Event ID 4719"),
@@ -122,6 +123,7 @@ EVENT_CATALOG: Dict[int, AuditEventDef] = {
     5301: AuditEventDef(5301, "SYNC_EXECUTED", "SYNC", CATEGORY_LABELS["SYNC"], "ซิงก์ข้อมูลบัญชี AD / ระบบลูก", "Directory / Spoke Sync Executed", "INFO", "CIAM-5301"),
     5302: AuditEventDef(5302, "SPOKE_OVERRIDE_REJECTED", "SYNC", CATEGORY_LABELS["SYNC"], "ปฏิเสธการเขียนทับสิทธิ์จากระบบลูก (Authority Lock)", "Spoke Override Rejected", "MEDIUM", "CIAM-5302"),
     5303: AuditEventDef(5303, "AD_MASS_DISABLE_GUARD", "SYNC", CATEGORY_LABELS["SYNC"], "ระงับการซิงก์ AD อัตโนมัติ (Mass-Disable Guard)", "AD Mass-Disable Safety Guard Triggered", "CRITICAL", "CIAM-5303"),
+    5304: AuditEventDef(5304, "FILE_SHARE_SYNC", "SYNC", CATEGORY_LABELS["SYNC"], "ซิงก์ข้อมูลสิทธิ์ File Share", "File Share Access Snapshot Synced", "INFO", "CIAM-5304"),
 
     # --- HR GOVERNANCE (CIAM 54xx) ---
     5401: AuditEventDef(5401, "HR_AUTO_BLOCK", "HR_GOVERNANCE", CATEGORY_LABELS["HR_GOVERNANCE"], "ระงับสิทธิ์อัตโนมัติจากข้อมูล HR ลาออก", "HR Resignation Auto-Block", "HIGH", "CIAM-5401"),
@@ -225,6 +227,9 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "ADMIN_UNLOCK_STATUS": 4738,
     "APPROVE_EXCEPTION": 4738,
     "REVOKE_EXCEPTION": 4738,
+    "FILE_SHARE_ACCESS_GRANTED": 4670,
+    "FILE_SHARE_ACCESS_REVOKED": 4670,
+    "FILE_SHARE_ACCESS_CHANGED": 4670,
 
     # POLICY
     "UPDATE_SYSTEM_SETTING": 4719,
@@ -235,11 +240,14 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "HUMANSOFT_CONFIG_UPDATED": 4719,
     "SYNC_SCHEDULE_UPDATED": 4719,
     "AI_SETTINGS_UPDATED": 4719,
+    "FILE_SHARE_CONFIG_UPDATED": 4719,
+    "FILE_SHARE_KEY_ROTATED": 4719,
 
     "CREATE_APP": 5101,
     "UPDATE_APP": 5102,
     "DELETE_APP": 5103,
     "VIEW_APP_CREDENTIALS": 5104,
+    "VIEW_FILE_SHARE_KEY": 5104,
     "VIEW_SYSTEM_BLUEPRINT": 5105,
     "EXPORT_SYSTEM_BLUEPRINT": 5105,
     "EXPORT_STARTER_KIT": 5105,
@@ -256,6 +264,8 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "AGENT_CMD_REQUEST_FULL_SYNC": 5301,
     "SPOKE_OVERRIDE_REJECTED": 5302,
     "AD_SYNC_MASS_DISABLE_BLOCKED": 5303,
+    "FILE_SHARE_SYNC_EMPTY_BLOCKED": 5303,
+    "FILE_SHARE_SYNC_COMPLETED": 5304,
 
     # HR GOVERNANCE
     "HR_AUTO_BLOCK_RESIGNED": 5401,
@@ -286,6 +296,7 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "SPOKE_BREAK_GLASS": 5601,
     "DATA_EXPORT": 5602,
     "REPORT_EXPORT": 5602,
+    "FILE_SHARE_REPORT_EXPORT": 5602,
 }
 
 

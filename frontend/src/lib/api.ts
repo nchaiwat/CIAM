@@ -1423,6 +1423,101 @@ export const ciamApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  // File Share Access Governance (Read-Only Monitor for \\wa-files)
+  getFileShareSummary: () =>
+    fetchApi<FileShareSummary>("/file-shares/summary"),
+
+  getFileShareFolders: (search?: string) => {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
+    return fetchApi<FileShareFolderNode[]>(`/file-shares/folders${qs}`);
+  },
+
+  getFileSharePermissions: (params?: FileSharePermissionQuery) => {
+    const query = new URLSearchParams();
+    if (params?.root_folder_name) query.set("root_folder_name", params.root_folder_name);
+    if (params?.folder_path) query.set("folder_path", params.folder_path);
+    if (params?.include_subfolders !== undefined) {
+      query.set("include_subfolders", String(params.include_subfolders));
+    }
+    if (params?.username) query.set("username", params.username);
+    if (params?.access_level) query.set("access_level", params.access_level);
+    if (params?.access_source) query.set("access_source", params.access_source);
+    if (params?.risk_flag) query.set("risk_flag", params.risk_flag);
+    if (params?.risk_only) query.set("risk_only", "true");
+    if (params?.search) query.set("search", params.search);
+    if (params?.page) query.set("page", String(params.page));
+    if (params?.page_size) query.set("page_size", String(params.page_size));
+    const qs = query.toString();
+    return fetchApi<FileSharePermissionListResponse>(`/file-shares/permissions${qs ? `?${qs}` : ""}`);
+  },
+
+  getFileShareUserAccess: (username: string) =>
+    fetchApi<FileSharePermissionItem[]>(`/file-shares/users/${encodeURIComponent(username)}`),
+
+  getFileShareChanges: (params?: {
+    days?: number;
+    change_type?: string;
+    root_folder_name?: string;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.days !== undefined) query.set("days", String(params.days));
+    if (params?.change_type) query.set("change_type", params.change_type);
+    if (params?.root_folder_name) query.set("root_folder_name", params.root_folder_name);
+    if (params?.search) query.set("search", params.search);
+    if (params?.page) query.set("page", String(params.page));
+    if (params?.page_size) query.set("page_size", String(params.page_size));
+    const qs = query.toString();
+    return fetchApi<FileShareChangeListResponse>(`/file-shares/changes${qs ? `?${qs}` : ""}`);
+  },
+
+  getFileShareRuns: (limit = 30) =>
+    fetchApi<FileShareSyncRunItem[]>(`/file-shares/runs?limit=${limit}`),
+
+  getFileShareConfig: () =>
+    fetchApi<FileShareConfig>("/file-shares/config"),
+
+  updateFileShareConfig: (payload: FileShareConfigUpdate) =>
+    fetchApi<FileShareConfig>("/file-shares/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  rotateFileShareApiKey: () =>
+    fetchApi<FileShareKeyRotateResponse>("/file-shares/config/rotate-key", {
+      method: "POST",
+    }),
+
+  exportFileShareReport: (
+    format: "xlsx" | "csv",
+    params?: Omit<FileSharePermissionQuery, "page" | "page_size"> & { days?: number }
+  ) => {
+    const query = new URLSearchParams();
+    query.set("format", format);
+    if (params?.root_folder_name) query.set("root_folder_name", params.root_folder_name);
+    if (params?.folder_path) query.set("folder_path", params.folder_path);
+    if (params?.include_subfolders !== undefined) {
+      query.set("include_subfolders", String(params.include_subfolders));
+    }
+    if (params?.username) query.set("username", params.username);
+    if (params?.access_level) query.set("access_level", params.access_level);
+    if (params?.access_source) query.set("access_source", params.access_source);
+    if (params?.risk_flag) query.set("risk_flag", params.risk_flag);
+    if (params?.risk_only) query.set("risk_only", "true");
+    if (params?.search) query.set("search", params.search);
+    if (params?.days !== undefined) query.set("days", String(params.days));
+    const scopeTag = params?.username || params?.root_folder_name || "all_folders";
+    return fetchAuthenticatedBlob(
+      `/file-shares/export?${query.toString()}`,
+      `wa_files_permissions_${scopeTag}.${format}`
+    );
+  },
+
+  downloadFileShareAgentScript: () =>
+    fetchAuthenticatedBlob("/file-shares/agent/script", "Invoke-CiamFileShareSync.ps1"),
 };
 
 export interface PasskeyCredentialItem {
@@ -2216,6 +2311,185 @@ export interface HumanSoftOverview {
     needs_review: number;
   };
   recent_runs: HumanSoftSyncRun[];
+}
+
+// ---------------------------------------------------------------------------
+// File Share Access Governance Types (\\wa-files 2-Level Read-Only Monitor)
+// ---------------------------------------------------------------------------
+
+export interface FileShareSummary {
+  server_name: string;
+  root_path: string;
+  has_synced: boolean;
+  last_sync_at?: string | null;
+  last_sync_status?: string | null;
+  last_sync_run_code?: string | null;
+  level1_folders_count: number;
+  level2_folders_count: number;
+  total_folders: number;
+  total_permissions: number;
+  total_unique_users: number;
+  granted_24h: number;
+  revoked_24h: number;
+  level_changed_24h: number;
+  folder_changes_24h: number;
+  stale_risk_count: number;
+  resigned_or_disabled_count: number;
+  orphan_sid_count: number;
+  everyone_write_count: number;
+  direct_ace_count: number;
+}
+
+export interface FileShareFolderNode {
+  id: number;
+  server_name: string;
+  share_name?: string | null;
+  root_folder_name: string;
+  folder_name: string;
+  folder_path: string;
+  parent_path?: string | null;
+  depth: number;
+  is_active: boolean;
+  user_count: number;
+  direct_count: number;
+  group_count: number;
+  risk_count: number;
+  orphan_count: number;
+  last_seen_at?: string | null;
+  children: FileShareFolderNode[];
+}
+
+export interface FileSharePermissionItem {
+  id: number;
+  folder_id: number;
+  server_name: string;
+  root_folder_name: string;
+  folder_name: string;
+  folder_path: string;
+  depth: number;
+  principal_type: string;
+  username?: string | null;
+  principal_name: string;
+  principal_sid?: string | null;
+  identity_id?: number | null;
+  full_name?: string | null;
+  full_name_th?: string | null;
+  employee_id?: string | null;
+  department?: string | null;
+  is_active_in_ad?: boolean | null;
+  hr_status?: string | null;
+  resignation_date?: string | null;
+  access_level: string;
+  raw_rights?: string | null;
+  access_source: string;
+  via_groups: string[];
+  is_inherited: boolean;
+  share_permission?: string | null;
+  risk_flags: string[];
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+}
+
+export interface FileSharePermissionListResponse {
+  items: FileSharePermissionItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface FileSharePermissionQuery {
+  root_folder_name?: string;
+  folder_path?: string;
+  include_subfolders?: boolean;
+  username?: string;
+  access_level?: string;
+  access_source?: string;
+  risk_flag?: string;
+  risk_only?: boolean;
+  search?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface FileShareChangeItem {
+  id: number;
+  sync_run_id?: number | null;
+  change_type: string;
+  server_name: string;
+  root_folder_name: string;
+  folder_path: string;
+  depth: number;
+  username?: string | null;
+  principal_name: string;
+  identity_id?: number | null;
+  previous_access_level?: string | null;
+  new_access_level?: string | null;
+  previous_source?: string | null;
+  new_source?: string | null;
+  via_groups: string[];
+  summary_th: string;
+  detected_at: string;
+}
+
+export interface FileShareChangeListResponse {
+  items: FileShareChangeItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface FileShareSyncRunItem {
+  id: number;
+  run_code: string;
+  server_name: string;
+  root_path: string;
+  agent_host?: string | null;
+  status: string;
+  is_baseline: boolean;
+  total_folders: number;
+  total_entries: number;
+  total_unique_users: number;
+  granted_count: number;
+  revoked_count: number;
+  changed_count: number;
+  stale_risk_count: number;
+  orphan_sid_count: number;
+  duration_ms: number;
+  error_message?: string | null;
+  started_at: string;
+  completed_at?: string | null;
+}
+
+export interface FileShareConfig {
+  enabled: boolean;
+  server_name: string;
+  root_path: string;
+  max_depth: number;
+  schedule_hint: string;
+  excluded_folders: string[];
+  excluded_principals: string[];
+  include_in_daily_digest: boolean;
+  has_api_key: boolean;
+  api_key_masked: string;
+  last_sync_at?: string | null;
+  last_sync_status?: string | null;
+  last_sync_summary?: string | null;
+}
+
+export interface FileShareConfigUpdate {
+  enabled?: boolean;
+  server_name?: string;
+  root_path?: string;
+  schedule_hint?: string;
+  excluded_folders?: string[];
+  excluded_principals?: string[];
+  include_in_daily_digest?: boolean;
+}
+
+export interface FileShareKeyRotateResponse {
+  api_key: string;
+  api_key_masked: string;
+  message: string;
 }
 
 

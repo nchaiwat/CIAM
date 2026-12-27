@@ -77,6 +77,31 @@ def preview_offboarding_impact(
             )
         )
 
+    # Read-only visibility: list \\wa-files folders where this user holds access
+    file_share_folders = []
+    try:
+        from app.services.file_share_service import get_user_file_share_access
+        fs_rows = get_user_file_share_access(db, identity.username)
+        for row in fs_rows:
+            via = row.get("via_groups") or []
+            if row.get("access_source") == "DIRECT":
+                note = "โปรดตรวจสอบ/ลบ Direct ACE บน wa-files (Read-Only Monitor)"
+            elif row.get("access_source") == "BOTH":
+                note = f"โปรดลบ Direct ACE และถอดออกจากกลุ่ม {', '.join(via[:2])}"
+            else:
+                note = f"โปรดถอดออกจาก AD Group: {', '.join(via[:3])}"
+            file_share_folders.append({
+                "folder_path": row["folder_path"],
+                "root_folder_name": row["root_folder_name"],
+                "depth": row["depth"],
+                "access_level": row["access_level"],
+                "access_source": row["access_source"],
+                "via_groups": via,
+                "action_note": note,
+            })
+    except Exception:
+        file_share_folders = []
+
     return OffboardPreviewResponse(
         identity_id=identity.id,
         employee_id=identity.employee_id,
@@ -85,7 +110,8 @@ def preview_offboarding_impact(
         department=identity.department,
         ad_current_status="ACTIVE" if identity.is_active_in_ad else "DISABLED",
         affected_applications=affected_apps,
-        total_apps_affected=len(affected_apps)
+        total_apps_affected=len(affected_apps),
+        file_share_folders=file_share_folders,
     )
 
 @router.post("/execute", response_model=OffboardExecuteResponse)
