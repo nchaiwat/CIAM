@@ -18,7 +18,7 @@ param(
     [Parameter(Mandatory = $true)][string]$ApiKey,
     [Parameter(Mandatory = $false)][string]$ServerName = "wa-files",
     [Parameter(Mandatory = $false)][string]$RootPath = "\\wa-files",
-    [Parameter(Mandatory = $false)][string[]]$ExcludedFolders = @("$RECYCLE.BIN","System Volume Information","DfsrPrivate"),
+    [Parameter(Mandatory = $false)][string[]]$ExcludedFolders = @('$RECYCLE.BIN','System Volume Information','DfsrPrivate'),
     [Parameter(Mandatory = $false)][switch]$DryRun
 )
 
@@ -114,10 +114,18 @@ function Get-ShareAccessMap {
     param([string]$ComputerName)
     $map = @{}
     try {
-        $shares = Get-SmbShare -CimSession $ComputerName -ErrorAction SilentlyContinue | Where-Object { -not $_.Special -and $_.ShareType -eq "FileSystemDirectory" -and $_.Name -notlike "*$" }
+        $isLocal = ($ComputerName -ieq $env:COMPUTERNAME) -or ($ComputerName -ieq "localhost") -or ($ComputerName -eq ".")
+        if ($isLocal) {
+            $shares = Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { -not $_.Special -and ($_.ShareType -eq "FileSystemDirectory" -or $_.ShareType -eq 0) -and $_.Name -notlike "*$" }
+        } else {
+            $shares = Get-SmbShare -CimSession $ComputerName -ErrorAction SilentlyContinue | Where-Object { -not $_.Special -and ($_.ShareType -eq "FileSystemDirectory" -or $_.ShareType -eq 0) -and $_.Name -notlike "*$" }
+        }
         foreach ($s in $shares) {
-            $accList = Get-SmbShareAccess -CimSession $ComputerName -Name $s.Name -ErrorAction SilentlyContinue
-            $minLevel = "FULL_ACCESS"
+            if ($isLocal) {
+                $accList = Get-SmbShareAccess -Name $s.Name -ErrorAction SilentlyContinue
+            } else {
+                $accList = Get-SmbShareAccess -CimSession $ComputerName -Name $s.Name -ErrorAction SilentlyContinue
+            }
             $perPrincipal = @{}
             foreach ($a in $accList) {
                 $lvl = Convert-RightsToLevel -Rights ([string]$a.AccessRight) -ControlType ([string]$a.AccessControlType)
@@ -130,7 +138,7 @@ function Get-ShareAccessMap {
             }
         }
     } catch {
-        Write-Warning "Could not enumerate SMB Share Access via CIM on $ComputerName : $_"
+        Write-Warning "Could not enumerate SMB Share Access on $ComputerName : $_"
     }
     return $map
 }
@@ -145,7 +153,7 @@ function Get-FolderEntries {
         $acl = Get-Acl -LiteralPath $FolderPath -ErrorAction Stop
     } catch {
         Write-Warning "Skipping unreadable folder '$FolderPath': $_"
-        return $entries
+        return ,@()
     }
 
     foreach ($ace in $acl.Access) {
@@ -231,7 +239,7 @@ function Get-FolderEntries {
             })
         }
     }
-    return $entries
+    return ,$entries.ToArray()
 }
 
 # --- Enumerate Level 1 and Level 2 directories ---
@@ -272,7 +280,7 @@ foreach ($root in $scanRoots) {
         folder_path = $l1Path
         parent_path = $null
         depth = 1
-        entries = @($l1Entries)
+        entries = if ($l1Entries) { [object[]]$l1Entries } else { @() }
     })
 
     $l2Dirs = Get-ChildItem -LiteralPath $l1Path -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin $ExcludedFolders }
@@ -285,7 +293,7 @@ foreach ($root in $scanRoots) {
             folder_path = $d2.FullName.TrimEnd("\")
             parent_path = $l1Path
             depth = 2
-            entries = @($l2Entries)
+            entries = if ($l2Entries) { [object[]]$l2Entries } else { @() }
         })
     }
 }
@@ -297,12 +305,21 @@ $bodyObj = @{
     agent_host = $env:COMPUTERNAME
     scan_duration_ms = [int]$sw.ElapsedMilliseconds
     allow_empty_wipe = $false
-    folders = @($foldersPayload)
+    folders = [object[]]$foldersPayload.ToArray()
 }
 $jsonBody = $bodyObj | ConvertTo-Json -Depth 10 -Compress
 
 if ($DryRun) {
-    Write-Host "DRY RUN: Scanned $($foldersPayload.Count) folders in $($sw.ElapsedMilliseconds) ms." -ForegroundColor Cyan
+    $totalEntries = 0
+    $l1Names = @()
+    foreach ($f in $foldersPayload) {
+        $totalEntries += $f.entries.Count
+        if ($f.depth -eq 1) { $l1Names += $f.root_folder_name }
+    }
+    Write-Host "DRY RUN: Scanned $($foldersPayload.Count) folders ($totalEntries permission entries) in $($sw.ElapsedMilliseconds) ms." -ForegroundColor Cyan
+    if ($l1Names.Count -gt 0) {
+        Write-Host "Level 1 Roots ($($l1Names.Count)): $($l1Names -join ', ')" -ForegroundColor Cyan
+    }
     return
 }
 
