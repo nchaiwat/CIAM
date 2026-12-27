@@ -27,8 +27,19 @@ $ErrorActionPreference = "Stop"
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 
 $hasAdModule = [bool](Get-Module -ListAvailable -Name ActiveDirectory)
+$adPrincipalCtx = $null
+$adMode = "Unavailable (No AD Module / Non-Domain)"
 if ($hasAdModule) {
     Import-Module ActiveDirectory -ErrorAction SilentlyContinue
+    $adMode = "ActiveDirectory Module"
+} else {
+    try {
+        Add-Type -AssemblyName System.DirectoryServices.AccountManagement -ErrorAction Stop
+        $adPrincipalCtx = New-Object System.DirectoryServices.AccountManagement.PrincipalContext([System.DirectoryServices.AccountManagement.ContextType]::Domain)
+        $adMode = ".NET AccountManagement (Domain)"
+    } catch {
+        $adPrincipalCtx = $null
+    }
 }
 
 $groupMemberCache = @{}
@@ -76,15 +87,27 @@ function Resolve-PrincipalInfo {
         return $info
     }
 
-    if ($hasAdModule -and -not $clean.ToLower().StartsWith("nt authority") -and -not $clean.ToLower().StartsWith("nt service") -and $IdentityRef -notmatch "^BUILTIN\\") {
-        try {
-            $obj = Get-ADObject -Filter "sAMAccountName -eq '$clean'" -Properties objectClass,sAMAccountName,objectSID -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($obj) {
-                $info.SamAccountName = $obj.sAMAccountName
-                $info.Sid = if ($obj.objectSID) { $obj.objectSID.Value } else { $null }
-                $info.IsGroup = ($obj.objectClass -eq "group")
-            }
-        } catch {}
+    if (-not $clean.ToLower().StartsWith("nt authority") -and -not $clean.ToLower().StartsWith("nt service") -and $IdentityRef -notmatch "^BUILTIN\\") {
+        if ($hasAdModule) {
+            try {
+                $cleanEsc = $clean.Replace("'", "''")
+                $obj = Get-ADObject -Filter "sAMAccountName -eq '$cleanEsc' -or Name -eq '$cleanEsc'" -Properties objectClass,sAMAccountName,objectSID -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($obj) {
+                    $info.SamAccountName = $obj.sAMAccountName
+                    $info.Sid = if ($obj.objectSID) { $obj.objectSID.Value } else { $null }
+                    $info.IsGroup = ($obj.objectClass -eq "group")
+                }
+            } catch {}
+        } elseif ($adPrincipalCtx) {
+            try {
+                $pr = [System.DirectoryServices.AccountManagement.Principal]::FindByIdentity($adPrincipalCtx, $clean)
+                if ($pr) {
+                    $info.SamAccountName = if ($pr.SamAccountName) { $pr.SamAccountName } else { $pr.Name }
+                    $info.Sid = if ($pr.Sid) { $pr.Sid.Value } else { $null }
+                    $info.IsGroup = ($pr -is [System.DirectoryServices.AccountManagement.GroupPrincipal])
+                }
+            } catch {}
+        }
     }
 
     $adObjectCache[$IdentityRef] = $info
@@ -102,6 +125,20 @@ function Get-ExpandedGroupUsers {
                 $users += [PSCustomObject]@{
                     SamAccountName = $m.SamAccountName
                     Sid = if ($m.SID) { $m.SID.Value } else { $null }
+                }
+            }
+        } catch {}
+    } elseif ($adPrincipalCtx) {
+        try {
+            $grp = [System.DirectoryServices.AccountManagement.GroupPrincipal]::FindByIdentity($adPrincipalCtx, $GroupName)
+            if ($grp) {
+                foreach ($m in $grp.GetMembers($true)) {
+                    if ($m -is [System.DirectoryServices.AccountManagement.UserPrincipal]) {
+                        $users += [PSCustomObject]@{
+                            SamAccountName = $m.SamAccountName
+                            Sid = if ($m.Sid) { $m.Sid.Value } else { $null }
+                        }
+                    }
                 }
             }
         } catch {}
@@ -269,8 +306,12 @@ if ($trimmedRoot -eq "\\$ServerName") {
 $foldersPayload = New-Object System.Collections.Generic.List[object]
 foreach ($root in $scanRoots) {
     $l1Path = $root.Path.TrimEnd("\")
-    $l1Name = Split-Path -Leaf $l1Path
-    if ($l1Name -in $ExcludedFolders) { continue }
+    $l1Name = if ($root.ShareName -and ($l1Path -ieq "\\$ServerName\$($root.ShareName)")) {
+        $root.ShareName
+    } else {
+        ($l1Path.TrimEnd("\").Split("\") | Where-Object { $_ })[-1]
+    }
+    if (-not $l1Name -or ($l1Name -in $ExcludedFolders)) { continue }
 
     $l1Entries = Get-FolderEntries -FolderPath $l1Path -SharePermMap $root.SharePermMap
     $foldersPayload.Add(@{
@@ -317,6 +358,7 @@ if ($DryRun) {
         if ($f.depth -eq 1) { $l1Names += $f.root_folder_name }
     }
     Write-Host "DRY RUN: Scanned $($foldersPayload.Count) folders ($totalEntries permission entries) in $($sw.ElapsedMilliseconds) ms." -ForegroundColor Cyan
+    Write-Host "AD Group Expansion Mode: $adMode" -ForegroundColor Cyan
     if ($l1Names.Count -gt 0) {
         Write-Host "Level 1 Roots ($($l1Names.Count)): $($l1Names -join ', ')" -ForegroundColor Cyan
     }

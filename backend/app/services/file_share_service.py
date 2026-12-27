@@ -117,6 +117,44 @@ ADMIN_GROUPS_LOWER = {
     "it admin",
 }
 
+ADMIN_USERNAMES_LOWER = {
+    "administrator",
+    "admin",
+    "system",
+}
+
+
+def _resolve_folder_names(
+    folder_path: str,
+    share_name: Optional[str],
+    root_folder_name: Optional[str],
+    folder_name: Optional[str],
+    depth: int,
+) -> Tuple[str, str]:
+    """Ensure root_folder_name and folder_name are never blank (guards against PowerShell 5.1 Split-Path UNC bug)."""
+    norm_path = _normalize_folder_path(folder_path)
+    parts = [p.strip() for p in norm_path.lstrip("\\").split("\\") if p.strip()]
+    resolved_root = (root_folder_name or "").strip()
+    if not resolved_root:
+        s_clean = (share_name or "").strip()
+        if s_clean:
+            resolved_root = s_clean
+        elif len(parts) >= 2:
+            resolved_root = parts[1]
+        elif parts:
+            resolved_root = parts[-1]
+        else:
+            resolved_root = "ROOT"
+    resolved_name = (folder_name or "").strip()
+    if not resolved_name:
+        if int(depth) <= 1:
+            resolved_name = resolved_root
+        elif parts:
+            resolved_name = parts[-1]
+        else:
+            resolved_name = resolved_root
+    return (resolved_root[:255], resolved_name[:255])
+
 DEFAULT_FILE_SHARE_CONFIG: Dict[str, Any] = {
     "enabled": True,
     "server_name": "wa-files",
@@ -596,8 +634,13 @@ def compute_risk_flags(
     if acc_src in {"DIRECT", "BOTH"} and acc_level != "DENY":
         flags.append("DIRECT_USER_ACE")
 
-    is_admin_member = bool(via_groups_low & ADMIN_GROUPS_LOWER) or (
-        identity is not None and (identity.department or "").strip().lower() in {"it", "executive"}
+    entry_user_low = (entry.get("username") or "").strip().lower()
+    entry_principal_low = _strip_domain(entry.get("principal_name") or "").lower()
+    is_admin_member = (
+        bool(via_groups_low & ADMIN_GROUPS_LOWER)
+        or entry_user_low in ADMIN_USERNAMES_LOWER
+        or entry_principal_low in ADMIN_USERNAMES_LOWER
+        or (identity is not None and (identity.department or "").strip().lower() in {"it", "executive"})
     )
     if acc_level == "FULL_ACCESS" and not is_admin_member:
         flags.append("NON_ADMIN_FULL_ACCESS")
@@ -643,14 +686,17 @@ def ingest_file_share_snapshot(
     for f in payload.folders:
         if f.depth not in (1, 2):
             continue
-        f_name_low = (f.folder_name or "").strip().lower()
-        root_name_low = (f.root_folder_name or "").strip().lower()
-        if f_name_low in excluded_folders_low or root_name_low in excluded_folders_low:
-            continue
         norm_path = _normalize_folder_path(f.folder_path)
         if not norm_path:
             continue
-        dedup_folders[norm_path.lower()] = (norm_path, f)
+        resolved_root, resolved_name = _resolve_folder_names(
+            norm_path, f.share_name, f.root_folder_name, f.folder_name, int(f.depth)
+        )
+        f_name_low = resolved_name.lower()
+        root_name_low = resolved_root.lower()
+        if f_name_low in excluded_folders_low or root_name_low in excluded_folders_low:
+            continue
+        dedup_folders[norm_path.lower()] = (norm_path, resolved_root, resolved_name, f)
 
     existing_active_folders = (
         db.query(FileShareFolder)
@@ -741,7 +787,7 @@ def ingest_file_share_snapshot(
     audit_events_to_emit: List[IamAuditLog] = []
     seen_paths_lower: set = set()
 
-    for path_low, (norm_path, folder_in) in dedup_folders.items():
+    for path_low, (norm_path, resolved_root, resolved_name, folder_in) in dedup_folders.items():
         seen_paths_lower.add(path_low)
         folder = existing_folders_by_path.get(path_low)
         parent_norm = _normalize_folder_path(folder_in.parent_path) if folder_in.parent_path else None
@@ -750,8 +796,8 @@ def ingest_file_share_snapshot(
             folder = FileShareFolder(
                 server_name=server_name,
                 share_name=(folder_in.share_name or "")[:150] or None,
-                root_folder_name=folder_in.root_folder_name.strip()[:255],
-                folder_name=folder_in.folder_name.strip()[:255],
+                root_folder_name=resolved_root,
+                folder_name=resolved_name,
                 folder_path=norm_path[:500],
                 parent_path=parent_norm[:500] if parent_norm else None,
                 depth=int(folder_in.depth),
@@ -778,8 +824,8 @@ def ingest_file_share_snapshot(
         else:
             was_inactive = not folder.is_active
             folder.share_name = (folder_in.share_name or "")[:150] or folder.share_name
-            folder.root_folder_name = folder_in.root_folder_name.strip()[:255]
-            folder.folder_name = folder_in.folder_name.strip()[:255]
+            folder.root_folder_name = resolved_root
+            folder.folder_name = resolved_name
             folder.parent_path = parent_norm[:500] if parent_norm else folder.parent_path
             folder.depth = int(folder_in.depth)
             folder.is_active = True
@@ -1236,6 +1282,21 @@ def get_file_share_folder_tree(db: Session, search: Optional[str] = None) -> Lis
     )
     if not folders:
         return []
+
+    # Auto-heal any legacy rows with blank root_folder_name / folder_name from UNC Split-Path bug
+    repaired_any = False
+    for f in folders:
+        if not (f.root_folder_name or "").strip() or not (f.folder_name or "").strip():
+            new_root, new_name = _resolve_folder_names(
+                f.folder_path, f.share_name, f.root_folder_name, f.folder_name, int(f.depth)
+            )
+            if f.root_folder_name != new_root or f.folder_name != new_name:
+                f.root_folder_name = new_root
+                f.folder_name = new_name
+                repaired_any = True
+    if repaired_any:
+        db.commit()
+        folders.sort(key=lambda x: ((x.root_folder_name or "").lower(), x.depth, (x.folder_path or "").lower()))
 
     perms = db.query(FileSharePermission).filter(FileSharePermission.folder_id.in_([f.id for f in folders])).all()
     stats_by_fid: Dict[int, Dict[str, int]] = {
@@ -1775,8 +1836,19 @@ $ErrorActionPreference = "Stop"
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 
 $hasAdModule = [bool](Get-Module -ListAvailable -Name ActiveDirectory)
+$adPrincipalCtx = $null
+$adMode = "Unavailable (No AD Module / Non-Domain)"
 if ($hasAdModule) {{
     Import-Module ActiveDirectory -ErrorAction SilentlyContinue
+    $adMode = "ActiveDirectory Module"
+}} else {{
+    try {{
+        Add-Type -AssemblyName System.DirectoryServices.AccountManagement -ErrorAction Stop
+        $adPrincipalCtx = New-Object System.DirectoryServices.AccountManagement.PrincipalContext([System.DirectoryServices.AccountManagement.ContextType]::Domain)
+        $adMode = ".NET AccountManagement (Domain)"
+    }} catch {{
+        $adPrincipalCtx = $null
+    }}
 }}
 
 $groupMemberCache = @{{}}
@@ -1824,15 +1896,27 @@ function Resolve-PrincipalInfo {{
         return $info
     }}
 
-    if ($hasAdModule -and -not $clean.ToLower().StartsWith("nt authority") -and -not $clean.ToLower().StartsWith("nt service") -and $IdentityRef -notmatch "^BUILTIN\\\\") {{
-        try {{
-            $obj = Get-ADObject -Filter "sAMAccountName -eq '$clean'" -Properties objectClass,sAMAccountName,objectSID -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($obj) {{
-                $info.SamAccountName = $obj.sAMAccountName
-                $info.Sid = if ($obj.objectSID) {{ $obj.objectSID.Value }} else {{ $null }}
-                $info.IsGroup = ($obj.objectClass -eq "group")
-            }}
-        }} catch {{}}
+    if (-not $clean.ToLower().StartsWith("nt authority") -and -not $clean.ToLower().StartsWith("nt service") -and $IdentityRef -notmatch "^BUILTIN\\\\") {{
+        if ($hasAdModule) {{
+            try {{
+                $cleanEsc = $clean.Replace("'", "''")
+                $obj = Get-ADObject -Filter "sAMAccountName -eq '$cleanEsc' -or Name -eq '$cleanEsc'" -Properties objectClass,sAMAccountName,objectSID -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($obj) {{
+                    $info.SamAccountName = $obj.sAMAccountName
+                    $info.Sid = if ($obj.objectSID) {{ $obj.objectSID.Value }} else {{ $null }}
+                    $info.IsGroup = ($obj.objectClass -eq "group")
+                }}
+            }} catch {{}}
+        }} elseif ($adPrincipalCtx) {{
+            try {{
+                $pr = [System.DirectoryServices.AccountManagement.Principal]::FindByIdentity($adPrincipalCtx, $clean)
+                if ($pr) {{
+                    $info.SamAccountName = if ($pr.SamAccountName) {{ $pr.SamAccountName }} else {{ $pr.Name }}
+                    $info.Sid = if ($pr.Sid) {{ $pr.Sid.Value }} else {{ $null }}
+                    $info.IsGroup = ($pr -is [System.DirectoryServices.AccountManagement.GroupPrincipal])
+                }}
+            }} catch {{}}
+        }}
     }}
 
     $adObjectCache[$IdentityRef] = $info
@@ -1850,6 +1934,20 @@ function Get-ExpandedGroupUsers {{
                 $users += [PSCustomObject]@{{
                     SamAccountName = $m.SamAccountName
                     Sid = if ($m.SID) {{ $m.SID.Value }} else {{ $null }}
+                }}
+            }}
+        }} catch {{}}
+    }} elseif ($adPrincipalCtx) {{
+        try {{
+            $grp = [System.DirectoryServices.AccountManagement.GroupPrincipal]::FindByIdentity($adPrincipalCtx, $GroupName)
+            if ($grp) {{
+                foreach ($m in $grp.GetMembers($true)) {{
+                    if ($m -is [System.DirectoryServices.AccountManagement.UserPrincipal]) {{
+                        $users += [PSCustomObject]@{{
+                            SamAccountName = $m.SamAccountName
+                            Sid = if ($m.Sid) {{ $m.Sid.Value }} else {{ $null }}
+                        }}
+                    }}
                 }}
             }}
         }} catch {{}}
@@ -2017,8 +2115,12 @@ if ($trimmedRoot -eq "\\\\$ServerName") {{
 $foldersPayload = New-Object System.Collections.Generic.List[object]
 foreach ($root in $scanRoots) {{
     $l1Path = $root.Path.TrimEnd("\\")
-    $l1Name = Split-Path -Leaf $l1Path
-    if ($l1Name -in $ExcludedFolders) {{ continue }}
+    $l1Name = if ($root.ShareName -and ($l1Path -ieq "\\\\$ServerName\\$($root.ShareName)")) {{
+        $root.ShareName
+    }} else {{
+        ($l1Path.TrimEnd("\\").Split("\\") | Where-Object {{ $_ }})[-1]
+    }}
+    if (-not $l1Name -or ($l1Name -in $ExcludedFolders)) {{ continue }}
 
     $l1Entries = Get-FolderEntries -FolderPath $l1Path -SharePermMap $root.SharePermMap
     $foldersPayload.Add(@{{
@@ -2065,6 +2167,7 @@ if ($DryRun) {{
         if ($f.depth -eq 1) {{ $l1Names += $f.root_folder_name }}
     }}
     Write-Host "DRY RUN: Scanned $($foldersPayload.Count) folders ($totalEntries permission entries) in $($sw.ElapsedMilliseconds) ms." -ForegroundColor Cyan
+    Write-Host "AD Group Expansion Mode: $adMode" -ForegroundColor Cyan
     if ($l1Names.Count -gt 0) {{
         Write-Host "Level 1 Roots ($($l1Names.Count)): $($l1Names -join ', ')" -ForegroundColor Cyan
     }}

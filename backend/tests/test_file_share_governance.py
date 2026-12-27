@@ -565,6 +565,75 @@ def test_file_share_end_to_end_governance_rbac_export_digest_and_offboarding():
         assert len(off_data["file_share_folders"]) >= 1
         assert off_data["file_share_folders"][0]["root_folder_name"] == "Dept IT"
 
+        # 10) Blank UNC Split-Path auto-resolution, DB auto-heal & Administrator false-positive guard
+        r_blank = client.post(
+            "/api/v1/file-shares/agent/sync",
+            json={
+                "server_name": "wa-files",
+                "root_path": r"\\wa-files",
+                "folders": [
+                    {
+                        "share_name": "Depart AC",
+                        "root_folder_name": "",
+                        "folder_name": "",
+                        "folder_path": r"\\wa-files\Depart AC",
+                        "depth": 1,
+                        "entries": [
+                            {
+                                "username": "Administrator",
+                                "principal_name": "WA\\Administrator",
+                                "principal_type": "USER",
+                                "access_level": "FULL_ACCESS",
+                                "access_control_type": "Allow",
+                                "access_source": "DIRECT",
+                            },
+                        ],
+                    },
+                    {
+                        "share_name": "Depart AC",
+                        "root_folder_name": "",
+                        "folder_name": "",
+                        "folder_path": r"\\wa-files\Depart AC\1.P&L",
+                        "parent_path": r"\\wa-files\Depart AC",
+                        "depth": 2,
+                        "entries": [],
+                    },
+                ],
+            },
+            headers={"X-FileShare-API-Key": api_key},
+        )
+        assert r_blank.status_code == 200, r_blank.text
+
+        # Confirm blank incoming names were auto-resolved
+        r_ac_tree = client.get("/api/v1/file-shares/folders", headers=h_auditor)
+        assert r_ac_tree.status_code == 200
+        ac_node = next((n for n in r_ac_tree.json() if n["root_folder_name"] == "Depart AC"), None)
+        assert ac_node is not None
+        assert ac_node["folder_name"] == "Depart AC"
+        assert any(ch["folder_name"] == "1.P&L" for ch in ac_node["children"])
+
+        # Confirm Administrator is NOT flagged NON_ADMIN_FULL_ACCESS
+        r_ac_perms = client.get(
+            "/api/v1/file-shares/permissions",
+            params={"root_folder_name": "Depart AC", "include_subfolders": False},
+            headers=h_auditor,
+        )
+        assert r_ac_perms.status_code == 200
+        admin_perm = next(p for p in r_ac_perms.json()["items"] if (p["username"] or "").lower() == "administrator")
+        assert "NON_ADMIN_FULL_ACCESS" not in admin_perm["risk_flags"]
+
+        # Simulate legacy blank DB row and verify get_file_share_folder_tree auto-heals it
+        ac_db_row = db.query(FileShareFolder).filter(FileShareFolder.folder_path == r"\\wa-files\Depart AC").first()
+        ac_db_row.root_folder_name = ""
+        ac_db_row.folder_name = ""
+        db.commit()
+
+        r_healed_tree = client.get("/api/v1/file-shares/folders", headers=h_auditor)
+        assert r_healed_tree.status_code == 200
+        healed_ac = next((n for n in r_healed_tree.json() if n["root_folder_name"] == "Depart AC"), None)
+        assert healed_ac is not None
+        assert healed_ac["folder_name"] == "Depart AC"
+
     finally:
         _cleanup_file_share_tables(db)
         db.query(IamAuditLog).filter(IamAuditLog.affected_app_code == "FILE_SHARE").delete()
