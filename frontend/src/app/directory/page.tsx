@@ -2394,7 +2394,7 @@ function DirectoryPageContent() {
                     >
                       <div className="min-w-0">
                         <div className="font-semibold text-slate-800 truncate" title={fs.folder_path}>
-                          {fs.root_folder_name} {fs.depth === 2 ? `› ${fs.folder_name}` : ""}
+                          {fs.depth === 2 ? `${fs.root_folder_name}\\${fs.folder_name}` : fs.root_folder_name}
                         </div>
                         <div className="text-[10px] text-slate-500">
                           {fs.access_source === "BOTH"
@@ -2415,7 +2415,17 @@ function DirectoryPageContent() {
                             : "bg-emerald-50 text-emerald-700 border-emerald-200"
                         }`}
                       >
-                        {fs.access_level}
+                        {fs.access_level === "FULL_ACCESS"
+                          ? "Full Access"
+                          : fs.access_level === "MODIFY"
+                          ? "Read / Write"
+                          : fs.access_level === "READ_ONLY"
+                          ? "Read Only"
+                          : fs.access_level === "LIST_ONLY"
+                          ? "List Only"
+                          : fs.access_level === "DENY"
+                          ? "Deny"
+                          : fs.access_level}
                       </span>
                     </div>
                   ))}

@@ -60,11 +60,18 @@ ACCESS_LEVEL_RANK: Dict[str, int] = {
 
 ACCESS_LEVEL_LABELS_TH: Dict[str, str] = {
     "FULL_ACCESS": "Full Access",
-    "MODIFY": "Modify (อ่าน/เขียน/ลบ)",
+    "MODIFY": "Read / Write",
     "READ_ONLY": "Read Only",
     "LIST_ONLY": "List Only",
     "DENY": "Deny (ปฏิเสธ)",
 }
+
+
+def _format_relative_folder_label(root_folder_name: str, folder_name: str, depth: int) -> str:
+    """Return clean folder path without \\\\wa-files\\ prefix (e.g., 'Depart IT' or 'Depart IT\\00_PDPA')."""
+    if depth >= 2 and folder_name and folder_name.lower() != root_folder_name.lower():
+        return f"{root_folder_name}\\{folder_name}"
+    return root_folder_name
 
 CHANGE_TYPE_LABELS_TH: Dict[str, str] = {
     "GRANTED": "เพิ่มสิทธิ์ใหม่",
@@ -1235,11 +1242,13 @@ def get_file_share_folder_tree(db: Session, search: Optional[str] = None) -> Lis
         f.id: {"user_count": 0, "direct_count": 0, "group_count": 0, "risk_count": 0, "orphan_count": 0}
         for f in folders
     }
+    perm_sig_by_fid: Dict[int, Dict[str, str]] = {f.id: {} for f in folders}
     for p in perms:
         st = stats_by_fid.get(p.folder_id)
         if not st:
             continue
         st["user_count"] += 1
+        perm_sig_by_fid[p.folder_id][p.principal_key] = p.access_level
         if p.access_source in {"DIRECT", "BOTH"}:
             st["direct_count"] += 1
         if p.access_source in {"GROUP", "BOTH"}:
@@ -1264,6 +1273,7 @@ def get_file_share_folder_tree(db: Session, search: Optional[str] = None) -> Lis
             "parent_path": f.parent_path,
             "depth": f.depth,
             "is_active": f.is_active,
+            "has_custom_acl": False,
             "last_seen_at": f.last_seen_at,
             "children": [],
             **stats_by_fid[f.id],
@@ -1276,6 +1286,9 @@ def get_file_share_folder_tree(db: Session, search: Optional[str] = None) -> Lis
     for f, node in l2_list:
         parent = l1_nodes.get(f.root_folder_name.lower())
         if parent:
+            node["has_custom_acl"] = (
+                perm_sig_by_fid.get(f.id, {}) != perm_sig_by_fid.get(parent["id"], {})
+            )
             parent["children"].append(node)
         else:
             # Orphan L2 whose L1 wasn't explicitly reported — create synthetic root grouping
@@ -1295,6 +1308,7 @@ def get_file_share_folder_tree(db: Session, search: Optional[str] = None) -> Lis
                 "group_count": 0,
                 "risk_count": 0,
                 "orphan_count": 0,
+                "has_custom_acl": False,
                 "last_seen_at": f.last_seen_at,
                 "children": [node],
             }
@@ -1343,6 +1357,8 @@ def _build_permissions_query(
     )
     if root_folder_name and root_folder_name.strip():
         q = q.filter(func.lower(FileShareFolder.root_folder_name) == root_folder_name.strip().lower())
+        if not folder_path and not include_subfolders:
+            q = q.filter(FileShareFolder.depth == 1)
     if folder_path and folder_path.strip():
         fp_norm = _normalize_folder_path(folder_path).lower()
         if include_subfolders:
@@ -1588,7 +1604,7 @@ def _format_perm_export_row(p: FileSharePermission, f: FileShareFolder, ident: O
     return [
         f.root_folder_name,
         l2_name,
-        f.folder_path,
+        _format_relative_folder_label(f.root_folder_name, f.folder_name, f.depth),
         p.username or p.principal_name,
         ident.full_name if ident else p.principal_name,
         (getattr(ident, "full_name_th", None) or "-") if ident else "-",

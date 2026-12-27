@@ -54,7 +54,7 @@ const ACCESS_BADGE_MAP: Record<string, { label: string; cls: string }> = {
     cls: "bg-rose-50 text-rose-700 border-rose-200",
   },
   MODIFY: {
-    label: "Modify",
+    label: "Read / Write",
     cls: "bg-amber-50 text-amber-800 border-amber-200",
   },
   READ_ONLY: {
@@ -70,6 +70,18 @@ const ACCESS_BADGE_MAP: Record<string, { label: string; cls: string }> = {
     cls: "bg-slate-900 text-white border-slate-700",
   },
 };
+
+function formatFolderDisplay(rootName: string, folderName: string, depth: number): string {
+  if (depth >= 2 && folderName && folderName.toLowerCase() !== rootName.toLowerCase()) {
+    return `${rootName}\\${folderName}`;
+  }
+  return rootName;
+}
+
+function stripServerPrefix(folderPath: string): string {
+  if (!folderPath) return "";
+  return folderPath.replace(/^\\\\[^\\]+\\/, "");
+}
 
 const SOURCE_BADGE_MAP: Record<string, { label: string; cls: string }> = {
   DIRECT: {
@@ -219,7 +231,7 @@ function FileSharesPageContent() {
     folderName: string;
     depth: number;
   } | null>(null);
-  const [includeSubfolders, setIncludeSubfolders] = useState(true);
+  const [includeSubfolders, setIncludeSubfolders] = useState(false);
   const [folderPerms, setFolderPerms] = useState<FileSharePermissionItem[]>([]);
   const [folderPermsTotal, setFolderPermsTotal] = useState(0);
   const [folderPermPage, setFolderPermPage] = useState(1);
@@ -298,13 +310,15 @@ function FileSharesPageContent() {
       setSummary(sumData);
       setFolders(treeData);
       if (treeData.length > 0) {
-        setExpandedRoots((prev) => {
-          if (Object.keys(prev).length > 0) return prev;
-          const next: Record<string, boolean> = {};
-          treeData.slice(0, 3).forEach((r) => {
-            next[r.root_folder_name] = true;
-          });
-          return next;
+        setSelectedFolder((prev) => {
+          if (prev) return prev;
+          const first = treeData[0];
+          return {
+            rootFolderName: first.root_folder_name,
+            folderPath: first.folder_path,
+            folderName: first.folder_name,
+            depth: 1,
+          };
         });
       }
     } catch (err: any) {
@@ -466,6 +480,21 @@ function FileSharesPageContent() {
     () => folders.map((f) => f.root_folder_name),
     [folders]
   );
+
+  const isSingleFolderView =
+    selectedFolder !== null &&
+    (selectedFolder.depth === 2 || !includeSubfolders);
+
+  const currentViewCounts = useMemo(() => {
+    const counts = { FULL_ACCESS: 0, MODIFY: 0, READ_ONLY: 0, LIST_ONLY: 0, DENY: 0 };
+    for (const p of folderPerms) {
+      const k = (p.access_level || "").toUpperCase();
+      if (k in counts) {
+        counts[k as keyof typeof counts] += 1;
+      }
+    }
+    return counts;
+  }, [folderPerms]);
 
   const handleExport = async (
     format: "xlsx" | "csv",
@@ -636,11 +665,16 @@ function FileSharesPageContent() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
-                สิทธิ์ File Share ({summary?.root_path || "\\\\wa-files"})
+                สิทธิ์การเข้าถึง File Share
               </h1>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                 <Eye className="w-3 h-3" /> Read-Only Monitor (2 Levels)
               </span>
+              {summary?.server_name && (
+                <span className="text-[11px] font-mono text-slate-400">
+                  {summary.server_name}
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 mt-1">
               ตรวจสอบสิทธิ์เข้าถึงระดับโฟลเดอร์หลัก (Level 1) และโฟลเดอร์ย่อย (Level 2) ทั้ง Direct ACE และ AD Group พร้อมแจ้งเตือนการเพิ่ม/ถอดถอนสิทธิ์ในอีเมล 07:00 น.
@@ -904,7 +938,7 @@ function FileSharesPageContent() {
             <div className="p-3 border-b border-slate-200 bg-slate-50/70 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-800">
-                  โฟลเดอร์ {summary?.root_path || "\\\\wa-files"}
+                  โฟลเดอร์ที่เปิด Share (L1)
                 </span>
                 <span className="text-[10px] font-bold text-slate-500">
                   {filteredFolders.length} หลัก
@@ -1060,12 +1094,20 @@ function FileSharesPageContent() {
                               >
                                 <span
                                   className="flex items-center gap-1.5 min-w-0 text-[11px] font-medium"
-                                  title={ch.folder_path}
+                                  title={formatFolderDisplay(ch.root_folder_name, ch.folder_name, 2)}
                                 >
                                   <Folder className="w-3 h-3 text-slate-400 shrink-0" />
                                   <span className="truncate">{ch.folder_name}</span>
                                 </span>
                                 <span className="flex items-center gap-1 shrink-0">
+                                  {ch.has_custom_acl && (
+                                    <span
+                                      className="px-1 py-0.5 text-[9px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap"
+                                      title="โฟลเดอร์นี้มีสิทธิ์แตกต่างจากโฟลเดอร์หลัก"
+                                    >
+                                      สิทธิ์เฉพาะ
+                                    </span>
+                                  )}
                                   <span className="text-[10px] font-semibold text-slate-500">
                                     {ch.user_count}
                                   </span>
@@ -1090,21 +1132,48 @@ function FileSharesPageContent() {
             <div className="p-4 border-b border-slate-200 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-2">
                     {selectedFolder ? (
                       <>
-                        {selectedFolder.folderName}{" "}
-                        <span className="text-xs font-mono font-normal text-slate-500">
-                          (L{selectedFolder.depth}: {selectedFolder.folderPath || selectedFolder.rootFolderName})
+                        <span>
+                          {formatFolderDisplay(
+                            selectedFolder.rootFolderName,
+                            selectedFolder.folderName,
+                            selectedFolder.depth
+                          )}
+                        </span>
+                        <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                          {selectedFolder.depth === 1
+                            ? "Level 1 • โฟลเดอร์แชร์หลัก"
+                            : "Level 2 • โฟลเดอร์ย่อย"}
                         </span>
                       </>
                     ) : (
                       "สิทธิ์ทั้งหมดทุกโฟลเดอร์"
                     )}
                   </h2>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    พบ {folderPermsTotal.toLocaleString()} รายการสิทธิ์
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500 mt-1">
+                    <span>พบ {folderPermsTotal.toLocaleString()} รายการ</span>
+                    {folderPerms.length > 0 && (
+                      <>
+                        <span className="text-slate-300">|</span>
+                        <span className="text-rose-700 font-semibold">
+                          Full Access: {currentViewCounts.FULL_ACCESS}
+                        </span>
+                        <span className="text-amber-800 font-semibold">
+                          Read / Write: {currentViewCounts.MODIFY}
+                        </span>
+                        <span className="text-emerald-700 font-semibold">
+                          Read Only: {currentViewCounts.READ_ONLY}
+                        </span>
+                        {currentViewCounts.DENY > 0 && (
+                          <span className="text-slate-900 font-semibold">
+                            Deny: {currentViewCounts.DENY}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1180,7 +1249,7 @@ function FileSharesPageContent() {
                 >
                   <option value="">ทุกระดับสิทธิ์</option>
                   <option value="FULL_ACCESS">Full Access</option>
-                  <option value="MODIFY">Modify</option>
+                  <option value="MODIFY">Read / Write</option>
                   <option value="READ_ONLY">Read Only</option>
                   <option value="LIST_ONLY">List Only</option>
                   <option value="DENY">Deny</option>
@@ -1230,7 +1299,9 @@ function FileSharesPageContent() {
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px] tracking-wider">
                   <tr>
                     <th className="px-3.5 py-2.5">ผู้ใช้ / Principal</th>
-                    <th className="px-3 py-2.5">โฟลเดอร์</th>
+                    <th className="px-3 py-2.5">
+                      {isSingleFolderView ? "รูปแบบสิทธิ์" : "โฟลเดอร์"}
+                    </th>
                     <th className="px-3 py-2.5">ระดับสิทธิ์</th>
                     <th className="px-3 py-2.5">แหล่งที่มา</th>
                     <th className="px-3 py-2.5">สถานะ AD / HR & ความเสี่ยง</th>
@@ -1264,13 +1335,26 @@ function FileSharesPageContent() {
                           </div>
                         </td>
                         <td className="px-3 py-2.5">
-                          <div className="font-semibold text-slate-800">{p.folder_name}</div>
-                          <div
-                            className="text-[10px] font-mono text-slate-400 truncate max-w-[200px]"
-                            title={p.folder_path}
-                          >
-                            L{p.depth} • {p.folder_path}
-                          </div>
+                          {isSingleFolderView ? (
+                            p.is_inherited ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                                สืบทอดจากโฟลเดอร์หลัก
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                                กำหนดเฉพาะโฟลเดอร์นี้
+                              </span>
+                            )
+                          ) : (
+                            <>
+                              <div className="font-semibold text-slate-800">
+                                {formatFolderDisplay(p.root_folder_name, p.folder_name, p.depth)}
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                Level {p.depth}
+                              </div>
+                            </>
+                          )}
                         </td>
                         <td className="px-3 py-2.5">
                           <AccessBadge level={p.access_level} />
@@ -1418,7 +1502,7 @@ function FileSharesPageContent() {
               >
                 <option value="">ทุกระดับสิทธิ์</option>
                 <option value="FULL_ACCESS">Full Access</option>
-                <option value="MODIFY">Modify</option>
+                <option value="MODIFY">Read / Write</option>
                 <option value="READ_ONLY">Read Only</option>
                 <option value="LIST_ONLY">List Only</option>
                 <option value="DENY">Deny</option>
@@ -1499,12 +1583,11 @@ function FileSharesPageContent() {
                         {p.root_folder_name}
                       </td>
                       <td className="px-3 py-2.5">
-                        <div className="font-medium text-slate-800">{p.folder_name}</div>
-                        <div
-                          className="text-[10px] font-mono text-slate-400 truncate max-w-[180px]"
-                          title={p.folder_path}
-                        >
-                          {p.folder_path}
+                        <div className="font-medium text-slate-800">
+                          {formatFolderDisplay(p.root_folder_name, p.folder_name, p.depth)}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Level {p.depth}
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
@@ -1712,12 +1795,11 @@ function FileSharesPageContent() {
                           )}
                         </td>
                         <td className="px-3 py-2.5">
-                          <div className="font-semibold text-slate-800">{c.root_folder_name}</div>
-                          <div
-                            className="text-[10px] font-mono text-slate-400 truncate max-w-[200px]"
-                            title={c.folder_path}
-                          >
-                            {c.folder_path}
+                          <div className="font-semibold text-slate-800">
+                            {stripServerPrefix(c.folder_path) || c.root_folder_name}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Level {c.depth}
                           </div>
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">

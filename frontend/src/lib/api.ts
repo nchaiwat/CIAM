@@ -2355,6 +2355,7 @@ export interface FileShareFolderNode {
   group_count: number;
   risk_count: number;
   orphan_count: number;
+  has_custom_acl?: boolean;
   last_seen_at?: string | null;
   children: FileShareFolderNode[];
 }

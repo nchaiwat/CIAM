@@ -337,6 +337,24 @@ def test_file_share_end_to_end_governance_rbac_export_digest_and_offboarding():
         assert r_perms.status_code == 200
         perm_items = r_perms.json()["items"]
 
+        # Verify include_subfolders=false returns ONLY depth == 1 rows
+        r_l1_only = client.get(
+            "/api/v1/file-shares/permissions",
+            params={"root_folder_name": "Dept IT", "include_subfolders": False, "page_size": 100},
+            headers=h_auditor,
+        )
+        assert r_l1_only.status_code == 200
+        l1_items = r_l1_only.json()["items"]
+        assert len(l1_items) >= 1
+        assert all(item["depth"] == 1 for item in l1_items)
+
+        # Verify has_custom_acl is True on Dept IT\Policy (differs from Dept IT)
+        r_tree = client.get("/api/v1/file-shares/folders", headers=h_auditor)
+        assert r_tree.status_code == 200
+        dept_it_node = next(n for n in r_tree.json() if n["root_folder_name"] == "Dept IT")
+        policy_node = next(ch for ch in dept_it_node["children"] if ch["folder_name"] == "Policy")
+        assert policy_node["has_custom_acl"] is True
+
         p_l1_active = next(
             p for p in perm_items if p["depth"] == 1 and p["username"] == u_active
         )

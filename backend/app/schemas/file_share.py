@@ -133,6 +133,7 @@ class FileShareFolderNodeOut(BaseModel):
     group_count: int = 0
     risk_count: int = 0
     orphan_count: int = 0
+    has_custom_acl: bool = False
     last_seen_at: Optional[datetime] = None
     children: List["FileShareFolderNodeOut"] = Field(default_factory=list)
 
