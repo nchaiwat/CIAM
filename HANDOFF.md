@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: **176/176 passed (100%)** (including new `test_account_change_report.py`), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (18/18 routes)**  
-> **Git Status:** Production Ready — Sprint 93 (Daily Account & File Share Change Report — Dashboard Widget & Full Interactive `/daily-report` Page)
+> **Test Integrity:** Backend Pytest: **31/31 targeted passed in Sprint 93.1** (178 total tests; previous full suite 176/176 passed in Sprint 93), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (18/18 routes)**  
+> **Git Status:** Production Ready — Sprint 93.1 (Scheduler Catch-Up Window, SAP B1 Pagination Fix & File Share False-Positive Elimination)
 
 ---
 
@@ -17,6 +17,11 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0ak. **False-Positive Elimination & Sync Reliability Hardening (Sprint 93.1):**
+   - **Scheduler & SAP B1 (`services/scheduler.py`, `connectors/sap_b1.py`):** เพิ่ม `_is_within_schedule_window(..., grace_minutes=15)` กันรอบ `04:00` / `07:00` / HumanSoft ถูกข้ามเมื่อ probe ช้า, เพิ่ม Retry 1 ครั้งใน `execute_sync_all()` สำหรับ transient error (ยกเว้น `AdMassDisableBlockedError`), เพิ่ม `_resolve_odata_next_link()` กันต่อ `/b1s/v2` ซ้ำ และแจ้ง Error เมื่อ SAP pagination คืน HTTP non-200
+   - **File Share Inherited L2 Noise & Risk Deduplication (`services/file_share_service.py`):** ประมวลผล L1 ก่อน L2, ไม่ยิง `GRANTED`/`REVOKED` ปลอมเมื่อสร้าง/ลบโฟลเดอร์ย่อย L2 ที่ Inherit สิทธิ์จาก L1, deduplicate `stale_risk_count` / `orphan_sid_count` เฉพาะ L1 + L2 custom ACL (แก้ตัวเลขบวม `3,385`), เพิ่ม `filter_inherited_folder_burst_changes()` กรอง Noise ย้อนหลังทันทีใน Summary/Changes/Digest/Daily Report, และเพิ่ม `AC`/`HO`/`System` ใน `_folder_matches_department()`
+   - **Daily Report Polish (`account_change_report_service.py`, `DailyChangesWidget.tsx`, `daily-report/page.tsx`):** กรอง inherited L2 burst noise ย้อนหลัง และแสดง `โครงสร้างโฟลเดอร์ File Share` แทน `SYSTEM` พร้อมสรุปภาษาไทยชัดเจน
+   - **การตรวจสอบ:** Targeted Pytest **31/31 passed** (`test_account_change_report.py`, `test_file_share_governance.py`, `test_ad_sync_safety.py`, `test_daily_email_digest.py`), Frontend `npx tsc --noEmit` **0 errors**, `npm run build` **18/18 routes**
 0aj. **Daily Account & File Share Change Report (`/` Widget + `/daily-report` — Sprint 93):**
    - **ขอบเขต:** รายงานความเคลื่อนไหวบัญชี (AD + Spoke Accounts) และสิทธิ์ File Share (`\\wa-files`) ตั้งแต่เมื่อวานถึงตอนนี้ โดย **ไม่รวมสถานะ On/Off ของ Spoke Server**
    - **Backend Shared Service & APIs (`services/account_change_report_service.py`, `api/v1/dashboard.py`, `schemas/dashboard.py`, `core/audit_events.py`, `services/daily_digest_service.py`):**

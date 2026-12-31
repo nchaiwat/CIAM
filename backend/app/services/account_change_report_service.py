@@ -254,6 +254,27 @@ def _classify_account_event_category(action_type: str, new_status: Optional[str]
 
 
 def _build_group_headline(group: Dict[str, Any]) -> str:
+    events = group.get("events") or []
+    if events and all(
+        ev.get("category") == "FILE_SHARE"
+        and ev.get("change_type") in {"FOLDER_ADDED", "FOLDER_REMOVED"}
+        for ev in events
+    ):
+        added = sum(1 for ev in events if ev.get("change_type") == "FOLDER_ADDED")
+        removed = sum(1 for ev in events if ev.get("change_type") == "FOLDER_REMOVED")
+        folders = group["affected_folders"]
+        f_txt = (
+            f" ({', '.join(folders[:2])}{' +' + str(len(folders) - 2) if len(folders) > 2 else ''})"
+            if folders
+            else ""
+        )
+        f_parts: List[str] = []
+        if added > 0:
+            f_parts.append(f"เพิ่มโฟลเดอร์ย่อยใหม่ {added} โฟลเดอร์{f_txt}")
+        if removed > 0:
+            f_parts.append(f"ลบ/ปิดโฟลเดอร์ {removed} โฟลเดอร์{f_txt if added == 0 else ''}")
+        return " • ".join(f_parts) if f_parts else "เปลี่ยนแปลงโครงสร้างโฟลเดอร์ File Share"
+
     parts: List[str] = []
     non_fs_systems = [s for s in group["affected_systems"] if s != "FILE_SHARE"]
     sys_preview = ", ".join(non_fs_systems[:4])
@@ -371,10 +392,12 @@ def build_account_change_report(
         .all()
     )
 
-    # 3. Query FileShareChangeLog inside window
+    # 3. Query FileShareChangeLog inside window & suppress inherited L2 burst noise
     fs_rows: List[FileShareChangeLog] = []
     if include_file_share:
-        fs_rows = (
+        from app.services.file_share_service import filter_inherited_folder_burst_changes
+
+        raw_fs_rows = (
             db.query(FileShareChangeLog)
             .filter(
                 FileShareChangeLog.detected_at >= start_utc,
@@ -383,6 +406,7 @@ def build_account_change_report(
             .order_by(desc(FileShareChangeLog.detected_at), desc(FileShareChangeLog.id))
             .all()
         )
+        fs_rows = filter_inherited_folder_burst_changes(db, raw_fs_rows)
 
     # 4. Batch-load MasterIdentity enrichment map
     usernames_needed: Set[str] = set()
@@ -478,6 +502,17 @@ def build_account_change_report(
         dt_utc = _to_utc_aware(chg.detected_at) or datetime.now(timezone.utc)
         res_date = ident.resignation_date.isoformat() if (ident and ident.resignation_date) else None
         server_name = (chg.server_name or "wa-files").strip()
+        is_folder_struct_event = ctype in {"FOLDER_ADDED", "FOLDER_REMOVED"}
+        fs_full_name = (
+            "โครงสร้างโฟลเดอร์ File Share"
+            if is_folder_struct_event
+            else (ident.full_name if ident else chg.principal_name)
+        )
+        fs_full_name_th = (
+            "โครงสร้างโฟลเดอร์ File Share"
+            if is_folder_struct_event
+            else (getattr(ident, "full_name_th", None) if ident else None)
+        )
 
         all_events.append({
             "event_key": f"fs-{chg.id}",
@@ -489,8 +524,8 @@ def build_account_change_report(
             "change_type": ctype,
             "target_username": target_user,
             "identity_id": ident.id if ident else chg.identity_id,
-            "full_name": ident.full_name if ident else chg.principal_name,
-            "full_name_th": getattr(ident, "full_name_th", None) if ident else None,
+            "full_name": fs_full_name,
+            "full_name_th": fs_full_name_th,
             "department": ident.department if ident else None,
             "employee_id": ident.employee_id if ident else None,
             "is_active_in_ad": ident.is_active_in_ad if ident else None,

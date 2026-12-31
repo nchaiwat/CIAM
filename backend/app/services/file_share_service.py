@@ -571,13 +571,27 @@ def _folder_matches_department(root_folder_name: str, user_department: Optional[
         return True
     dept_low = user_department.strip().lower()
     folder_low = root_folder_name.strip().lower()
-    if dept_low in {"it", "executive", "management", "admin", "administration", "md", "ceo"}:
+    if dept_low in {
+        "it",
+        "executive",
+        "management",
+        "admin",
+        "administration",
+        "md",
+        "ceo",
+        "ho",
+        "head office",
+        "system",
+        "ops",
+    }:
         return True
     # Common department keyword pairs
     aliases = [
         ("it", "information technology"),
         ("hr", "human resource"),
         ("pu", "purchasing"),
+        ("ac", "accounting"),
+        ("ac", "account"),
         ("acc", "accounting"),
         ("fin", "finance"),
         ("wh", "warehouse"),
@@ -777,6 +791,17 @@ def ingest_file_share_snapshot(
         .all()
     }
 
+    # Pre-seed parent L1 effective permissions so new/deleted L2 inherited ACLs do not emit false-positive diffs
+    l1_effective_by_root: Dict[str, Dict[str, str]] = {}
+    existing_l1_folders = [f for f in existing_folders_by_path.values() if f.is_active and int(f.depth) == 1]
+    if existing_l1_folders:
+        l1_fids = [f.id for f in existing_l1_folders]
+        l1_root_by_fid = {f.id: f.root_folder_name.lower() for f in existing_l1_folders}
+        for p_l1 in db.query(FileSharePermission).filter(FileSharePermission.folder_id.in_(l1_fids)).all():
+            r_low = l1_root_by_fid.get(p_l1.folder_id)
+            if r_low:
+                l1_effective_by_root.setdefault(r_low, {})[p_l1.principal_key] = p_l1.access_level
+
     granted_count = 0
     revoked_count = 0
     changed_count = 0
@@ -786,13 +811,22 @@ def ingest_file_share_snapshot(
     unique_users: set = set()
     audit_events_to_emit: List[IamAuditLog] = []
     seen_paths_lower: set = set()
+    seen_l1_roots: set = set()
 
-    for path_low, (norm_path, resolved_root, resolved_name, folder_in) in dedup_folders.items():
+    # Deterministic Depth-1-first processing so L1 permissions are updated before L2 children
+    ordered_folders = sorted(
+        dedup_folders.items(),
+        key=lambda kv: (int(kv[1][3].depth), kv[0]),
+    )
+
+    for path_low, (norm_path, resolved_root, resolved_name, folder_in) in ordered_folders:
         seen_paths_lower.add(path_low)
         folder = existing_folders_by_path.get(path_low)
         parent_norm = _normalize_folder_path(folder_in.parent_path) if folder_in.parent_path else None
+        is_new_folder = False
 
         if folder is None:
+            is_new_folder = True
             folder = FileShareFolder(
                 server_name=server_name,
                 share_name=(folder_in.share_name or "")[:150] or None,
@@ -823,6 +857,7 @@ def ingest_file_share_snapshot(
                 ))
         else:
             was_inactive = not folder.is_active
+            is_new_folder = was_inactive
             folder.share_name = (folder_in.share_name or "")[:150] or folder.share_name
             folder.root_folder_name = resolved_root
             folder.folder_name = resolved_name
@@ -845,12 +880,21 @@ def ingest_file_share_snapshot(
                 ))
 
         merged_entries = merge_entries_per_folder(folder_in.entries, excluded_principals)
+        root_low = folder.root_folder_name.lower()
+        if int(folder.depth) == 1:
+            seen_l1_roots.add(root_low)
+            l1_effective_by_root[root_low] = {
+                pk: ent["access_level"] for pk, ent in merged_entries.items()
+            }
+
         existing_perms: Dict[str, FileSharePermission] = {
             p.principal_key: p
             for p in db.query(FileSharePermission)
             .filter(FileSharePermission.folder_id == folder.id)
             .all()
         }
+
+        parent_l1_perms = l1_effective_by_root.get(root_low, {})
 
         # Upsert current permissions & track GRANTED / LEVEL_CHANGED
         for p_key, entry in merged_entries.items():
@@ -863,10 +907,16 @@ def ingest_file_share_snapshot(
             total_entries += 1
             if entry["principal_type"] == "USER" and entry.get("username"):
                 unique_users.add(entry["username"].lower())
-            if entry["principal_type"] == "ORPHAN_SID":
-                orphan_sid_count += 1
-            if "RESIGNED_HR" in risk_flags or "AD_DISABLED" in risk_flags:
-                stale_risk_count += 1
+            # Count actionable risks only (L1 always, L2 only when ACL differs from parent L1)
+            is_actionable_entry = (
+                int(folder.depth) == 1
+                or parent_l1_perms.get(p_key) != entry["access_level"]
+            )
+            if is_actionable_entry:
+                if entry["principal_type"] == "ORPHAN_SID":
+                    orphan_sid_count += 1
+                if "RESIGNED_HR" in risk_flags or "AD_DISABLED" in risk_flags:
+                    stale_risk_count += 1
 
             via_groups_json = json.dumps(entry["via_groups"], ensure_ascii=False)
             risk_flags_json = json.dumps(risk_flags, ensure_ascii=False)
@@ -892,7 +942,16 @@ def ingest_file_share_snapshot(
                     last_seen_at=now,
                     updated_at=now,
                 ))
-                if not is_baseline:
+                # Suppress false-positive GRANTED flood when a new L2 subfolder inherits parent L1 permissions
+                suppress_inherited_grant = (
+                    int(folder.depth) >= 2
+                    and is_new_folder
+                    and (
+                        bool(entry.get("is_inherited"))
+                        or parent_l1_perms.get(p_key) == entry["access_level"]
+                    )
+                )
+                if not is_baseline and not suppress_inherited_grant:
                     granted_count += 1
                     summary = (
                         f"เพิ่มสิทธิ์ {_format_level_th(entry['access_level'])} ให้ "
@@ -1055,8 +1114,19 @@ def ingest_file_share_snapshot(
                 .filter(FileSharePermission.folder_id == old_folder.id)
                 .all()
             )
+            old_root_low = old_folder.root_folder_name.lower()
+            old_parent_l1_perms = l1_effective_by_root.get(old_root_low, {})
+            parent_still_active = int(old_folder.depth) >= 2 and old_root_low in seen_l1_roots
+
             for op in old_folder_perms:
-                if not is_baseline:
+                suppress_inherited_revoke = (
+                    parent_still_active
+                    and (
+                        bool(op.is_inherited)
+                        or old_parent_l1_perms.get(op.principal_key) == op.access_level
+                    )
+                )
+                if not is_baseline and not suppress_inherited_revoke:
                     revoked_count += 1
                     db.add(FileShareChangeLog(
                         sync_run_id=run.id,
@@ -1204,6 +1274,133 @@ def _serialize_change_row(c: FileShareChangeLog) -> Dict[str, Any]:
     }
 
 
+def filter_inherited_folder_burst_changes(
+    db: Session,
+    changes: List[FileShareChangeLog],
+) -> List[FileShareChangeLog]:
+    """
+    Retroactively suppress fake GRANTED/REVOKED change-log bursts emitted when a new or removed
+    Depth-2 subfolder merely inherited permissions identical to its parent Depth-1 folder.
+    """
+    if not changes:
+        return []
+
+    l2_added_keys = {
+        (c.sync_run_id, (c.folder_path or "").strip().lower())
+        for c in changes
+        if c.sync_run_id is not None and int(c.depth or 1) >= 2 and c.change_type == "FOLDER_ADDED"
+    }
+    l2_removed_keys = {
+        (c.sync_run_id, (c.folder_path or "").strip().lower())
+        for c in changes
+        if c.sync_run_id is not None and int(c.depth or 1) >= 2 and c.change_type == "FOLDER_REMOVED"
+    }
+
+    # Also check DB for matching FOLDER_ADDED/FOLDER_REMOVED rows in the same sync_run_id
+    # (handles queries filtered to change_type='GRANTED' or 'REVOKED' alone)
+    candidate_run_ids = {
+        c.sync_run_id
+        for c in changes
+        if c.sync_run_id is not None
+        and int(c.depth or 1) >= 2
+        and c.change_type in {"GRANTED", "REVOKED"}
+    }
+    if candidate_run_ids:
+        db_folder_events = (
+            db.query(
+                FileShareChangeLog.sync_run_id,
+                FileShareChangeLog.folder_path,
+                FileShareChangeLog.change_type,
+            )
+            .filter(
+                FileShareChangeLog.sync_run_id.in_(list(candidate_run_ids)),
+                FileShareChangeLog.depth >= 2,
+                FileShareChangeLog.change_type.in_(["FOLDER_ADDED", "FOLDER_REMOVED"]),
+            )
+            .all()
+        )
+        for rid, fpath, ctype in db_folder_events:
+            key = (rid, (fpath or "").strip().lower())
+            if ctype == "FOLDER_ADDED":
+                l2_added_keys.add(key)
+            elif ctype == "FOLDER_REMOVED":
+                l2_removed_keys.add(key)
+
+    if not l2_added_keys and not l2_removed_keys:
+        return changes
+
+    affected_roots = {
+        (c.root_folder_name or "").strip().lower()
+        for c in changes
+        if c.sync_run_id is not None
+        and int(c.depth or 1) >= 2
+        and (
+            (c.change_type == "GRANTED" and (c.sync_run_id, (c.folder_path or "").strip().lower()) in l2_added_keys)
+            or (c.change_type == "REVOKED" and (c.sync_run_id, (c.folder_path or "").strip().lower()) in l2_removed_keys)
+        )
+        and (c.root_folder_name or "").strip()
+    }
+    if not affected_roots:
+        return changes
+
+    l1_rows = (
+        db.query(
+            FileShareFolder.root_folder_name,
+            FileSharePermission.principal_key,
+            FileSharePermission.username,
+            FileSharePermission.principal_name,
+            FileSharePermission.access_level,
+        )
+        .join(FileShareFolder, FileSharePermission.folder_id == FileShareFolder.id)
+        .filter(
+            FileShareFolder.is_active == True,
+            FileShareFolder.depth == 1,
+            func.lower(FileShareFolder.root_folder_name).in_(list(affected_roots)),
+        )
+        .all()
+    )
+
+    l1_match_set: set = set()
+    for r_name, p_key, u_name, p_name, acc_lvl in l1_rows:
+        r_low = (r_name or "").strip().lower()
+        lvl = (acc_lvl or "").strip().upper()
+        if p_key:
+            l1_match_set.add((r_low, p_key.lower(), lvl))
+        if u_name:
+            l1_match_set.add((r_low, _strip_domain(u_name).lower(), lvl))
+        if p_name:
+            l1_match_set.add((r_low, p_name.strip().lower(), lvl))
+            l1_match_set.add((r_low, _strip_domain(p_name).lower(), lvl))
+
+    filtered: List[FileShareChangeLog] = []
+    for c in changes:
+        key = (c.sync_run_id, (c.folder_path or "").strip().lower())
+        is_burst_candidate = (
+            c.sync_run_id is not None
+            and int(c.depth or 1) >= 2
+            and (
+                (c.change_type == "GRANTED" and key in l2_added_keys)
+                or (c.change_type == "REVOKED" and key in l2_removed_keys)
+            )
+        )
+        if is_burst_candidate:
+            r_low = (c.root_folder_name or "").strip().lower()
+            lvl = ((c.new_access_level if c.change_type == "GRANTED" else c.previous_access_level) or "").strip().upper()
+            u_low = _strip_domain(c.username or "").lower() if c.username else ""
+            p_raw_low = (c.principal_name or "").strip().lower()
+            p_strip_low = _strip_domain(c.principal_name or "").lower()
+            matched_parent = (
+                (u_low and ((r_low, f"user:{u_low}", lvl) in l1_match_set or (r_low, u_low, lvl) in l1_match_set))
+                or (p_raw_low and (r_low, p_raw_low, lvl) in l1_match_set)
+                or (p_strip_low and (r_low, p_strip_low, lvl) in l1_match_set)
+            )
+            if matched_parent:
+                continue
+        filtered.append(c)
+
+    return filtered
+
+
 def get_file_share_summary(db: Session) -> Dict[str, Any]:
     cfg = get_file_share_config(db)
     last_run = (
@@ -1216,20 +1413,38 @@ def get_file_share_summary(db: Session) -> Dict[str, Any]:
     l1_cnt = sum(1 for f in active_folders if f.depth == 1)
     l2_cnt = sum(1 for f in active_folders if f.depth == 2)
 
-    all_perms = (
-        db.query(FileSharePermission)
+    all_perm_rows = (
+        db.query(FileSharePermission, FileShareFolder)
         .join(FileShareFolder, FileSharePermission.folder_id == FileShareFolder.id)
         .filter(FileShareFolder.is_active == True)
         .all()
     )
-    unique_users = {p.username.lower() for p in all_perms if p.principal_type == "USER" and p.username}
+    unique_users = {
+        p.username.lower()
+        for p, _ in all_perm_rows
+        if p.principal_type == "USER" and p.username
+    }
+
+    # Deduplicate inherited L2 permissions matching parent L1 so risk counts reflect actionable entries only
+    l1_perm_tuples = {
+        (f.root_folder_name.lower(), p.principal_key, p.access_level)
+        for p, f in all_perm_rows
+        if int(f.depth) == 1
+    }
+
     resigned_or_disabled = 0
     orphan_cnt = 0
     everyone_write = 0
     direct_cnt = 0
     stale_risk_total = 0
 
-    for p in all_perms:
+    for p, f in all_perm_rows:
+        is_actionable = (
+            int(f.depth) == 1
+            or (f.root_folder_name.lower(), p.principal_key, p.access_level) not in l1_perm_tuples
+        )
+        if not is_actionable:
+            continue
         flags = set(_safe_json_loads_list(p.risk_flags))
         if "RESIGNED_HR" in flags or "AD_DISABLED" in flags:
             resigned_or_disabled += 1
@@ -1243,7 +1458,8 @@ def get_file_share_summary(db: Session) -> Dict[str, Any]:
             stale_risk_total += 1
 
     since_24h = datetime.now(timezone.utc) - timedelta(hours=24)
-    recent_changes = db.query(FileShareChangeLog).filter(FileShareChangeLog.detected_at >= since_24h).all()
+    raw_recent_changes = db.query(FileShareChangeLog).filter(FileShareChangeLog.detected_at >= since_24h).all()
+    recent_changes = filter_inherited_folder_burst_changes(db, raw_recent_changes)
     granted_24h = sum(1 for c in recent_changes if c.change_type == "GRANTED")
     revoked_24h = sum(1 for c in recent_changes if c.change_type == "REVOKED")
     level_changed_24h = sum(1 for c in recent_changes if c.change_type == "LEVEL_CHANGED")
@@ -1259,7 +1475,7 @@ def get_file_share_summary(db: Session) -> Dict[str, Any]:
         "level1_folders_count": l1_cnt,
         "level2_folders_count": l2_cnt,
         "total_folders": len(active_folders),
-        "total_permissions": len(all_perms),
+        "total_permissions": len(all_perm_rows),
         "total_unique_users": len(unique_users),
         "granted_24h": granted_24h,
         "revoked_24h": revoked_24h,
@@ -1530,10 +1746,13 @@ def query_file_share_changes(
                 FileShareChangeLog.via_groups.ilike(like),
             )
         )
-    total = q.count()
+    raw_rows = q.order_by(desc(FileShareChangeLog.detected_at), desc(FileShareChangeLog.id)).all()
+    filtered_rows = filter_inherited_folder_burst_changes(db, raw_rows)
+    total = len(filtered_rows)
     page = max(1, page)
     page_size = max(1, min(page_size, 500))
-    rows = q.order_by(desc(FileShareChangeLog.detected_at), desc(FileShareChangeLog.id)).offset((page - 1) * page_size).limit(page_size).all()
+    start_idx = (page - 1) * page_size
+    rows = filtered_rows[start_idx : start_idx + page_size]
     return {
         "items": [_serialize_change_row(c) for c in rows],
         "total": total,
@@ -1570,12 +1789,13 @@ def get_file_share_digest_summary(db: Session, hours: int = 24) -> Optional[Dict
         return None
 
     since_dt = datetime.now(timezone.utc) - timedelta(hours=hours)
-    changes = (
+    raw_changes = (
         db.query(FileShareChangeLog)
         .filter(FileShareChangeLog.detected_at >= since_dt)
         .order_by(desc(FileShareChangeLog.detected_at), desc(FileShareChangeLog.id))
         .all()
     )
+    changes = filter_inherited_folder_burst_changes(db, raw_changes)
     summary = get_file_share_summary(db)
 
     def _fmt_bkk(dt: Optional[datetime]) -> str:

@@ -346,3 +346,146 @@ def test_account_change_report_aggregation_filters_rbac_and_export():
         db.query(AdminUser).filter(AdminUser.username.in_(admin_names)).delete(synchronize_session=False)
         db.commit()
         db.close()
+
+
+def test_scheduler_window_sap_next_link_and_retroactive_fs_burst_filter():
+    from app.connectors.sap_b1 import _resolve_odata_next_link
+    from app.models.file_share import FileShareFolder, FileSharePermission, FileShareSyncRun
+    from app.services.scheduler import _is_within_schedule_window
+
+    # 1) Scheduler 15-min catch-up window
+    t_0359 = datetime(2026, 12, 31, 3, 59, 0, tzinfo=BANGKOK_TZ)
+    t_0400 = datetime(2026, 12, 31, 4, 0, 15, tzinfo=BANGKOK_TZ)
+    t_0405 = datetime(2026, 12, 31, 4, 5, 30, tzinfo=BANGKOK_TZ)
+    t_0415 = datetime(2026, 12, 31, 4, 15, 0, tzinfo=BANGKOK_TZ)
+    assert _is_within_schedule_window(t_0359, "04:00", grace_minutes=15) is False
+    assert _is_within_schedule_window(t_0400, "04:00", grace_minutes=15) is True
+    assert _is_within_schedule_window(t_0405, "04:00", grace_minutes=15) is True
+    assert _is_within_schedule_window(t_0415, "04:00", grace_minutes=15) is False
+
+    # 2) SAP B1 OData nextLink resolution (no duplicated /b1s/v2 prefix)
+    assert (
+        _resolve_odata_next_link("https://sapb1.waapps.net", "v2", "/b1s/v2/Users?$skip=200")
+        == "https://sapb1.waapps.net/b1s/v2/Users?$skip=200"
+    )
+    assert (
+        _resolve_odata_next_link("https://sapb1.waapps.net", "v2", "Users?$skip=200")
+        == "https://sapb1.waapps.net/b1s/v2/Users?$skip=200"
+    )
+    assert (
+        _resolve_odata_next_link("https://sapb1.waapps.net", "v2", "https://sapb1.waapps.net/b1s/v2/Users?$skip=400")
+        == "https://sapb1.waapps.net/b1s/v2/Users?$skip=400"
+    )
+
+    # 3) Retroactive burst filter suppresses inherited GRANTED on newly added L2 subfolder
+    tag = uuid4().hex[:6]
+    db = SessionLocal()
+    u_inh = f"fs_inh_{tag}"
+    u_custom = f"fs_cus_{tag}"
+    root_name = f"Depart_AC_{tag}"
+    run_id = None
+    folder_ids = []
+    chg_ids = []
+    now_utc = datetime.now(timezone.utc)
+
+    try:
+        run = FileShareSyncRun(
+            run_code=f"FS-TEST-{tag}",
+            server_name="wa-files",
+            root_path=r"\\wa-files",
+            status="SUCCESS",
+            is_baseline=False,
+            started_at=now_utc,
+            completed_at=now_utc,
+        )
+        db.add(run)
+        db.flush()
+        run_id = run.id
+
+        f_l1 = FileShareFolder(
+            server_name="wa-files",
+            root_folder_name=root_name,
+            folder_name=root_name,
+            folder_path=rf"\\wa-files\{root_name}",
+            depth=1,
+            is_active=True,
+        )
+        db.add(f_l1)
+        db.flush()
+        folder_ids.append(f_l1.id)
+
+        db.add(FileSharePermission(
+            folder_id=f_l1.id,
+            principal_key=f"user:{u_inh}",
+            principal_type="USER",
+            username=u_inh,
+            principal_name=f"WA\\{u_inh}",
+            access_level="MODIFY",
+            access_source="GROUP",
+            is_inherited=False,
+        ))
+
+        sub_path = rf"\\wa-files\{root_name}\SubNew"
+        chgs = [
+            FileShareChangeLog(
+                sync_run_id=run_id,
+                change_type="FOLDER_ADDED",
+                server_name="wa-files",
+                root_folder_name=root_name,
+                folder_path=sub_path,
+                depth=2,
+                principal_name="SYSTEM",
+                summary_th=f"ตรวจพบโฟลเดอร์ใหม่: {sub_path}",
+                detected_at=now_utc,
+            ),
+            # Noise: same user & level as parent L1
+            FileShareChangeLog(
+                sync_run_id=run_id,
+                change_type="GRANTED",
+                server_name="wa-files",
+                root_folder_name=root_name,
+                folder_path=sub_path,
+                depth=2,
+                username=u_inh,
+                principal_name=f"WA\\{u_inh}",
+                new_access_level="MODIFY",
+                summary_th=f"Inherited noise {tag}",
+                detected_at=now_utc,
+            ),
+            # Genuine custom grant: not on parent L1
+            FileShareChangeLog(
+                sync_run_id=run_id,
+                change_type="GRANTED",
+                server_name="wa-files",
+                root_folder_name=root_name,
+                folder_path=sub_path,
+                depth=2,
+                username=u_custom,
+                principal_name=f"WA\\{u_custom}",
+                new_access_level="READ_ONLY",
+                summary_th=f"Custom grant {tag}",
+                detected_at=now_utc,
+            ),
+        ]
+        db.add_all(chgs)
+        db.commit()
+        chg_ids.extend([c.id for c in chgs])
+
+        rep = build_account_change_report(db, range_key="since_yesterday", q=root_name)
+        assert rep["filtered_total"] == 2  # FOLDER_ADDED + genuine custom grant only
+        usernames = {ev["target_username"] for ev in rep["timeline"]}
+        assert u_inh not in usernames
+        assert u_custom in usernames
+        sys_grp = next(g for g in rep["grouped_by_account"] if g["username"] == "SYSTEM")
+        assert sys_grp["full_name"] == "โครงสร้างโฟลเดอร์ File Share"
+        assert "เพิ่มโฟลเดอร์ย่อยใหม่ 1 โฟลเดอร์" in sys_grp["headline_th"]
+    finally:
+        if chg_ids:
+            db.query(FileShareChangeLog).filter(FileShareChangeLog.id.in_(chg_ids)).delete(synchronize_session=False)
+        if folder_ids:
+            db.query(FileSharePermission).filter(FileSharePermission.folder_id.in_(folder_ids)).delete(synchronize_session=False)
+            db.query(FileShareFolder).filter(FileShareFolder.id.in_(folder_ids)).delete(synchronize_session=False)
+        if run_id is not None:
+            db.query(FileShareSyncRun).filter(FileShareSyncRun.id == run_id).delete(synchronize_session=False)
+        db.commit()
+        db.close()

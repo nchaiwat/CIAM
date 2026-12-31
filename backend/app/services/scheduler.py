@@ -32,6 +32,23 @@ DEFAULT_SCHEDULE = {
 def get_current_bangkok_time() -> datetime:
     return datetime.now(timezone.utc).astimezone(BANGKOK_TZ)
 
+
+def _is_within_schedule_window(now_bkk: datetime, target_hm: str, grace_minutes: int = 15) -> bool:
+    """Return True if now_bkk is within [target_hm, target_hm + grace_minutes) on the same Bangkok day."""
+    try:
+        parts = str(target_hm or "").strip().split(":")
+        if len(parts) < 2:
+            return False
+        target_h = int(parts[0])
+        target_m = int(parts[1])
+        if not (0 <= target_h <= 23 and 0 <= target_m <= 59):
+            return False
+        target_dt = now_bkk.replace(hour=target_h, minute=target_m, second=0, microsecond=0)
+        elapsed = (now_bkk - target_dt).total_seconds()
+        return 0 <= elapsed < (grace_minutes * 60)
+    except (ValueError, TypeError):
+        return False
+
 def get_sync_schedule(db: Session) -> Dict[str, Any]:
     setting = db.query(SystemSetting).filter_by(setting_key="sync_schedule").first()
     if not setting:
@@ -1152,13 +1169,34 @@ async def execute_sync_all(
     logger.info("Starting sync-all for %d active applications (Actor: %s)", len(apps), actor_username)
 
     for app in apps:
-        try:
-            res = await sync_single_application(
-                app,
-                db,
-                actor_username=actor_username,
-                client_ip=client_ip,
-            )
+        last_exc: Optional[Exception] = None
+        res = None
+        for attempt in range(2):
+            try:
+                res = await sync_single_application(
+                    app,
+                    db,
+                    actor_username=actor_username,
+                    client_ip=client_ip,
+                )
+                last_exc = None
+                break
+            except AdMassDisableBlockedError as guard_exc:
+                db.rollback()
+                last_exc = guard_exc
+                break
+            except Exception as exc:
+                db.rollback()
+                last_exc = exc
+                if attempt == 0:
+                    logger.warning(
+                        "Sync attempt 1 failed for %s (%s); retrying once in 3s...",
+                        app.app_code,
+                        exc,
+                    )
+                    await asyncio.sleep(3)
+
+        if last_exc is None and res is not None:
             results.append({
                 "app_code": app.app_code,
                 "app_name": app.app_name,
@@ -1168,16 +1206,15 @@ async def execute_sync_all(
                 "error": None
             })
             success_count += 1
-        except Exception as exc:
-            db.rollback()
-            logger.warning("Sync failed for %s: %s", app.app_code, exc)
+        else:
+            logger.warning("Sync failed for %s: %s", app.app_code, last_exc)
             results.append({
                 "app_code": app.app_code,
                 "app_name": app.app_name,
                 "success": False,
                 "accounts_synced": 0,
                 "spoke_framework_version": getattr(app, "spoke_framework_version", None),
-                "error": str(exc)[:220]
+                "error": str(last_exc)[:220]
             })
             fail_count += 1
 
@@ -1266,16 +1303,20 @@ async def run_scheduler_worker():
 
             db = SessionLocal()
             try:
-                # 1. Spoke Directory Inventory Sync Check (e.g. 04:00 AM)
+                # 1. Spoke Directory Inventory Sync Check (e.g. 04:00 AM with 15-min catch-up window)
                 try:
                     schedule = get_sync_schedule(db)
                     if schedule.get("enabled", True):
                         target_time = schedule.get("time", "04:00")
                         last_run_date = schedule.get("last_run_date")
-                        if current_hm == target_time and last_run_date != today_str and last_sync_run_date != today_str:
+                        if (
+                            _is_within_schedule_window(now_bkk, target_time, grace_minutes=15)
+                            and last_run_date != today_str
+                            and last_sync_run_date != today_str
+                        ):
                             last_sync_run_date = today_str
-                            logger.info("Executing scheduled sync at %s (Asia/Bangkok)", current_hm)
-                            await execute_sync_all(db, actor_username="Auto-Scheduler-04:00")
+                            logger.info("Executing scheduled sync at %s (target %s, Asia/Bangkok)", current_hm, target_time)
+                            await execute_sync_all(db, actor_username=f"Auto-Scheduler-{target_time}")
                 except Exception as sync_err:
                     logger.warning("Error running scheduled inventory sync: %s", sync_err)
 
@@ -1309,7 +1350,7 @@ async def run_scheduler_worker():
                 except Exception as health_err:
                     logger.warning("Error running scheduled health monitor: %s", health_err)
 
-                # 3. Daily Security & Identity Email Digest Check (e.g. 07:00 AM)
+                # 3. Daily Security & Identity Email Digest Check (e.g. 07:00 AM with 15-min catch-up window)
                 try:
                     from app.services.daily_digest_service import get_daily_digest_config, send_daily_digest_email
                     digest_cfg = get_daily_digest_config(db, mask_password=False)
@@ -1317,8 +1358,11 @@ async def run_scheduler_worker():
                         target_digest_time = digest_cfg.get("send_time", "07:00")
                         # Use last_scheduled_date to isolate daily scheduler from manual test sends
                         last_scheduled_date = digest_cfg.get("last_scheduled_date")
-                        if current_hm == target_digest_time and last_scheduled_date != today_str:
-                            logger.info("Executing scheduled Daily Email Digest at %s (Asia/Bangkok)", current_hm)
+                        if (
+                            _is_within_schedule_window(now_bkk, target_digest_time, grace_minutes=15)
+                            and last_scheduled_date != today_str
+                        ):
+                            logger.info("Executing scheduled Daily Email Digest at %s (target %s, Asia/Bangkok)", current_hm, target_digest_time)
                             await send_daily_digest_email(db, triggered_by=f"AUTO_SCHEDULED_{current_hm}")
                 except Exception as digest_err:
                     logger.warning("Error running scheduled daily email digest: %s", digest_err)
@@ -1354,7 +1398,7 @@ async def run_scheduler_worker():
                 except Exception as hr_sched_err:
                     logger.warning("Error processing scheduled HR resignations: %s", hr_sched_err)
 
-                # 8. HumanSoft Open API Shadow Read-Only HR Sync (e.g. 08:00 & 16:00 ICT)
+                # 8. HumanSoft Open API Shadow Read-Only HR Sync (e.g. 08:00 & 16:00 ICT with 15-min catch-up window)
                 try:
                     from app.services.humansoft_sync_service import (
                         get_humansoft_config,
@@ -1364,12 +1408,21 @@ async def run_scheduler_worker():
                     hs_cfg = get_humansoft_config(db, include_decrypted_key=False)
                     if hs_cfg.get("enabled") and hs_cfg.get("schedule_enabled") and hs_cfg.get("has_api_key"):
                         slot_times = hs_cfg.get("schedule_times") or []
-                        slot_key = f"{today_str}_{current_hm}"
                         done_slots = hs_cfg.get("last_scheduled_slots") or {}
-                        if current_hm in slot_times and slot_key not in done_slots:
-                            mark_scheduled_slot_executed(db, slot_key)
-                            logger.info("Executing scheduled HumanSoft shadow sync at %s (Asia/Bangkok)", current_hm)
-                            await run_humansoft_sync(db, triggered_by=f"AUTO_HUMANSOFT_{current_hm}")
+                        for slot_hm in slot_times:
+                            slot_key = f"{today_str}_{slot_hm}"
+                            if (
+                                _is_within_schedule_window(now_bkk, slot_hm, grace_minutes=15)
+                                and slot_key not in done_slots
+                            ):
+                                mark_scheduled_slot_executed(db, slot_key)
+                                logger.info(
+                                    "Executing scheduled HumanSoft shadow sync at %s (target %s, Asia/Bangkok)",
+                                    current_hm,
+                                    slot_hm,
+                                )
+                                await run_humansoft_sync(db, triggered_by=f"AUTO_HUMANSOFT_{slot_hm}")
+                                break
                 except Exception as hs_err:
                     logger.warning("Error running scheduled HumanSoft shadow sync: %s", hs_err)
             finally:

@@ -7,6 +7,19 @@ from app.connectors.base import BaseConnector, ConnectorResult, ConnectorHealth
 
 logger = logging.getLogger("ciam.connectors.sap_b1")
 
+
+def _resolve_odata_next_link(base_url: str, api_ver: str, next_link: str) -> str:
+    """Resolve SAP Service Layer @odata.nextLink without duplicating /b1s/v2 prefix."""
+    link = str(next_link or "").strip()
+    if link.startswith(("http://", "https://")):
+        return link
+    cleaned = link.lstrip("/")
+    root = str(base_url or "").rstrip("/")
+    if cleaned.lower().startswith("b1s/"):
+        return f"{root}/{cleaned}"
+    return f"{root}/b1s/{api_ver}/{cleaned}"
+
+
 class SapB1Connector(BaseConnector):
     """
     Connector for SAP Business One (SAP B1) via SAP Service Layer v2 (OData REST API).
@@ -601,11 +614,7 @@ class SapB1Connector(BaseConnector):
                         next_link = data.get("@odata.nextLink") or data.get("odata.nextLink")
                         while next_link and page_count < 100:
                             page_count += 1
-                            if next_link.startswith("http"):
-                                next_url = next_link
-                            else:
-                                base_prefix = f"/b1s/{api_ver}/"
-                                next_url = f"{self.base_url}{base_prefix}{next_link.lstrip('/')}"
+                            next_url = _resolve_odata_next_link(self.base_url, api_ver, next_link)
                             res_next = session.get(next_url, headers=strat_headers, timeout=25, verify=False, allow_redirects=True)
                             if res_next.status_code == 200:
                                 d_next = res_next.json()
@@ -613,7 +622,15 @@ class SapB1Connector(BaseConnector):
                                 all_records.extend(items_next)
                                 next_link = d_next.get("@odata.nextLink") or d_next.get("odata.nextLink")
                             else:
-                                break
+                                logger.warning(
+                                    "SAP B1 pagination failed at page %d (%s): HTTP %s",
+                                    page_count,
+                                    next_url,
+                                    res_next.status_code,
+                                )
+                                raise RuntimeError(
+                                    f"SAP B1 pagination failed on page {page_count} (HTTP {res_next.status_code}): {res_next.text[:150]}"
+                                )
                     except Exception as parse_err:
                         logger.warning("Failed parsing SAP response JSON: %s", parse_err)
                     break
@@ -727,11 +744,8 @@ class SapB1Connector(BaseConnector):
 
                         next_link = data.get("@odata.nextLink") or data.get("odata.nextLink")
                         if next_link:
-                            if next_link.startswith("http"):
-                                url = next_link
-                            else:
-                                base_prefix = f"/b1s/{api_ver}/" if f"/b1s/{api_ver}/" in ep else f"/b1s/{other_ver}/"
-                                url = f"{self.base_url}{base_prefix}{next_link.lstrip('/')}"
+                            ep_ver = api_ver if f"/b1s/{api_ver}/" in ep else other_ver
+                            url = _resolve_odata_next_link(self.base_url, ep_ver, next_link)
                         else:
                             break
                     else:

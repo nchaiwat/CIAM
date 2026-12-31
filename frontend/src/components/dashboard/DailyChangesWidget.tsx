@@ -348,12 +348,18 @@ export default function DailyChangesWidget({ refreshSignal = 0 }: DailyChangesWi
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-xs font-extrabold text-slate-900 truncate">
-                        {displayName}
+                        {isSystemRow ? "โครงสร้างโฟลเดอร์ File Share" : displayName}
                       </span>
-                      {displayName !== grp.username && (
-                        <span className="font-mono text-[10px] text-slate-600 bg-slate-100 border border-slate-200 px-1 rounded">
-                          {grp.username}
+                      {isSystemRow ? (
+                        <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded">
+                          โครงสร้างโฟลเดอร์
                         </span>
+                      ) : (
+                        displayName !== grp.username && (
+                          <span className="font-mono text-[10px] text-slate-600 bg-slate-100 border border-slate-200 px-1 rounded">
+                            {grp.username}
+                          </span>
+                        )
                       )}
                       {grp.department && (
                         <span className="text-[10px] text-slate-500">• {grp.department}</span>

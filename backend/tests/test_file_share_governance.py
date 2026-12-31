@@ -643,3 +643,98 @@ def test_file_share_end_to_end_governance_rbac_export_digest_and_offboarding():
             db.query(AdminUser).filter(AdminUser.username == a_name).delete()
         db.commit()
         db.close()
+
+
+def test_file_share_inherited_l2_suppression_and_deduped_risk_count():
+    from app.services.file_share_service import (
+        _folder_matches_department,
+        get_file_share_summary,
+        ingest_file_share_snapshot,
+    )
+    from app.schemas.file_share import FileShareAgentSyncRequest
+
+    # 1) Department matching aliases
+    assert _folder_matches_department("Depart AC", "AC") is True
+    assert _folder_matches_department("Depart AC", "HO") is True
+    assert _folder_matches_department("Depart IT", "System") is True
+
+    tag = uuid4().hex[:6]
+    db = SessionLocal()
+    u_dis = f"fs_dis_{tag}"
+    u_ok = f"fs_ok_{tag}"
+    try:
+        _cleanup_file_share_tables(db)
+        db.add(MasterIdentity(
+            username=u_dis,
+            full_name="Disabled User",
+            department="AC",
+            is_active_in_ad=False,
+        ))
+        db.add(MasterIdentity(
+            username=u_ok,
+            full_name="Active User",
+            department="AC",
+            is_active_in_ad=True,
+        ))
+        db.commit()
+
+        # Baseline: L1 Depart AC has u_dis (READ_ONLY) & u_ok (MODIFY)
+        base_req = FileShareAgentSyncRequest(
+            server_name="wa-files",
+            root_path=r"\\wa-files",
+            folders=[
+                {
+                    "share_name": "Depart AC",
+                    "root_folder_name": "Depart AC",
+                    "folder_name": "Depart AC",
+                    "folder_path": r"\\wa-files\Depart AC",
+                    "depth": 1,
+                    "entries": [
+                        {"username": u_dis, "principal_name": f"WA\\{u_dis}", "access_level": "READ_ONLY", "access_source": "GROUP", "via_group": "SG_AC", "is_inherited": False},
+                        {"username": u_ok, "principal_name": f"WA\\{u_ok}", "access_level": "MODIFY", "access_source": "GROUP", "via_group": "SG_AC", "is_inherited": False},
+                    ],
+                }
+            ],
+        )
+        r1 = ingest_file_share_snapshot(db, base_req)
+        assert r1["is_baseline"] is True
+        assert r1["stale_risk_count"] == 1
+
+        # Sync 2: Add new L2 subfolder with inherited permissions matching L1 -> 0 fake GRANTED!
+        add_l2_req = FileShareAgentSyncRequest(
+            server_name="wa-files",
+            root_path=r"\\wa-files",
+            folders=[
+                base_req.folders[0],
+                {
+                    "share_name": "Depart AC",
+                    "root_folder_name": "Depart AC",
+                    "folder_name": "2026_New",
+                    "folder_path": r"\\wa-files\Depart AC\2026_New",
+                    "parent_path": r"\\wa-files\Depart AC",
+                    "depth": 2,
+                    "entries": [
+                        {"username": u_dis, "principal_name": f"WA\\{u_dis}", "access_level": "READ_ONLY", "access_source": "GROUP", "via_group": "SG_AC", "is_inherited": True},
+                        {"username": u_ok, "principal_name": f"WA\\{u_ok}", "access_level": "MODIFY", "access_source": "GROUP", "via_group": "SG_AC", "is_inherited": True},
+                    ],
+                },
+            ],
+        )
+        r2 = ingest_file_share_snapshot(db, add_l2_req)
+        assert r2["is_baseline"] is False
+        assert r2["granted_count"] == 0
+        # Actionable risk count stays 1 (NOT multiplied to 2 by inherited L2)
+        assert r2["stale_risk_count"] == 1
+        assert get_file_share_summary(db)["stale_risk_count"] == 1
+
+        # Sync 3: Remove that L2 subfolder while parent L1 still active -> 0 fake REVOKED!
+        r3 = ingest_file_share_snapshot(db, base_req)
+        assert r3["revoked_count"] == 0
+        chgs = db.query(FileShareChangeLog).all()
+        assert [c.change_type for c in chgs] == ["FOLDER_ADDED", "FOLDER_REMOVED"]
+    finally:
+        _cleanup_file_share_tables(db)
+        db.query(IamAuditLog).filter(IamAuditLog.affected_app_code == "FILE_SHARE").delete()
+        db.query(MasterIdentity).filter(MasterIdentity.username.in_([u_dis, u_ok])).delete(synchronize_session=False)
+        db.commit()
+        db.close()
