@@ -529,55 +529,12 @@ async def collect_daily_digest_metrics(db: Session) -> Dict[str, Any]:
         sync_last_run = sv.get("last_run_at")
 
     # 6. Past 24-Hour Security & Account Change Audit Events (Yesterday + overnight 04:00 sync)
-    created_action_types = {
-        "PROVISION_USER",
-        "CREATE_USER",
-        "CREATE_LOCAL_PORTAL_ACCOUNT",
-        "ASSIGN_SPOKE_ACCESS",
-        "AD_ACCOUNT_DISCOVERED",
-        "SPOKE_ACCOUNT_DISCOVERED",
-        "AGENT_CMD_PROVISION_USER",
-    }
-    disabled_action_types = {
-        "OFFBOARD_USER",
-        "DEPROVISION_USER",
-        "DISPATCH_DEPROVISION",
-        "HR_AUTO_BLOCK_RESIGNED",
-        "DISABLE_SPOKE_ACCESS",
-        "AD_ACCOUNT_DISABLED",
-        "AGENT_CMD_DISABLE_USER",
-    }
-    enabled_action_types = {
-        "ENABLE_USER",
-        "ENABLE_SPOKE_ACCESS",
-        "AD_ACCOUNT_ENABLED",
-        "AGENT_CMD_ENABLE_USER",
-    }
-    governance_action_types = {
-        "CREATE_APP",
-        "DELETE_APP",
-        "USER_ROLE_UPDATED",
-        "LINK_APP_ACCOUNT",
-        "MERGE_IDENTITY",
-        "APPROVE_EXCEPTION",
-        "REVOKE_EXCEPTION",
-        "SPOKE_OVERRIDE_REJECTED",
-        "LOCK_SPOKE_ACCESS",
-        "UNLOCK_SPOKE_ACCESS",
-        "ADMIN_LOCK_STATUS",
-        "ADMIN_UNLOCK_STATUS",
-        "HR_MASS_BLOCK_GUARD_TRIGGERED",
-        "AD_SYNC_MASS_DISABLE_BLOCKED",
-        "HR_BLOCK_CLEARED",
-        "HR_RESIGNATION_SCHEDULED",
-        "HR_IDENTITY_LINKED",
-    }
-    all_relevant_types = (
-        created_action_types
-        | disabled_action_types
-        | enabled_action_types
-        | governance_action_types
-        | {"SPOKE_STATUS_CHANGED"}
+    from app.services.account_change_report_service import (
+        CREATED_ACTION_TYPES as created_action_types,
+        DISABLED_ACTION_TYPES as disabled_action_types,
+        ENABLED_ACTION_TYPES as enabled_action_types,
+        GOVERNANCE_ACTION_TYPES as governance_action_types,
+        ALL_ACCOUNT_CHANGE_ACTION_TYPES as all_relevant_types,
     )
 
     recent_logs = (

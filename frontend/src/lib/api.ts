@@ -63,6 +63,149 @@ export interface DashboardSummary {
   framework_compliance?: FrameworkComplianceSummary | null;
 }
 
+export type AccountChangeRange =
+  | "since_yesterday"
+  | "last_24h"
+  | "today"
+  | "yesterday_only"
+  | "last_7d";
+
+export type AccountChangeCategory =
+  | "ALL"
+  | "CREATED"
+  | "DISABLED"
+  | "ENABLED"
+  | "GOVERNANCE"
+  | "FILE_SHARE";
+
+export interface AccountChangeWindow {
+  range_key: AccountChangeRange | string;
+  label_th: string;
+  from_bkk: string;
+  to_bkk: string;
+  start_iso: string;
+  end_iso: string;
+  today_date_str: string;
+  yesterday_date_str: string;
+}
+
+export interface AccountChangeSummaryStats {
+  total_changes: number;
+  affected_accounts_count: number;
+  created_count: number;
+  disabled_count: number;
+  enabled_count: number;
+  governance_count: number;
+  file_share_count: number;
+  file_share_granted_count: number;
+  file_share_revoked_count: number;
+  file_share_changed_count: number;
+  failed_count: number;
+}
+
+export interface AccountChangeActionRequired {
+  ghost_accounts_count: number;
+  ad_ghost_count: number;
+  hr_ghost_count: number;
+  failed_changes_count: number;
+  humansoft_enabled: boolean;
+  humansoft_pending_disable_count: number;
+  humansoft_new_hire_count: number;
+  file_share_stale_risk_count: number;
+}
+
+export interface AccountChangeSystemBreakdown {
+  system_code: string;
+  system_name: string;
+  total: number;
+  added: number;
+  removed: number;
+  changed: number;
+}
+
+export interface AccountChangeEventItem {
+  event_key: string;
+  source_table: "AUDIT" | "FILE_SHARE" | string;
+  id: number;
+  event_id?: number | null;
+  category: Exclude<AccountChangeCategory, "ALL"> | string;
+  category_label: string;
+  change_type: string;
+  target_username: string;
+  identity_id?: number | null;
+  full_name?: string | null;
+  full_name_th?: string | null;
+  department?: string | null;
+  employee_id?: string | null;
+  is_active_in_ad?: boolean | null;
+  hr_status?: string | null;
+  resignation_date?: string | null;
+  system_code: string;
+  system_name: string;
+  folder_path?: string | null;
+  root_folder_name?: string | null;
+  previous_value?: string | null;
+  new_value?: string | null;
+  via_groups: string[];
+  actor: string;
+  actor_source: "ADMIN" | "AUTO_SYNC" | "HR_AUTO" | "FILE_SHARE_AGENT" | string;
+  actor_source_label: string;
+  ip_address?: string | null;
+  status: string;
+  reason: string;
+  timestamp: string;
+  timestamp_bkk: string;
+  time_only_bkk: string;
+  day_group: "TODAY" | "YESTERDAY" | "EARLIER" | string;
+}
+
+export interface AccountChangeGroupItem {
+  username: string;
+  identity_id?: number | null;
+  full_name?: string | null;
+  full_name_th?: string | null;
+  department?: string | null;
+  employee_id?: string | null;
+  is_active_in_ad?: boolean | null;
+  hr_status?: string | null;
+  resignation_date?: string | null;
+  categories: string[];
+  affected_systems: string[];
+  affected_folders: string[];
+  total_events: number;
+  created_count: number;
+  disabled_count: number;
+  enabled_count: number;
+  governance_count: number;
+  file_share_count: number;
+  failed_count: number;
+  latest_at: string;
+  latest_at_bkk: string;
+  latest_day_group: "TODAY" | "YESTERDAY" | "EARLIER" | string;
+  headline_th: string;
+  events: AccountChangeEventItem[];
+}
+
+export interface AccountChangeReportResponse {
+  window: AccountChangeWindow;
+  summary: AccountChangeSummaryStats;
+  action_required: AccountChangeActionRequired;
+  by_system: AccountChangeSystemBreakdown[];
+  grouped_by_account: AccountChangeGroupItem[];
+  timeline: AccountChangeEventItem[];
+  filtered_total: number;
+  text_summary: string;
+}
+
+export interface AccountChangeReportQuery {
+  range?: AccountChangeRange;
+  category?: AccountChangeCategory;
+  app_code?: string;
+  source?: string;
+  q?: string;
+  include_file_share?: boolean;
+}
+
 export interface AppAccountSummary {
   mapping_id?: number;
   application_id: number;
@@ -618,6 +761,38 @@ async function fetchMultipart<T>(endpoint: string, formData: FormData): Promise<
 export const ciamApi = {
   // Dashboard
   getDashboardSummary: () => fetchApi<DashboardSummary>("/dashboard/summary"),
+  getAccountChangeReport: (params?: AccountChangeReportQuery) => {
+    const query = new URLSearchParams();
+    if (params?.range) query.set("range", params.range);
+    if (params?.category) query.set("category", params.category);
+    if (params?.app_code) query.set("app_code", params.app_code);
+    if (params?.source) query.set("source", params.source);
+    if (params?.q) query.set("q", params.q);
+    if (params?.include_file_share !== undefined) {
+      query.set("include_file_share", String(params.include_file_share));
+    }
+    const qs = query.toString();
+    return fetchApi<AccountChangeReportResponse>(`/dashboard/account-changes${qs ? `?${qs}` : ""}`);
+  },
+  exportAccountChangeReport: (
+    format: "xlsx" | "csv",
+    params?: AccountChangeReportQuery
+  ) => {
+    const query = new URLSearchParams({ format });
+    if (params?.range) query.set("range", params.range);
+    if (params?.category) query.set("category", params.category);
+    if (params?.app_code) query.set("app_code", params.app_code);
+    if (params?.source) query.set("source", params.source);
+    if (params?.q) query.set("q", params.q);
+    if (params?.include_file_share !== undefined) {
+      query.set("include_file_share", String(params.include_file_share));
+    }
+    const rangeTag = params?.range || "since_yesterday";
+    return fetchAuthenticatedBlob(
+      `/dashboard/account-changes/export?${query.toString()}`,
+      `ciam_account_changes_${rangeTag}.${format}`
+    );
+  },
 
   // Directory
   getUsers: (params?: { search?: string; status?: string; app_code?: string; has_ghost?: boolean }) => {

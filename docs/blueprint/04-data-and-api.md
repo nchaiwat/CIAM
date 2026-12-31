@@ -292,3 +292,12 @@ erDiagram
 - **`4670`** (`FILE_SHARE_PERMISSION_CHANGED`, `IDENTITY`, `MEDIUM`): แมพกับ `FILE_SHARE_ACCESS_GRANTED` / `REVOKED` / `CHANGED`
 - **`5304`** (`FILE_SHARE_SYNC`, `SYNC`, `INFO`): แมพกับ `FILE_SHARE_SYNC_COMPLETED`
 - Reuse รหัสเดิม: `4719` (Config/Key Rotate), `5104` (View Key), `5303` (Empty Sync Blocked), `5602` (Report Export)
+
+---
+
+## 7. ส่วนขยาย API Inventory — Daily Account & File Share Change Report (Sprint 93)
+
+| Endpoint | สิทธิ์ขั้นต่ำ | หมายเหตุ |
+| :--- | :---: | :--- |
+| `GET /api/v1/dashboard/account-changes` | `get_current_admin` | รายงานความเคลื่อนไหวบัญชี (AD + Spoke) และ File Share (`\\wa-files`) รองรับ `range` (`since_yesterday`, `last_24h`, `today`, `yesterday_only`, `last_7d`), `category`, `app_code`, `source`, `q`, `include_file_share` — **ไม่รวมสถานะ On/Off ของ Spoke Server** |
+| `GET /api/v1/dashboard/account-changes/export` | `get_current_admin` | ดาวน์โหลด `xlsx` (2 ชีต `Summary by Account` + `All Change Events`) หรือ `csv` (UTF-8 BOM) พร้อมบันทึก Audit Log `ACCOUNT_CHANGE_REPORT_EXPORT` (`5602`) + Client IP |

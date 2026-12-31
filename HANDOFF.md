@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 27 ธันวาคม 2026 (Local Time: 15:20 ICT)  
+> **Date Updated:** 31 ธันวาคม 2026 (Local Time: 11:30 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: **174/174 passed (100%)** (including new `test_file_share_governance.py`), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (17/17 routes)**  
-> **Git Status:** Production Ready — Sprint 92 (Read-Only File Share Access Governance for `\\wa-files` — 2-Level Monitor, Revocation Tracking, Daily Digest & Per-Folder/Per-User Excel Export)
+> **Test Integrity:** Backend Pytest: **176/176 passed (100%)** (including new `test_account_change_report.py`), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (18/18 routes)**  
+> **Git Status:** Production Ready — Sprint 93 (Daily Account & File Share Change Report — Dashboard Widget & Full Interactive `/daily-report` Page)
 
 ---
 
@@ -17,6 +17,16 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0aj. **Daily Account & File Share Change Report (`/` Widget + `/daily-report` — Sprint 93):**
+   - **ขอบเขต:** รายงานความเคลื่อนไหวบัญชี (AD + Spoke Accounts) และสิทธิ์ File Share (`\\wa-files`) ตั้งแต่เมื่อวานถึงตอนนี้ โดย **ไม่รวมสถานะ On/Off ของ Spoke Server**
+   - **Backend Shared Service & APIs (`services/account_change_report_service.py`, `api/v1/dashboard.py`, `schemas/dashboard.py`, `core/audit_events.py`, `services/daily_digest_service.py`):**
+     - แยก action sets (`CREATED`/`DISABLED`/`ENABLED`/`GOVERNANCE`) เป็น Single Source of Truth ใช้ร่วมกับ `daily_digest_service.py`
+     - รองรับ 5 ช่วงเวลาไทย (`since_yesterday`, `last_24h`, `today`, `yesterday_only`, `last_7d`), จัดกลุ่มรายบุคคล (`grouped_by_account`) + ไทม์ไลน์ (`timeline`), KPI 5 หมวด, Per-System impact pills, Action Required (Ghost / HumanSoft Pending Disable / File Share Stale Risk / Failed), และ `text_summary` สำหรับคัดลอกวางแชท
+     - เปิด `GET /api/v1/dashboard/account-changes` และ `GET /api/v1/dashboard/account-changes/export` (`xlsx` 2 ชีต + UTF-8 BOM `csv`, Audit Log Event ID `5602` `ACCOUNT_CHANGE_REPORT_EXPORT`) สำหรับ Console Roles (`PORTAL_USER` = `403`)
+   - **Frontend UI (`DailyChangesWidget.tsx`, `app/page.tsx`, `app/daily-report/page.tsx`, `Sidebar.tsx`, `lib/api.ts`):**
+     - เพิ่มการ์ดสรุปแบบ Compact บนหน้า Dashboard (`/`) ใต้แถบ KPI (สลับช่วงเวลา, 5 การ์ดคลิกกรอง, Action Required strip, 5 บัญชีล่าสุด, คัดลอกสรุปแชท และลิงก์ไปรายงานเต็ม)
+     - เพิ่มหน้ารายงานฉบับเต็ม `/daily-report` (เมนู `รายงานประจำวัน` ใต้ `ภาพรวม` ใน Sidebar, ครอบ `<Suspense>` รองรับ `useSearchParams` prerender) พร้อมมุมมองรวมรายบุคคล (Default) / ไทม์ไลน์ตามวัน (`วันนี้`/`เมื่อวาน`), Per-System pills, Filter & Search, คัดลอกสรุปแชท และ Export Excel/CSV
+   - **การตรวจสอบ & เอกสาร:** เพิ่ม `backend/tests/test_account_change_report.py` (Backend Pytest **176/176 passed**), Frontend `npx tsc --noEmit` **0 errors**, `npm run build` **18/18 routes**, อัปเดต `docs/blueprint/03`–`04` (+ mirror ใน `backend/`)
 0ai. **Read-Only File Share Access Governance (`\\wa-files` — Sprint 92):**
    - **ขอบเขต (Strictly Read-Only, No Phase 2 Auto-Revoke):** ตรวจสอบสิทธิ์การเข้าถึงโฟลเดอร์บน On-Premise File Server `\\wa-files` ความลึก **2 ระดับ (Level 1 / Level 2)** ทั้ง **Direct ACE** และ **AD Security Groups** โดยไม่แก้ไข NTFS ACL / AD Group อัตโนมัติ แสดงเฉพาะการเพิ่ม เปลี่ยนระดับ และถอดถอน/ยกเลิกสิทธิ์
    - **Backend Models, Engine & API (`models/file_share.py`, `schemas/file_share.py`, `services/file_share_service.py`, `api/v1/file_shares.py`, `initial_data.py`, `main.py`):**

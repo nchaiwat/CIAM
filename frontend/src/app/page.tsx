@@ -28,6 +28,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ciamApi, DashboardSummary, ConnectedApp, LiveHealthSnapshot } from "@/lib/api";
+import DailyChangesWidget from "@/components/dashboard/DailyChangesWidget";
 
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardSummary | null>(null);
@@ -35,6 +36,7 @@ export default function DashboardPage() {
   const [liveHealth, setLiveHealth] = useState<LiveHealthSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [widgetRefreshSignal, setWidgetRefreshSignal] = useState(0);
 
   // Spoke Analytics Dimension View Toggle (Point Requested by User)
   const [spokeDimension, setSpokeDimension] = useState<"SYNC_AD" | "ACTIVE_STATUS" | "MATRIX_TABLE">("SYNC_AD");
@@ -53,6 +55,7 @@ export default function DashboardPage() {
       if (healthRes?.live_health) {
         setLiveHealth(healthRes.live_health);
       }
+      setWidgetRefreshSignal((prev) => prev + 1);
     } catch (err) {
       console.error("Dashboard fetch error:", err);
     } finally {
@@ -218,6 +221,9 @@ export default function DashboardPage() {
           </div>
         </Link>
       </div>
+
+      {/* Daily Account & File Share Change Summary Widget */}
+      <DailyChangesWidget refreshSignal={widgetRefreshSignal} />
 
       {/* SSO Spoke Framework Compliance Panel */}
       {fwCompliance && (

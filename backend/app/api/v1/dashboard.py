@@ -1,16 +1,23 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse
+from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from app.core.database import get_db
 from app.api.deps import ADMIN_ONLY_ROLES, get_current_admin, require_admin_write, require_system_admin
 from app.core.bot_defense import notification_rate_limiter
+from app.services.network_service import get_client_ip
 from app.models.user import AdminUser
 from app.models.identity import MasterIdentity
 from app.models.mapping import AppAccountMapping
 from app.models.application import ConnectedApplication
 from app.models.audit import IamAuditLog
 from app.services.reconciliation import find_account_discrepancies
+from app.services.account_change_report_service import (
+    build_account_change_report,
+    build_account_changes_export_csv,
+    build_account_changes_export_xlsx,
+)
 from app.services.daily_digest_service import (
     DIRECT_INFRA_CODES,
     DIRECT_INFRA_CONNECTORS,
@@ -24,6 +31,7 @@ from app.schemas.dashboard import (
     ActivityItem,
     SpokeFrameworkItem,
     FrameworkComplianceSummary,
+    AccountChangeReportResponse,
 )
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -162,6 +170,101 @@ def get_dashboard_summary(
             compliance_rate=compliance_rate,
             spokes=sso_spokes,
         ),
+    )
+
+
+@router.get("/account-changes", response_model=AccountChangeReportResponse)
+def get_account_change_report(
+    range: str = Query(
+        "since_yesterday",
+        pattern="^(since_yesterday|last_24h|today|yesterday_only|last_7d)$",
+    ),
+    category: str = Query("ALL"),
+    app_code: str | None = Query(None),
+    source: str = Query("ALL"),
+    q: str | None = Query(None),
+    include_file_share: bool = Query(True),
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    """Retrieve unified Account & File Share change report (excludes Spoke server On/Off status)."""
+    report = build_account_change_report(
+        db=db,
+        range_key=range,
+        category=category,
+        app_code=app_code,
+        source=source,
+        q=q,
+        include_file_share=include_file_share,
+    )
+    return AccountChangeReportResponse(**report)
+
+
+@router.get("/account-changes/export")
+def export_account_change_report(
+    request: Request,
+    format: str = Query("xlsx", pattern="^(xlsx|csv)$"),
+    range: str = Query(
+        "since_yesterday",
+        pattern="^(since_yesterday|last_24h|today|yesterday_only|last_7d)$",
+    ),
+    category: str = Query("ALL"),
+    app_code: str | None = Query(None),
+    source: str = Query("ALL"),
+    q: str | None = Query(None),
+    include_file_share: bool = Query(True),
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    """Export unified Account & File Share change report as Excel (.xlsx) or UTF-8 BOM CSV."""
+    report = build_account_change_report(
+        db=db,
+        range_key=range,
+        category=category,
+        app_code=app_code,
+        source=source,
+        q=q,
+        include_file_share=include_file_share,
+    )
+    date_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
+    client_ip = get_client_ip(request)
+    db.add(IamAuditLog(
+        actor_username=current_admin.username,
+        action_type="ACCOUNT_CHANGE_REPORT_EXPORT",
+        target_username=range,
+        affected_app_code="CIAM",
+        execution_mode="EXPORT",
+        ip_address=client_ip,
+        status="SUCCESS",
+        reason=(
+            f"ส่งออกรายงานความเคลื่อนไหวบัญชี & File Share ({format.upper()}) "
+            f"ช่วง={range} หมวด={category} ระบบ={app_code or 'ALL'} "
+            f"({report['filtered_total']} รายการ)"
+        ),
+    ))
+    db.commit()
+
+    if format.lower() == "csv":
+        data = build_account_changes_export_csv(report)
+        filename = f"ciam_account_changes_{range}_{date_tag}.csv"
+        return Response(
+            content=data,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    data = build_account_changes_export_xlsx(report)
+    filename = f"ciam_account_changes_{range}_{date_tag}.xlsx"
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

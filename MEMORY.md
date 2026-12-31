@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-27  
+**Last Updated:** 2026-12-31  
 
-**Version:** 2.23.0 (Sprint 92: Read-Only File Share Access Governance for `\\wa-files` — 2-Level Monitor, Revocation Tracking, Daily Digest & Per-Folder/Per-User Excel Export)  
+**Version:** 2.24.0 (Sprint 93: Daily Account & File Share Change Report — Dashboard Widget & Full Interactive `/daily-report` Page)  
 
 **Executive Presentation:** [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) (14 slides, 16:9, Non-Tech + AD Sync Agent & SAP B1 Architecture Diagrams)  
 

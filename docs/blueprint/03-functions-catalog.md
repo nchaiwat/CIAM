@@ -113,3 +113,12 @@
 - `scripts/file-share-agent/Invoke-CiamFileShareSync.ps1`: สคริปต์ PowerShell Agent แบบ Read-Only 100% สำหรับตั้ง Task Scheduler รายวันบนเครื่อง `wa-files`
 - `frontend/src/app/file-shares/page.tsx`: หน้าจัดการหลัก 4 แท็บ (`โครงสร้างโฟลเดอร์ 2 Level`, `รายชื่อผู้ใช้ทั้งหมด Per-User`, `การเปลี่ยนแปลง & ถอดถอนสิทธิ์`, `ตั้งค่า Agent & สคริปต์ Admin-Only`) พร้อมปุ่มดาวน์โหลด Excel/CSV รายโฟลเดอร์หลักและรายบุคคล
 - `frontend/src/app/directory/page.tsx`: เพิ่มส่วนแสดงสิทธิ์ File Share (`\\wa-files`) แบบ Read-Only และปุ่มดาวน์โหลด Excel รายคนภายใน User Detail Modal
+
+---
+
+## 7. Daily Account & File Share Change Report Modules (Sprint 93)
+
+- `backend/app/services/account_change_report_service.py`: Single Source of Truth สำหรับ action sets (`CREATED_ACTION_TYPES`, `DISABLED_ACTION_TYPES`, `ENABLED_ACTION_TYPES`, `GOVERNANCE_ACTION_TYPES` — reuse โดย `daily_digest_service.py`), `resolve_report_window` (เวลาไทย `UTC+7`: `since_yesterday`, `last_24h`, `today`, `yesterday_only`, `last_7d`), `build_account_change_report` (รวม `IamAuditLog` + `FileShareChangeLog` แบบไม่รวมสถานะ On/Off ของ Spoke Server), `build_account_changes_export_xlsx` (2 ชีต `Summary by Account` + `All Change Events`), และ `build_account_changes_export_csv` (UTF-8 BOM)
+- `backend/app/api/v1/dashboard.py`: เพิ่ม `GET /api/v1/dashboard/account-changes` และ `GET /api/v1/dashboard/account-changes/export` (บันทึก Audit Event ID `5602` `ACCOUNT_CHANGE_REPORT_EXPORT`)
+- `frontend/src/components/dashboard/DailyChangesWidget.tsx`: การ์ดสรุปแบบ Compact บนหน้า Dashboard (`/`) พร้อมปุ่มสลับช่วงเวลาด่วน, 5 KPI Cards คลิกกรองได้, แถบ Action Required, รายการ 5 บัญชีล่าสุด และปุ่มคัดลอกสรุปแชท / เปิดรายงานเต็ม
+- `frontend/src/app/daily-report/page.tsx`: หน้ารายงานฉบับเต็ม (`/daily-report` ใต้เมนู `ภาพรวม` ใน Sidebar) พร้อม 5 Range Pills, 5 Clickable KPI Cards, Per-System Impact Pills, มุมมองรวมรายบุคคล (Default) / ไทม์ไลน์ตามวัน (`วันนี้`/`เมื่อวาน`), คัดลอกสรุปแชท และ Export Excel/CSV

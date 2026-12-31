@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
+  ClipboardList,
   Users,
   UserX,
   Layers,
@@ -63,6 +64,12 @@ export default function Sidebar({
       labelTh: "ภาพรวม",
       href: "/",
       icon: LayoutDashboard,
+    },
+    {
+      name: "Daily Report",
+      labelTh: "รายงานประจำวัน",
+      href: "/daily-report",
+      icon: ClipboardList,
     },
     {
       name: "App Launcher",
