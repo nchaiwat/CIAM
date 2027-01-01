@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 1 มกราคม 2027 (Local Time: 12:00 ICT)  
+> **Date Updated:** 1 มกราคม 2027 (Local Time: 20:42 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -2260,11 +2260,17 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 26 ธันวาคม 2026 (Local Time: 11:15 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–91.1 `305186f` — Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs + `dd/mm/yyyy` + Clickable KPI + Related Events Correlation, Threat Detection Engine `Event ID 5505`, Daily Digest fix, HumanSoft Open API Shadow Read-Only HR Sync และ Executive PowerPoint Presentation) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 1 มกราคม 2027 (Local Time: 20:42 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–94 `717209c` — Security Framework `v2.20.0`, Threat Detection `Event ID 5505`, HumanSoft Open API Shadow Read-Only Sync, Read-Only File Share Governance `\\wa-files`, Daily Account & File Share Change Report + False-Positive Elimination และ Automated Encrypted DB Backup & On-Premise Off-Site Pull `v2.25.0`) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - `717209c` — `feat(backup): add automated encrypted DB backup, web download, and on-premise pull agent` (Sprint 94 / `v2.25.0`)
+  - `922cfd3` — `fix(sync,file-shares): eliminate inherited L2 false positives and harden scheduler/SAP pagination` (Sprint 93.1 / `v2.24.1`)
+  - `e020c78` — `feat(dashboard): add daily account and file share change report widget and page` (Sprint 93 / `v2.24.0`)
+  - `fc97398` — `fix(file-share): fix UNC Split-Path blank L1 share name, add .NET AD group expansion without RSAT & auto-heal blank folders` (Sprint 92.1)
+  - `bc47c35` — `feat(file-share): refine folder-first L1/L2 view, Read/Write labels & custom L2 ACL indicator` (Sprint 92.1)
+  - `672da0c` — `fix(file-share): fix PowerShell 5.1 agent compatibility` (Sprint 92.1)
   - `305186f` — `feat(audit-logs): add dd/mm/yyyy date inputs, clickable KPI filters, and correlated related events` (Sprint 91.1)
   - `9bbfc13` — `feat(hr-sync): add HumanSoft Open API shadow read-only HR sync and pending disable/new hire watchtower` (Sprint 91)
   - `4675268` — `fix(digest): include CREATE_APP and ASSIGN_SPOKE_ACCESS in 24h daily email changes` (Sprint 90.1)
@@ -2274,12 +2280,9 @@ docker compose up -d api web
   - `e051a22` — `feat(security,audit): upgrade to Security Framework v2.20.0 with admin-only settings, Event IDs, expandable logs, Spoke log ingestion & SIEM forwarding` (Sprint 89)
   - `dc1a24c` — `fix(sync): preserve multi-account spoke mappings across restart and canonical merge` (Sprint 88)
   - `62e17a2` — `feat(webauthn): add zero-dependency Face ID / Passkey login and device management` (Sprint 87)
-  - `ab10423` — `docs(handoff): record Sprint 86 commit e980876 and next session roadmap`
   - `e980876` — `feat(ad-cluster): add multi-VPN monitoring, header AD1/AD2/SAP pills, and verified smart failover` (Sprint 86)
-  - `89f66cd` — `docs(handoff): record Sprint 84-85 commits (604b868, d3ab72f) and next session roadmap`
   - `d3ab72f` — `feat(dashboard): add SSO Spoke Framework compliance summary and version breakdown` (Sprint 85)
   - `604b868` — `feat(oauth,spec): enforce entry-origin-aware logout and strict local isolation (v2.19.0)` (Sprint 84)
-  - `a704290` — `docs(handoff): record Sprint 83 commit ee8e4bd and next session roadmap`
   - `ee8e4bd` — `feat(digest): include Spoke Framework version in daily email digest` (Sprint 83)
 * **Git Commit ล่าสุดบน `origin/main` (IRM):**
   - `1fb5f0d` — `fix(auth): enforce entry-origin-aware logout and strict local isolation (v2.19.0)` (Docker Compose services: `irm-backend`, `irm-frontend`)
@@ -2290,42 +2293,44 @@ docker compose up -d api web
 
 * **เอกสารนำเสนอผู้บริหาร (Executive Deliverable):**
   - [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) — 14 สไลด์ 16:9 พร้อม Architecture Diagrams (AD Sync Agent & SAP B1) และ Speaker Notes ภาษาไทย
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Sprint 89–91.1 Verification):**
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Verification Summary — 180 total backend tests):**
   - **Central-IAM Backend Test Suite:**
-    - Full suite ล่าสุดหลัง Sprint 91.1 (`305186f`): ผ่านครบถ้วน **173/173 passed (100%)** (รวม `test_v220_audit_kpi_filters_dmy_dates_and_related_events`)
-    - Full suite หลัง Sprint 89 (`e051a22`): ผ่านครบถ้วน **162/162 tests (100% Passed)**
-    - Targeted suite หลัง Sprint 90 (`4ab610e`): **29/29 passed** (`test_threat_detection`, `test_daily_email_digest`, `test_security_framework_v220`, `test_ad_monitor_alerts`)
-    - Targeted suite หลัง Sprint 90.1 (`4675268`): **22/22 passed** (`test_daily_email_digest`, `test_security_framework_v220`)
-    - Targeted suite หลัง Sprint 91 (`9bbfc13`): **33/33 passed** (`test_humansoft_sync`, `test_hr_offboarding`, `test_blueprint`, `test_daily_email_digest`, `test_security_framework_v220`)
-  - **Central-IAM Frontend Type Check (`cd frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
+    - Targeted suite หลัง Sprint 94 (`717209c`): **12/12 passed** (`test_backup_service.py`, `test_blueprint.py`, `test_owasp_api_security.py`)
+    - Targeted suite หลัง Sprint 93.1 (`922cfd3`): **31/31 passed** (`test_account_change_report.py`, `test_file_share_governance.py`, `test_ad_sync_safety.py`, `test_daily_email_digest.py`)
+    - Full suite หลัง Sprint 93 (`e020c78`): **176/176 passed (100%)**
+    - Full suite หลัง Sprint 92 (`fc97398`): **174/174 passed (100%)**
+    - Full suite หลัง Sprint 91.1 (`305186f`): **173/173 passed (100%)**
+  - **Central-IAM Frontend Type Check & Production Build:** `cd frontend; npx tsc --noEmit` (**0 errors**), `npm run build` (**18/18 static routes**, รวม `/daily-report`, `/file-shares`, `/settings`)
   - **IRM Frontend Type Check (`cd D:\Python\IRM\frontend; npx tsc --noEmit`):** ผ่านสมบูรณ์ **0 TypeScript Errors**
 
 ### 4.2 แผนงานและข้อสังเกตสำหรับการปรับปรุงในรอบถัดไป (Next Iteration Roadmap)
 เมื่อกลับมาทำงานต่อในรอบถัดไป ให้ดำเนินการตามลำดับความสำคัญดังต่อไปนี้:
 
-1. **Deploy Central-IAM (`305186f` — `api` & `web`) บน VPS (`/var/www/Ciam`):**
-   - Rebuild และ Restart ทั้ง **`api`** และ **`web`** เพื่อเปิดใช้งาน Sprint 89–91.1 ครบชุด (Security Framework `v2.20.0`, Telegram Group Hardening & Discovery, Responsive Audit Logs + **`dd/mm/yyyy`** + **Clickable KPI Filters** + **Related Events Correlation**, Threat Detection Engine `Event ID 5505`, Daily Digest `CREATE_APP` / `ASSIGN_SPOKE_ACCESS` fix และ HumanSoft Open API Shadow Read-Only HR Sync)
-   - *หมายเหตุ:* คง External SIEM Destination แบบ **Single-Destination** ตามที่ผู้ใช้เลือกไว้ (ไม่เพิ่ม Multi-Channel SIEM)
-2. **นำเสนอผู้บริหาร & ตั้งค่าทดสอบ HumanSoft Open API (Shadow Read-Only — Phase 1):**
-   - ใช้ไฟล์ [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) นำเสนอผู้บริหารเพื่อขออนุมัตินโยบาย Go-Live Gate `v2.20.0` และประสาน HR ออก Key
-   - แจ้ง HR / HumanSoft ออก API Key `WA-CIAM-EmployeeSync` (สิทธิ์ **`employee:read:basic`** เท่านั้น, 2 GET endpoints, Raw `company_id`, optional `identify_user_id`, Whitelist IP `157.173.219.153`) แล้วเข้าไปที่ **`/settings#humansoft-sync`** (Admin-Only) → วาง Key → กด **`ทดสอบเชื่อมต่อ & ค้นหา Company ID`** → ยืนยัน `company_id` แบบ Raw กับ HR
-   - เปิด Kill Switch แล้วทดสอบกด **`ซิงก์ HumanSoft ทันที (Read-Only)`** ก่อน → ตรวจสอบแท็บ `api_pending` และ `api_new_hires` ใน **`/offboarding?tab=hr`** และกดยืนยันผูก 3-Key (`company_id` + `hr_external_id` + `employee_code`)
-   - เมื่อข้อมูลตรงและนิ่งแล้วค่อยเปิด Schedule **`08:00, 16:00` (ICT)** โดยยังคงโหมด **`SHADOW_NOTIFY_ONLY`** (ไม่ Auto-Disable AD/Spoke)
-3. **ตั้งค่า Telegram Group & ทดสอบ Threat Alert / Daily Digest:**
-   - กดปุ่ม `🔍 ค้นหา Group Chat ID จาก Bot` ในหน้า `/settings` เพื่อแก้เคส Group Chat ID `-4761617458` (`chat not found`) แล้วยืนยันส่งสำเร็จ **`2/2` ช่องทาง**
-   - ทดสอบส่งแจ้งเตือนจาก `ThreatDetectionCard` ใน `/settings` และทดสอบส่ง Daily Digest รอบถัดไปเพื่อยืนยันว่าแสดงรายการสร้าง Spoke/มอบสิทธิ์ (`CREATE_APP`, `ASSIGN_SPOKE_ACCESS`) และหมวด Threat Summary ถูกต้อง
-4. **ตรวจสอบ AD2 Failover & Security Follow-ups:**
-   - ยืนยันการแก้ `index.js` + `registry.json` (`127.0.0.1` / forwarded IP) บนเครื่อง AD2 โดยทดสอบปิด AD1 อีกรอบและล็อกอินผ่าน AD2 (`:3101`)
-   - เปลี่ยนรหัสผ่าน AD ของบัญชีที่เผลอแสดงในภาพแคปหน้าจอระหว่างทดสอบ
-   - ตรวจสอบเหตุการณ์ `AD_SYNC_MASS_DISABLE_BLOCKED` (`ACTIVE_DIRECTORY_ALL`) ที่พบรอบ `21/12 04:00` และ `23/12 04:00` ใน Daily Digest เพื่อยืนยันสาเหตุที่ AD Gateway รายงานบัญชีถูกปิดจำนวนมาก
-5. **Rollout Spoke Security Framework `v2.20.0` (และ `v2.19.0` ที่ค้างอยู่):**
-   - อัปเกรดระบบลูก (**IRM**, **APEX**, **QMS**, **PettyCash**, **EPCS**, **MTPulse**, **QOL**, **FleetSys**) ให้ซ่อนเมนู Settings สำหรับ non-Admin และส่ง Security Audit Logs (Event IDs) รวมศูนย์มาที่ CIAM (`POST /api/v1/logs/ingest` หรือ Mode C `logs[]`)
-   - Deploy **IRM** (`1fb5f0d` — `irm-backend`, `irm-frontend`) และ Commit/Push/Deploy Branch ที่ค้างอยู่ของ **APEX** (`feat/sec-account-expiry-2fa`), **QMS** (`Sec1-new`), และ **PettyCash** (`Sec1`)
-6. **Pending Verifications & Ongoing Infra Roadmap:**
-   - กด Re-sync `SAP_B1` 1 รอบเพื่อยืนยัน Sprint 88 (`dc1a24c`) ว่าบัญชีรอง (`Duanghathai.P`, `Nattcha.S`) กลับมาครบถ้วนและไม่มี False-Positive ใน Daily Digest
-   - ทดสอบ **Face ID / Passkey** บน iPhone PWA (Sprint 87) บน Production VPS
-   - ถอดช่องกรอก `Idle Timeout (นาที)` ออกจาก Edit Modal ใน `frontend/src/app/applications/page.tsx` (ตามหลัก Single Source of Truth) หรือทำ Push/Pull Policy ลง Spoke จริง
-   - สำรวจ **SAP B1 Web Client** / **Apache Guacamole** สำหรับ `WA-RDT2`
+1. **Deploy Central-IAM (`717209c` — `api` & `web`) บน VPS (`/var/www/Ciam`) & ตั้งค่า Backup Off-Site (3 ขั้นตอน):**
+   - Rebuild และ Restart ทั้ง **`api`** และ **`web`** (รอบนี้เพิ่ม `postgresql-client` ใน `backend/Dockerfile` และ Docker Volume `ciam_backups` ใน `docker-compose.yml`)
+   - เข้า `/settings#database-backup` → กด **`สร้างรหัสผ่านเข้ารหัส`** แล้วคัดลอก AES-256-GCM Passphrase เก็บ Off-site (เช่น Password Manager) **สำคัญมากสำหรับใช้ถอดรหัสตอนกู้คืน**
+   - เปิด **`Auto Backup รายวัน`** (`02:30` ICT) → กด **`บันทึกการตั้งค่า Backup`** → ทดสอบกด **`สำรองข้อมูลทันที (Backup Now)`**
+   - กด **`สร้าง Pull API Key`** แล้วดาวน์โหลด `Invoke-CiamBackupPull.ps1` หรือ `pull-ciam-backup.sh` (+ `decrypt_ciam_backup.py`) ไปตั้ง Task Scheduler / Cronjob รอบ **`03:00 น.`** บนเครื่อง On-Premise / NAS
+   - *ยืนยันผล Sprint 93.1:* ตรวจ `/daily-report` และ `/file-shares` หลัง deploy ว่า noise `+22` ของ `Depart AC` หายไปแล้ว และ `stale_risk_count` ลดลงจาก `3,385` เหลือเฉพาะรายการ actionable จริง (L1 + L2 custom ACL) รวมถึงตรวจรอบ Auto Sync `04:00 น.` ของวันถัดไป
+
+2. **ฟีเจอร์ต่อยอดที่มีความคุ้มค่าสูง (Prioritized Feature Backlog):**
+   - **#1 Dormant Account & License Waste Monitor (ROI ทันที):** ตรวจบัญชีที่ยัง Active แต่ไม่ใช้งานเกิน 60–90 วัน (`last_login_ad_at` / `last_app_login_at`) คู่กับ **M365 Assigned License** (Graph API Read-Only) และ **SAP B1** เพื่อสรุปจำนวน License ที่ประหยัดได้ต่อปี
+   - **#2 TOTP MFA (Google / Microsoft Authenticator):** บังคับ OTP 6 หลักสำหรับ `SUPER_ADMIN`, `ADMIN` และ Local / Break-Glass accounts กรณีล็อกอินจากเครื่องที่ไม่มี Biometrics/Passkey
+   - **#3 Periodic Access Review / Recertification (ISO 27001 A.9.2.5):** รอบทบทวนสิทธิ์รายไตรมาส/รายปีให้หัวหน้าแผนกหรือ IT กด `คงสิทธิ์` / `ถอนสิทธิ์` (จับเคสย้ายแผนกแล้วสิทธิ์เดิมยังค้าง) พร้อม Export Sign-off Report ให้ Auditor
+   - **#4 Self-Service Access Request & Approval (`/portal`):** พนักงานกดขอสิทธิ์แอป/โฟลเดอร์ผ่าน Portal → แจ้ง Telegram/Web Push → อนุมัติ → Auto-Provision เข้า Spoke พร้อม Audit Trail
+
+3. **HumanSoft Open API Shadow Read-Only HR Sync (Phase 1 Setup):**
+   - ประสาน HR / HumanSoft ออก API Key `WA-CIAM-EmployeeSync` (`employee:read:basic`, 2 GET endpoints, Raw `company_id`, Whitelist IP `157.173.219.153`) → ทดสอบเชื่อมต่อที่ `/settings#humansoft-sync` → รัน Manual Sync ตรวจแท็บ `api_pending`/`api_new_hires` ใน `/offboarding?tab=hr` → ค่อยเปิด Schedule `08:00, 16:00` (ยังคงโหมด `SHADOW_NOTIFY_ONLY`)
+
+4. **Telegram Group, AD Failover & Ongoing Operational Checks:**
+   - กด `🔍 ค้นหา Group Chat ID จาก Bot` ใน `/settings` เพื่อแก้เคส `-4761617458` (`chat not found`) และทดสอบส่งแจ้งเตือน `ThreatDetectionCard` + `DatabaseBackupCard` + `Daily Digest`
+   - ยืนยัน `AD2` (`:3101`) Failover เมื่อปิด `AD1`, เปลี่ยนรหัสผ่าน AD บัญชีที่เคยติดภาพแคปทดสอบ, และตรวจเหตุการณ์ `AD_SYNC_MASS_DISABLE_BLOCKED` รอบก่อนหน้า
+   - ทดสอบ **Face ID / Passkey** บน iPhone PWA บน Production VPS
+
+5. **Rollout Spoke Security Framework `v2.20.0` (และ `v2.19.0`) + SAP B1 Browser Experience:**
+   - อัปเกรดระบบลูก (**IRM**, **APEX**, **QMS**, **PettyCash**, **EPCS**, **MTPulse**, **QOL**, **FleetSys**) ให้ซ่อน Settings จาก non-Admin และส่ง Log รวมศูนย์มาที่ `POST /api/v1/logs/ingest` (หรือ Mode C `logs[]`)
+   - Deploy **IRM** (`1fb5f0d`) และ Commit/Push/Deploy Branch ที่ค้างของ **APEX** (`feat/sec-account-expiry-2fa`), **QMS** (`Sec1-new`), **PettyCash** (`Sec1`)
+   - พิจารณา **SAP B1 Web Client** หรือ **Apache Guacamole (HTML5 RDP)** สำหรับ `WA-RDT2` แทนการดาวน์โหลด `.rdp` ซ้ำ
 
 ---
 
