@@ -1425,6 +1425,35 @@ async def run_scheduler_worker():
                                 break
                 except Exception as hs_err:
                     logger.warning("Error running scheduled HumanSoft shadow sync: %s", hs_err)
+
+                # 9. Automated Encrypted Database Backup (e.g. 02:30 AM ICT with 15-min catch-up window)
+                try:
+                    from app.services.backup_service import (
+                        create_backup,
+                        get_backup_config,
+                        notify_backup_result,
+                    )
+                    bk_cfg = get_backup_config(db)
+                    if bk_cfg.get("enabled", False):
+                        bk_time = bk_cfg.get("schedule_time", "02:30")
+                        if (
+                            _is_within_schedule_window(now_bkk, bk_time, grace_minutes=15)
+                            and bk_cfg.get("last_scheduled_date") != today_str
+                        ):
+                            logger.info(
+                                "Executing scheduled encrypted DB backup at %s (target %s, Asia/Bangkok)",
+                                current_hm,
+                                bk_time,
+                            )
+                            bk_run = create_backup(
+                                db,
+                                triggered_by=f"AUTO_BACKUP_{bk_time}",
+                                trigger_type="AUTO_SCHEDULED",
+                                client_ip="127.0.0.1 (SYSTEM)",
+                            )
+                            await notify_backup_result(db, bk_run, bk_cfg)
+                except Exception as bk_err:
+                    logger.warning("Error running scheduled database backup: %s", bk_err)
             finally:
                 db.close()
         except asyncio.CancelledError:

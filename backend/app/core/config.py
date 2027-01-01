@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     MAX_REQUEST_BODY_BYTES: int = 2 * 1024 * 1024
     MAX_UPLOAD_BODY_BYTES: int = 10 * 1024 * 1024
 
+    # Database Backup Directory (defaults to <backend>/backups when empty)
+    BACKUP_DIR: str = ""
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",

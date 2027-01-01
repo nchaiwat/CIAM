@@ -59,6 +59,9 @@ SENSITIVE_KEY_MARKERS = (
     "auth_token",
     "subscription_key",
     "ocp-apim-subscription-key",
+    "backup_passphrase",
+    "backup_api_key",
+    "x-backup-api-key",
 )
 
 
@@ -124,6 +127,7 @@ EVENT_CATALOG: Dict[int, AuditEventDef] = {
     5302: AuditEventDef(5302, "SPOKE_OVERRIDE_REJECTED", "SYNC", CATEGORY_LABELS["SYNC"], "ปฏิเสธการเขียนทับสิทธิ์จากระบบลูก (Authority Lock)", "Spoke Override Rejected", "MEDIUM", "CIAM-5302"),
     5303: AuditEventDef(5303, "AD_MASS_DISABLE_GUARD", "SYNC", CATEGORY_LABELS["SYNC"], "ระงับการซิงก์ AD อัตโนมัติ (Mass-Disable Guard)", "AD Mass-Disable Safety Guard Triggered", "CRITICAL", "CIAM-5303"),
     5304: AuditEventDef(5304, "FILE_SHARE_SYNC", "SYNC", CATEGORY_LABELS["SYNC"], "ซิงก์ข้อมูลสิทธิ์ File Share", "File Share Access Snapshot Synced", "INFO", "CIAM-5304"),
+    5305: AuditEventDef(5305, "BACKUP_EXECUTED", "SYNC", CATEGORY_LABELS["SYNC"], "สำรองข้อมูลฐานข้อมูล Central IAM", "Database Backup Executed", "INFO", "CIAM-5305"),
 
     # --- HR GOVERNANCE (CIAM 54xx) ---
     5401: AuditEventDef(5401, "HR_AUTO_BLOCK", "HR_GOVERNANCE", CATEGORY_LABELS["HR_GOVERNANCE"], "ระงับสิทธิ์อัตโนมัติจากข้อมูล HR ลาออก", "HR Resignation Auto-Block", "HIGH", "CIAM-5401"),
@@ -242,6 +246,10 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "AI_SETTINGS_UPDATED": 4719,
     "FILE_SHARE_CONFIG_UPDATED": 4719,
     "FILE_SHARE_KEY_ROTATED": 4719,
+    "BACKUP_CONFIG_UPDATED": 4719,
+    "BACKUP_KEY_ROTATED": 4719,
+    "BACKUP_PASSPHRASE_UPDATED": 4719,
+    "BACKUP_DELETED": 4719,
 
     "CREATE_APP": 5101,
     "UPDATE_APP": 5102,
@@ -266,6 +274,8 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "AD_SYNC_MASS_DISABLE_BLOCKED": 5303,
     "FILE_SHARE_SYNC_EMPTY_BLOCKED": 5303,
     "FILE_SHARE_SYNC_COMPLETED": 5304,
+    "BACKUP_CREATED": 5305,
+    "BACKUP_FAILED": 5305,
 
     # HR GOVERNANCE
     "HR_AUTO_BLOCK_RESIGNED": 5401,
@@ -298,6 +308,8 @@ ACTION_TO_EVENT_ID: Dict[str, int] = {
     "REPORT_EXPORT": 5602,
     "FILE_SHARE_REPORT_EXPORT": 5602,
     "ACCOUNT_CHANGE_REPORT_EXPORT": 5602,
+    "BACKUP_DOWNLOADED": 5602,
+    "BACKUP_PULL_DOWNLOADED": 5602,
 }
 
 

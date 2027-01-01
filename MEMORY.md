@@ -1,8 +1,8 @@
 # Central IAM - System Memory & Technical Context (MEMORY.md)
 
-**Last Updated:** 2026-12-31  
+**Last Updated:** 2027-01-01  
 
-**Version:** 2.24.1 (Sprint 93.1: Scheduler Catch-Up Window, SAP B1 Pagination Fix & File Share False-Positive Elimination)  
+**Version:** 2.25.0 (Sprint 94: Automated Encrypted Database Backup, Web Download & On-Premise Off-Site Pull Agent)  
 
 **Executive Presentation:** [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) (14 slides, 16:9, Non-Tech + AD Sync Agent & SAP B1 Architecture Diagrams)  
 

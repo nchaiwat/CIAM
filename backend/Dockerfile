@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     gcc \
     libpq-dev \
+    postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements and install
@@ -17,7 +18,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # Copy backend codebase
 COPY . .
 
-# Ensure keys directory exists
-RUN mkdir -p /app/keys
+# Ensure keys and backups directories exist
+RUN mkdir -p /app/keys /app/backups
 
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--proxy-headers", "--forwarded-allow-ips=*"]

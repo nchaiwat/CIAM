@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 31 ธันวาคม 2026 (Local Time: 11:30 ICT)  
+> **Date Updated:** 1 มกราคม 2027 (Local Time: 12:00 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: **31/31 targeted passed in Sprint 93.1** (178 total tests; previous full suite 176/176 passed in Sprint 93), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (18/18 routes)**  
-> **Git Status:** Production Ready — Sprint 93.1 (Scheduler Catch-Up Window, SAP B1 Pagination Fix & File Share False-Positive Elimination)
+> **Test Integrity:** Backend Pytest: **12/12 targeted passed in Sprint 94** (`test_backup_service.py`, `test_blueprint.py`, `test_owasp_api_security.py`; 180 total tests), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (18/18 routes)**  
+> **Git Status:** Production Ready — Sprint 94 (Automated Encrypted Database Backup, Web Download & On-Premise Off-Site Pull Agent)
 
 ---
 
@@ -17,6 +17,15 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0al. **Automated Encrypted Database Backup, Web Download & On-Premise Pull (Sprint 94 / v2.25.0):**
+   - **Infrastructure (`docker-compose.yml`, `backend/Dockerfile`, `core/config.py`, `.gitignore`):** เพิ่ม `postgresql-client` (`pg_dump`), `BACKUP_DIR=/app/backups`, Docker Volume `ciam_backups`, และ ignore `backups/` / `*.ciambak*`
+   - **Backend Model, Service & API (`models/backup.py`, `schemas/backup.py`, `services/backup_service.py`, `api/v1/backups.py`, `core/audit_events.py`, `services/scheduler.py`, `main.py`):**
+     - เพิ่มตาราง `backup_runs`, Event ID `5305` (`BACKUP_EXECUTED`) + mapping `5602` (`BACKUP_DOWNLOADED`/`BACKUP_PULL_DOWNLOADED`) & `4719` (`BACKUP_CONFIG_UPDATED`/`KEY_ROTATED`/`PASSPHRASE_UPDATED`/`DELETED`), เพิ่ม secret markers ใน `SENSITIVE_KEY_MARKERS`
+     - เข้ารหัสไฟล์ด้วย **AES-256-GCM + PBKDF2-HMAC-SHA256 (600,000 iterations, magic header `CIAMBK01`)**, รวม OIDC RS256 keys (`*.pem`), SHA-256 integrity, atomic write, retention pruning, path-traversal guard, Telegram/Web Push alert, และ Scheduler Block #9 (`02:30` ICT, 15-min catch-up window)
+     - เปิด API Admin-only (`/overview`, `/config`, `/run-now`, `/{id}/download`, `DELETE /{id}`, `/config/rotate-key`, `/config/rotate-passphrase`, `/scripts/{windows|linux|decrypt}`) และ M2M Pull API (`/pull/latest`, `/pull/latest/download`, `/pull/{backup_code}/download` ใช้ `X-Backup-API-Key`, Rate Limit `30/min`)
+   - **Zero-Secret Reference Scripts (`scripts/backup-agent/`):** `Invoke-CiamBackupPull.ps1`, `pull-ciam-backup.sh`, `decrypt_ciam_backup.py` (ตรวจ SHA-256 อัตโนมัติ, ไม่ฝัง Secret จริง)
+   - **Frontend Admin-Only UI (`DatabaseBackupCard.tsx`, `settings/page.tsx`, `lib/api.ts`):** การ์ดสำรองข้อมูลครบวงจรใน `/settings#database-backup` พร้อมปุ่ม Backup Now, ตั้งเวลา/retention/encryption, หมุนเวียน Key/Passphrase (แสดงครั้งเดียว), ดาวน์โหลดสคริปต์ทั้ง 3 ตัว, ตัวอย่าง Task Scheduler/Cronjob และตารางประวัติ + ดาวน์โหลด/ลบ
+   - **การตรวจสอบ:** `test_backup_service.py` + `test_blueprint.py` + `test_owasp_api_security.py` **12/12 passed**, Frontend `npx tsc --noEmit` **0 errors**, `npm run build` **18/18 routes**
 0ak. **False-Positive Elimination & Sync Reliability Hardening (Sprint 93.1):**
    - **Scheduler & SAP B1 (`services/scheduler.py`, `connectors/sap_b1.py`):** เพิ่ม `_is_within_schedule_window(..., grace_minutes=15)` กันรอบ `04:00` / `07:00` / HumanSoft ถูกข้ามเมื่อ probe ช้า, เพิ่ม Retry 1 ครั้งใน `execute_sync_all()` สำหรับ transient error (ยกเว้น `AdMassDisableBlockedError`), เพิ่ม `_resolve_odata_next_link()` กันต่อ `/b1s/v2` ซ้ำ และแจ้ง Error เมื่อ SAP pagination คืน HTTP non-200
    - **File Share Inherited L2 Noise & Risk Deduplication (`services/file_share_service.py`):** ประมวลผล L1 ก่อน L2, ไม่ยิง `GRANTED`/`REVOKED` ปลอมเมื่อสร้าง/ลบโฟลเดอร์ย่อย L2 ที่ Inherit สิทธิ์จาก L1, deduplicate `stale_risk_count` / `orphan_sid_count` เฉพาะ L1 + L2 custom ACL (แก้ตัวเลขบวม `3,385`), เพิ่ม `filter_inherited_folder_burst_changes()` กรอง Noise ย้อนหลังทันทีใน Summary/Changes/Digest/Daily Report, และเพิ่ม `AC`/`HO`/`System` ใน `_folder_matches_department()`

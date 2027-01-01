@@ -81,3 +81,13 @@
   4. **Timezone Safety on SQLite Tests:** การเทียบ `datetime` จากฐานข้อมูล (SQLite คืน naive UTC) กับ `datetime.now(timezone.utc)` ต้องผ่าน `_to_utc_aware()` เพื่อป้องกัน `TypeError: can't compare offset-naive and offset-aware datetimes`
   5. **Inherited L2 Subfolder Burst & Actionable Risk Count (Sprint 93.1):** การสร้าง/ลบโฟลเดอร์ย่อย L2 ที่ Inherit สิทธิ์จาก L1 ต้องบันทึกเฉพาะ `FOLDER_ADDED` / `FOLDER_REMOVED` ห้ามสร้าง `GRANTED`/`REVOKED` ปลอม และ `stale_risk_count` ต้อง deduplicate ไม่คูณซ้ำตามจำนวน L2 ที่ Inherit เพื่อป้องกันตัวเลขบวมเป็นหลักพัน (`filter_inherited_folder_burst_changes()` ใช้กรอง Noise ย้อนหลังใน Summary, Changes, Daily Digest และ Daily Report)
   6. **Scheduler Catch-Up Window & SAP B1 Pagination (Sprint 93.1):** งานตั้งเวลา (`04:00` Sync, `07:00` Digest, HumanSoft slots) ต้องใช้ `_is_within_schedule_window(..., grace_minutes=15)` แทนการเทียบ `current_hm == target_time` ตรงเป๊ะ เพื่อไม่ให้ข้ามรอบทั้งวันเมื่อ probe ก่อนหน้าหน่วง และ SAP B1 `@odata.nextLink` ต้องผ่าน `_resolve_odata_next_link()` เพื่อป้องกัน prefix `/b1s/v2/b1s/v2/` ซ้ำ
+
+---
+
+## 7. ADR-13 & Gotchas — Automated Encrypted Database Backup & On-Premise Pull (Sprint 94)
+
+- **ADR-13 (Pull-Only Encrypted Off-Site Backups):** VPS สร้างไฟล์ Backup ที่เข้ารหัสด้วย **AES-256-GCM + PBKDF2-HMAC-SHA256 (600,000 iterations, magic header `CIAMBK01`)** เก็บไว้ใน Docker Volume `ciam_backups` (`/app/backups`) และให้เครื่อง On-Premise / NAS เป็นฝ่าย **Pull ออกไปผ่าน HTTPS 443** ด้วย `X-Backup-API-Key` เพื่อไม่ต้องเปิดพอร์ต Firewall ขาเข้าฝั่งออฟฟิศ และไม่ต้องเก็บรหัส NAS/SMB บน VPS
+- **Gotchas สำคัญ:**
+  1. **Zero Embedded Secrets:** สคริปต์ `Invoke-CiamBackupPull.ps1`, `pull-ciam-backup.sh`, และ `decrypt_ciam_backup.py` ห้ามฝัง API Key หรือ Passphrase จริง — ต้องส่งผ่านพารามิเตอร์/Env Var ตอนรัน Task Scheduler / Cronjob เท่านั้น
+  2. **pg_dump Version Guard & Logical Fallback:** ระบบตรวจเวอร์ชัน `pg_dump` เทียบกับ PostgreSQL Server (`SHOW server_version_num`) หากไม่พบหรือเก่ากว่าจะ fallback ไปสร้าง `database_logical.json` อัตโนมัติเพื่อให้ Backup ไม่พลาด
+  3. **Passphrase Preservation:** หากเปลี่ยน Encryption Passphrase ใหม่ ไฟล์ Backup เก่ายังต้องใช้ Passphrase เดิมในการถอดรหัส โปรดเก็บรหัสผ่านไว้ Off-site เสมอ (เช่น Password Manager)

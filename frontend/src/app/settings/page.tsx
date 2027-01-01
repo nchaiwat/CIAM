@@ -69,6 +69,7 @@ import { formatDateTime } from "@/lib/date";
 import SiemForwardingCard from "@/components/settings/SiemForwardingCard";
 import ThreatDetectionCard from "@/components/settings/ThreatDetectionCard";
 import HumanSoftSyncCard from "@/components/settings/HumanSoftSyncCard";
+import DatabaseBackupCard from "@/components/settings/DatabaseBackupCard";
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -3184,6 +3185,9 @@ export default function SettingsPage() {
 
         {/* HumanSoft Open API Shadow Read-Only HR Sync */}
         <HumanSoftSyncCard />
+
+        {/* Automated Encrypted Database Backup & On-Premise Off-Site Pull */}
+        <DatabaseBackupCard />
       </div>
     </div>
   );

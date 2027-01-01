@@ -1693,6 +1693,48 @@ export const ciamApi = {
 
   downloadFileShareAgentScript: () =>
     fetchAuthenticatedBlob("/file-shares/agent/script", "Invoke-CiamFileShareSync.ps1"),
+
+  // Automated Encrypted Database Backup & On-Premise Pull (Admin-Only)
+  getBackupOverview: (limit = 50) =>
+    fetchApi<BackupOverviewResponse>(`/backups/overview?limit=${limit}`),
+
+  updateBackupConfig: (payload: BackupConfigUpdate) =>
+    fetchApi<BackupConfig>("/backups/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  runBackupNow: () =>
+    fetchApi<BackupRunItem>("/backups/run-now", {
+      method: "POST",
+    }),
+
+  downloadBackupFile: (backupId: number, fallbackFilename: string) =>
+    fetchAuthenticatedBlob(`/backups/${backupId}/download`, fallbackFilename),
+
+  deleteBackupRun: (backupId: number) =>
+    fetchApi<BackupRunItem>(`/backups/${backupId}`, {
+      method: "DELETE",
+    }),
+
+  rotateBackupPullKey: () =>
+    fetchApi<BackupKeyRotateResponse>("/backups/config/rotate-key", {
+      method: "POST",
+    }),
+
+  rotateBackupPassphrase: () =>
+    fetchApi<BackupPassphraseRotateResponse>("/backups/config/rotate-passphrase", {
+      method: "POST",
+    }),
+
+  downloadBackupScript: (scriptType: "windows" | "linux" | "decrypt") => {
+    const names = {
+      windows: "Invoke-CiamBackupPull.ps1",
+      linux: "pull-ciam-backup.sh",
+      decrypt: "decrypt_ciam_backup.py",
+    };
+    return fetchAuthenticatedBlob(`/backups/scripts/${scriptType}`, names[scriptType]);
+  },
 };
 
 export interface PasskeyCredentialItem {
@@ -2665,6 +2707,82 @@ export interface FileShareConfigUpdate {
 export interface FileShareKeyRotateResponse {
   api_key: string;
   api_key_masked: string;
+  message: string;
+}
+
+export interface BackupConfig {
+  enabled: boolean;
+  schedule_time: string;
+  retention_count: number;
+  encrypt_backups: boolean;
+  include_oidc_keys: boolean;
+  notify_telegram: boolean;
+  notify_web_push_on_failure: boolean;
+  pull_api_enabled: boolean;
+  has_pull_api_key: boolean;
+  pull_api_key_masked: string;
+  has_passphrase: boolean;
+  passphrase_masked: string;
+  backup_dir: string;
+  last_run_at?: string | null;
+  last_status?: string | null;
+  last_summary?: string | null;
+  last_scheduled_date?: string | null;
+  next_run_at?: string | null;
+}
+
+export interface BackupConfigUpdate {
+  enabled?: boolean;
+  schedule_time?: string;
+  retention_count?: number;
+  encrypt_backups?: boolean;
+  include_oidc_keys?: boolean;
+  notify_telegram?: boolean;
+  notify_web_push_on_failure?: boolean;
+  pull_api_enabled?: boolean;
+  passphrase?: string;
+}
+
+export interface BackupRunItem {
+  id: number;
+  backup_code: string;
+  filename: string;
+  storage_exists: boolean;
+  status: string;
+  triggered_by: string;
+  trigger_type: string;
+  db_engine: string;
+  backup_method: string;
+  is_encrypted: boolean;
+  includes_oidc_keys: boolean;
+  size_bytes: number;
+  sha256?: string | null;
+  table_count: number;
+  total_rows: number;
+  duration_ms: number;
+  error_message?: string | null;
+  last_pulled_at?: string | null;
+  last_pulled_by_ip?: string | null;
+  created_at: string;
+}
+
+export interface BackupOverviewResponse {
+  config: BackupConfig;
+  total_stored_backups: number;
+  total_stored_bytes: number;
+  latest_backup?: BackupRunItem | null;
+  runs: BackupRunItem[];
+}
+
+export interface BackupKeyRotateResponse {
+  api_key: string;
+  api_key_masked: string;
+  message: string;
+}
+
+export interface BackupPassphraseRotateResponse {
+  passphrase: string;
+  passphrase_masked: string;
   message: string;
 }
 

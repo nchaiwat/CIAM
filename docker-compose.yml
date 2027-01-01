@@ -47,12 +47,14 @@ services:
       - AD_APP_ID=${AD_APP_ID:-CIAM}
       - AD_SECRET_KEY=${AD_SECRET_KEY:-aa0a27f191208cbe6543c88636d18ff40b9bea422dfc51d426bf920ca54c1823}
       - KEYS_DIR=/app/keys
+      - BACKUP_DIR=/app/backups
     volumes:
       - ./backend:/app
       - ./docs:/app/docs:ro
       - ./starter-kit:/app/starter-kit:ro
       - ./SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md:/app/SPOKE_ENTERPRISE_INTEGRATION_SPECIFICATION.md:ro
       - ciam_keys:/app/keys
+      - ciam_backups:/app/backups
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.ciam-api.rule=Host(`ciam.windowasia.com`) && (PathPrefix(`/api`) || PathPrefix(`/mcp`) || PathPrefix(`/.well-known`))"
@@ -105,3 +107,4 @@ networks:
 volumes:
   ciam_pgdata:
   ciam_keys:
+  ciam_backups:

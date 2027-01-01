@@ -22,6 +22,7 @@ from app.api.v1.web_push import router as notifications_router
 from app.api.v1.blueprint import router as blueprint_router
 from app.api.v1.hr_offboarding import router as hr_offboarding_router
 from app.api.v1.file_shares import router as file_shares_router
+from app.api.v1.backups import router as backups_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -102,6 +103,7 @@ app.add_middleware(
         "X-Spoke-App-Code",
         "X-Spoke-API-Key",
         "X-FileShare-API-Key",
+        "X-Backup-API-Key",
         "X-Request-Timestamp",
         "X-MCP-API-Key",
         "X-VPN-Verified",
@@ -181,6 +183,7 @@ app.include_router(notifications_router, prefix=settings.API_V1_PREFIX)
 app.include_router(blueprint_router, prefix=settings.API_V1_PREFIX)
 app.include_router(hr_offboarding_router, prefix=settings.API_V1_PREFIX)
 app.include_router(file_shares_router, prefix=settings.API_V1_PREFIX)
+app.include_router(backups_router, prefix=settings.API_V1_PREFIX)
 
 # Register Model Context Protocol (MCP) Router & Remote Transport
 from app.mcp import create_remote_mcp_app, mcp_router

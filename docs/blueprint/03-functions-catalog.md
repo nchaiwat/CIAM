@@ -126,3 +126,14 @@
   - `scheduler.py`: เพิ่ม `_is_within_schedule_window(now_bkk, target_hm, grace_minutes=15)` กันข้ามรอบ `04:00` / `07:00` / HumanSoft เมื่อ probe ช้า และเพิ่ม Retry 1 ครั้งใน `execute_sync_all()`
   - `connectors/sap_b1.py`: เพิ่ม `_resolve_odata_next_link()` แก้บั๊กต่อ prefix `/b1s/v2` ซ้ำ และแจ้ง Error เมื่อหน้า pagination คืน HTTP non-200
   - `services/file_share_service.py`: ประมวลผล L1 ก่อน L2, ไม่ยิง `GRANTED`/`REVOKED` ปลอมเมื่อสร้าง/ลบ L2 ที่ Inherit จาก L1, นับ `stale_risk_count` เฉพาะรายการที่แก้ไขได้จริง (L1 + L2 custom ACL), เพิ่ม `filter_inherited_folder_burst_changes()` กรอง Noise ย้อนหลัง และเพิ่ม alias `AC`/`HO`/`System` ใน `_folder_matches_department()`
+
+---
+
+## 8. Automated Encrypted Database Backup & On-Premise Pull Modules (Sprint 94)
+
+- `backend/app/models/backup.py` & `backend/app/schemas/backup.py`: โมเดล `BackupRun` (`backup_runs`) และ Pydantic schemas
+- `backend/app/services/backup_service.py`: Config/Key/Passphrase (เข้ารหัส Fernet), `encrypt_backup_bytes`/`decrypt_backup_bytes` (AES-256-GCM + PBKDF2-HMAC-SHA256 `CIAMBK01`), `create_backup` (`pg_dump` พร้อม fallback `logical_snapshot` และ `sqlite_backup`, รวม OIDC `*.pem`, atomic write, SHA-256, retention pruning), `notify_backup_result` (Telegram + Web Push), `render_windows_pull_script`, `render_linux_pull_script`, และ `render_decrypt_script` (ไม่ฝัง Secret จริง)
+- `backend/app/api/v1/backups.py`: Router `/api/v1/backups` (Admin-only management/download/delete/scripts + M2M Pull API ด้วย `X-Backup-API-Key` พร้อม Rate Limit `30/min` และ Audit Logs `5305`/`5602`/`4719`)
+- `backend/app/services/scheduler.py`: Block #9 รัน Auto Backup รายวันตาม `schedule_time` (ค่าเริ่มต้น `02:30` ICT, 15-min catch-up window)
+- `scripts/backup-agent/`: สคริปต์อ้างอิงไร้ Secret (`Invoke-CiamBackupPull.ps1`, `pull-ciam-backup.sh`, `decrypt_ciam_backup.py`)
+- `frontend/src/components/settings/DatabaseBackupCard.tsx`: การ์ดตั้งค่า Backup, Backup Now, หมุนเวียน Pull API Key / Passphrase, ดาวน์โหลดไฟล์/สคริปต์ และตารางประวัติใน `/settings#database-backup`

@@ -301,3 +301,29 @@ erDiagram
 | :--- | :---: | :--- |
 | `GET /api/v1/dashboard/account-changes` | `get_current_admin` | รายงานความเคลื่อนไหวบัญชี (AD + Spoke) และ File Share (`\\wa-files`) รองรับ `range` (`since_yesterday`, `last_24h`, `today`, `yesterday_only`, `last_7d`), `category`, `app_code`, `source`, `q`, `include_file_share` — **ไม่รวมสถานะ On/Off ของ Spoke Server** |
 | `GET /api/v1/dashboard/account-changes/export` | `get_current_admin` | ดาวน์โหลด `xlsx` (2 ชีต `Summary by Account` + `All Change Events`) หรือ `csv` (UTF-8 BOM) พร้อมบันทึก Audit Log `ACCOUNT_CHANGE_REPORT_EXPORT` (`5602`) + Client IP |
+
+---
+
+## 8. ส่วนขยาย Data Model & API Inventory — Automated Encrypted DB Backup & On-Premise Pull (Sprint 94)
+
+### 8.1 ตารางใหม่: `backup_runs`
+- ฟิลด์หลัก: `backup_code` (unique), `filename` (unique), `file_path`, `storage_exists`, `status` (`SUCCESS`/`FAILED`/`PRUNED`/`DELETED`), `triggered_by`, `trigger_type` (`MANUAL`/`AUTO_SCHEDULED`), `db_engine`, `backup_method` (`pg_dump`/`logical_snapshot`/`sqlite_backup`), `is_encrypted`, `includes_oidc_keys`, `size_bytes`, `sha256`, `table_count`, `total_rows`, `duration_ms`, `error_message`, `last_pulled_at`, `last_pulled_by_ip`, `created_at`
+
+### 8.2 ทะเบียน Endpoint `/api/v1/backups/*`
+| Endpoint | สิทธิ์ขั้นต่ำ | หมายเหตุ |
+| :--- | :---: | :--- |
+| `GET /api/v1/backups/overview` | `require_system_admin` | Config (masked), สถิติพื้นที่ และรายการ Backup ล่าสุด |
+| `PUT /api/v1/backups/config` | `require_system_admin` | ตั้งค่า Auto Backup, เวลา, retention, AES-256-GCM, OIDC keys, Telegram, Pull API |
+| `POST /api/v1/backups/run-now` | `require_system_admin` | สั่งสำรองข้อมูลทันที (+ Rate Limit + Event ID `5305`) |
+| `GET /api/v1/backups/{id}/download` | `require_system_admin` | ดาวน์โหลดไฟล์ Backup พร้อม Header `X-Backup-SHA256` (+ Event ID `5602`) |
+| `DELETE /api/v1/backups/{id}` | `require_system_admin` | ลบไฟล์ Backup ออกจาก VPS (+ Event ID `4719`) |
+| `POST /api/v1/backups/config/rotate-key` | `require_system_admin` | สร้าง/หมุนเวียน `X-Backup-API-Key` (แสดงครั้งเดียว, Event ID `4719`) |
+| `POST /api/v1/backups/config/rotate-passphrase` | `require_system_admin` | สร้าง/เปลี่ยน Encryption Passphrase (แสดงครั้งเดียว, Event ID `4719`) |
+| `GET /api/v1/backups/scripts/{windows\|linux\|decrypt}` | `require_system_admin` | ดาวน์โหลดสคริปต์ Pull/Decrypt (ไม่ฝัง Secret จริง) |
+| `GET /api/v1/backups/pull/latest` | M2M (`X-Backup-API-Key`) | Metadata + SHA-256 ของ Backup ล่าสุด (Rate Limit `30/min`) |
+| `GET /api/v1/backups/pull/latest/download` | M2M (`X-Backup-API-Key`) | ดาวน์โหลด Backup ล่าสุด + อัปเดต `last_pulled_at`/`last_pulled_by_ip` (`5602`) |
+| `GET /api/v1/backups/pull/{backup_code}/download` | M2M (`X-Backup-API-Key`) | ดาวน์โหลดตามรหัส `backup_code` (`5602`) |
+
+### 8.3 Audit Event IDs ที่เพิ่มใหม่ (`audit_events.py`)
+- **`5305`** (`BACKUP_EXECUTED`, `SYNC`, `INFO`): `BACKUP_CREATED`, `BACKUP_FAILED`
+- Reuse รหัสเดิม: `5602` (`BACKUP_DOWNLOADED`, `BACKUP_PULL_DOWNLOADED`), `4719` (`BACKUP_CONFIG_UPDATED`, `BACKUP_KEY_ROTATED`, `BACKUP_PASSPHRASE_UPDATED`, `BACKUP_DELETED`)

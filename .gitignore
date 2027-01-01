@@ -64,3 +64,9 @@ yarn-error.log*
 keys/*.pem
 backend/keys/*.pem
 *.pem
+
+# Database backups
+backups/
+backend/backups/
+*.ciambak
+*.ciambak.enc
