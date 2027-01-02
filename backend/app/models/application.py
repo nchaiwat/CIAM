@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Boolean, DateTime
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text
 from sqlalchemy.orm import relationship
 from app.core.database import Base
 
@@ -25,6 +25,9 @@ class ConnectedApplication(Base):
     client_secret = Column(String(255), nullable=True)
     redirect_uris = Column(String(1000), nullable=True) # Comma-separated allowed callback URLs
     portal_launch_url = Column(String(500), nullable=True) # Specific initiation URL for Employee Portal Launch (e.g. /auth/start)
+    portal_color = Column(String(40), nullable=True)       # Portal card gradient preset key (e.g. 'amber', 'rose')
+    portal_icon = Column(String(60), nullable=True)        # Portal Lucide icon key (e.g. 'boxes', 'target')
+    portal_logo_url = Column(Text, nullable=True)          # Optional custom logo URL or rasterized PNG data URI
     sso_enabled = Column(Boolean, default=True, nullable=False)
     spoke_sso_status = Column(String(50), default="UNKNOWN", nullable=True) # 'ACTIVE', 'DISABLED', 'UNKNOWN'
     spoke_framework_version = Column(String(50), nullable=True) # Detected Spoke Framework/Spec version (e.g. '2.13.0')

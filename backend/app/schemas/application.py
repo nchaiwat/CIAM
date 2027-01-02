@@ -15,6 +15,9 @@ class AppCreate(BaseModel):
     client_secret: Optional[str] = None
     redirect_uris: Optional[str] = None
     portal_launch_url: Optional[str] = None
+    portal_color: Optional[str] = None
+    portal_icon: Optional[str] = None
+    portal_logo_url: Optional[str] = None
     sso_enabled: bool = True
     sap_company_db: Optional[str] = None
     sap_username: Optional[str] = None
@@ -36,6 +39,9 @@ class AppUpdate(BaseModel):
     client_secret: Optional[str] = None
     redirect_uris: Optional[str] = None
     portal_launch_url: Optional[str] = None
+    portal_color: Optional[str] = None
+    portal_icon: Optional[str] = None
+    portal_logo_url: Optional[str] = None
     sso_enabled: Optional[bool] = None
     sap_company_db: Optional[str] = None
     sap_username: Optional[str] = None
@@ -67,6 +73,9 @@ class AppOut(BaseModel):
     client_id: Optional[str] = None
     redirect_uris: Optional[str] = None
     portal_launch_url: Optional[str] = None
+    portal_color: Optional[str] = None
+    portal_icon: Optional[str] = None
+    portal_logo_url: Optional[str] = None
     sso_enabled: bool = True
     spoke_sso_status: Optional[str] = "UNKNOWN"
     spoke_framework_version: Optional[str] = None
@@ -104,6 +113,9 @@ class AppCredentialOut(BaseModel):
     idle_timeout_minutes: int = 30
     redirect_uris: Optional[str] = None
     portal_launch_url: Optional[str] = None
+    portal_color: Optional[str] = None
+    portal_icon: Optional[str] = None
+    portal_logo_url: Optional[str] = None
     sso_enabled: bool = True
     sap_company_db: Optional[str] = None
     sap_username: Optional[str] = None

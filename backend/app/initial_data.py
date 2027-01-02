@@ -146,6 +146,12 @@ def init_db():
                 conn.execute(text("ALTER TABLE connected_applications ADD COLUMN spoke_framework_version VARCHAR(50);"))
             if "idle_timeout_minutes" not in app_columns:
                 conn.execute(text("ALTER TABLE connected_applications ADD COLUMN idle_timeout_minutes INTEGER DEFAULT 30;"))
+            if "portal_color" not in app_columns:
+                conn.execute(text("ALTER TABLE connected_applications ADD COLUMN portal_color VARCHAR(40);"))
+            if "portal_icon" not in app_columns:
+                conn.execute(text("ALTER TABLE connected_applications ADD COLUMN portal_icon VARCHAR(60);"))
+            if "portal_logo_url" not in app_columns:
+                conn.execute(text("ALTER TABLE connected_applications ADD COLUMN portal_logo_url TEXT;"))
 
             # Safe auto-migration for oauth_authorization_codes
             if inspector.has_table("oauth_authorization_codes"):
@@ -459,6 +465,30 @@ def init_db():
                 db.flush()
             app_objs[item["app_code"]] = app
 
+        # Idempotent backfill of default distinct SSO Portal colors/icons (never overwrites admin customizations)
+        try:
+            from app.core.portal_branding import DEFAULT_SPOKE_PORTAL_BRANDING
+            branding_updated = 0
+            for existing_app in db.query(ConnectedApplication).all():
+                default_pair = DEFAULT_SPOKE_PORTAL_BRANDING.get((existing_app.app_code or "").lower())
+                if not default_pair:
+                    continue
+                def_color, def_icon = default_pair
+                changed = False
+                if existing_app.portal_color is None:
+                    existing_app.portal_color = def_color
+                    changed = True
+                if existing_app.portal_icon is None:
+                    existing_app.portal_icon = def_icon
+                    changed = True
+                if changed:
+                    branding_updated += 1
+            if branding_updated:
+                db.commit()
+                logger.info("Backfilled default portal branding for %d applications.", branding_updated)
+        except Exception as brand_err:
+            db.rollback()
+            logger.debug("Portal branding backfill notice: %s", brand_err)
 
         # Auto-heal AD master identities and spoke account mappings:
         # Recover corporate identities wrongly set to inactive in AD due to 04:00 AM sync-absence bug

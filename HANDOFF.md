@@ -1,6 +1,6 @@
 # Central-IAM — Project Handoff & Development Context
 
-> **Date Updated:** 1 มกราคม 2027 (Local Time: 20:42 ICT)  
+> **Date Updated:** 2 มกราคม 2027 (Local Time: 14:23 ICT)  
 > **Repository (CIAM):** [https://github.com/nchaiwat/CIAM](https://github.com/nchaiwat/CIAM)  
 > **Repository (IRM):** [https://github.com/nchaiwat/IRM](https://github.com/nchaiwat/IRM)  
 > **Repository (APEX):** [https://github.com/ITWA-PCL/apex](https://github.com/ITWA-PCL/apex)  
@@ -8,8 +8,8 @@
 > **Production VPS (CIAM):** `/var/www/Ciam` (Linux Ubuntu, IP: `157.173.219.153`)  
 > **Production VPS (IRM):** `/var/www/Irm` (Hostinger VPS)  
 > **Production VPS (APEX):** `/var/www/Apex` (Hostinger VPS)  
-> **Test Integrity:** Backend Pytest: **12/12 targeted passed in Sprint 94** (`test_backup_service.py`, `test_blueprint.py`, `test_owasp_api_security.py`; 180 total tests), Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (18/18 routes)**  
-> **Git Status:** Production Ready — Sprint 94 (Automated Encrypted Database Backup, Web Download & On-Premise Off-Site Pull Agent)
+> **Test Integrity:** Backend Pytest: **188/188 passed (100%)**, Frontend TypeScript: **0 errors** (`cd frontend; npx tsc --noEmit`), Production Build: **Passed (18/18 routes)**  
+> **Git Status:** Production Ready — Sprint 95 (`v2.26.0`: Per-Spoke SSO Portal Color, Icon & Custom Logo Picker with Soft Duplicate Warnings)
 
 ---
 
@@ -17,6 +17,16 @@
 
 ### 0.1 สถานะโครงการและความคืบหน้าล่าสุด (Current State & Recent Sprints)
 ระบบ **Central IAM** ได้รับการพัฒนา ตรวจสอบ และทดสอบคุณภาพอย่างเข้มข้นจนอยู่ในสถานะ **Production-Ready 100%**:
+0am. **Per-Spoke SSO Portal Color, Icon & Custom Logo Picker with Soft Warnings (Sprint 95 / v2.26.0):**
+   - **Backend Core, Model & API (`core/portal_branding.py`, `models/application.py`, `schemas/application.py`, `schemas/oauth.py`, `api/v1/applications.py`, `api/v1/oauth.py`, `initial_data.py`):**
+     - เพิ่ม 3 คอลัมน์บน `connected_applications` (`portal_color`, `portal_icon`, `portal_logo_url`) พร้อม Safe Auto-Migration และ Idempotent Backfill สี/ไอคอนเริ่มต้นที่ไม่ซ้ำกันสำหรับระบบที่รู้จัก (`irm`, `qms`, `qol`, `sap_b1`, `mtpulse`, `wa_rdt2`, `worksync`, `apex`, `proregis`, `pettycash`, `epcs`, `quad`, `fleetsys`) โดยไม่ทับค่าที่ Admin ตั้งไว้
+     - สร้าง Allowlist 18 สี + 30 ไอคอน Lucide และ Strict Logo Validator (รองรับ `http/https` ผ่าน `validate_outbound_service_url` หรือ Base64 PNG/JPEG/WebP/GIF/ICO ไม่เกิน 200 KB; ปฏิเสธ `data:image/svg+xml`, `javascript:`, และ cloud metadata เพื่อป้องกัน XSS/SSRF)
+     - ใช้ `model_fields_set` ใน `PATCH /api/v1/applications/{id}` เพื่อให้ส่ง `portal_logo_url: ""` ล้างโลโก้กลับเป็น `NULL` ได้ และไม่บล็อกการเลือกสี/ไอคอนซ้ำฝั่ง Backend (**Soft Warning**)
+   - **Frontend Registry, Picker & UI (`lib/portalBranding.tsx`, `components/applications/PortalAppearancePicker.tsx`, `lib/api.ts`, `app/portal/page.tsx`, `app/applications/page.tsx`):**
+     - ยกเลิก Hardcoded `switch-case` ใน `/portal` ใช้ `resolvePortalTheme()` และ `<PortalAppIcon />` (รองรับโลโก้เฉพาะ + fallback อัตโนมัติ, แสดงสี/โลโก้เฉพาะของแต่ละระบบแม้สถานะ `VPN พร้อม`)
+     - เพิ่มแท็บ **`ไอคอน & สี Portal`** ใน Edit Modal และ Picker แบบกระชับใน Add Modal (Auto-pick สี/ไอคอนที่ยังว่าง) พร้อม Live Card Preview (Light/Dark), จุดเตือนสี/ไอคอนที่ถูกใช้แล้ว, แถบ **Soft Warning** + ปุ่มสลับไปสี/ไอคอนว่าง และอัปโหลดโลโก้ที่แปลง/ย่อเป็น `128×128` PNG ด้วย `<canvas>` (หรือวาง URL)
+     - อัปเดตการ์ด SSO Spoke บนหน้า `/applications` ให้แสดง `<PortalAppIcon />` ตามสี/ไอคอน/โลโก้จริง
+   - **การตรวจสอบ & เอกสาร:** เพิ่ม `backend/tests/test_portal_branding.py` (8 tests), อัปเดต `docs/blueprint/04-data-and-api.md` (+ mirror ใน `backend/`), Full Backend Pytest **188/188 passed**, Frontend `npx tsc --noEmit` **0 errors**, `npm run build` **18/18 routes**
 0al. **Automated Encrypted Database Backup, Web Download & On-Premise Pull (Sprint 94 / v2.25.0):**
    - **Infrastructure (`docker-compose.yml`, `backend/Dockerfile`, `core/config.py`, `.gitignore`):** เพิ่ม `postgresql-client` (`pg_dump`), `BACKUP_DIR=/app/backups`, Docker Volume `ciam_backups`, และ ignore `backups/` / `*.ciambak*`
    - **Backend Model, Service & API (`models/backup.py`, `schemas/backup.py`, `services/backup_service.py`, `api/v1/backups.py`, `core/audit_events.py`, `services/scheduler.py`, `main.py`):**
@@ -2260,11 +2270,12 @@ docker compose up -d api web
 
 ## 4. สถานะระบบปัจจุบัน และ แผนงานที่จะปรับปรุงต่อในรอบถัดไป (Current Status & Next Steps Roadmap)
 
-> **ปรับปรุงล่าสุด:** 1 มกราคม 2027 (Local Time: 20:42 ICT)  
-> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–94 `717209c` — Security Framework `v2.20.0`, Threat Detection `Event ID 5505`, HumanSoft Open API Shadow Read-Only Sync, Read-Only File Share Governance `\\wa-files`, Daily Account & File Share Change Report + False-Positive Elimination และ Automated Encrypted DB Backup & On-Premise Off-Site Pull `v2.25.0`) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
+> **ปรับปรุงล่าสุด:** 2 มกราคม 2027 (Local Time: 14:23 ICT)  
+> **สถานะภาพรวม:** Production Ready 100% บน Git Branch `main` (Sprint 89–95 — Security Framework `v2.20.0`, Threat Detection `Event ID 5505`, HumanSoft Open API Shadow Read-Only Sync, Read-Only File Share Governance `\\wa-files`, Daily Account & File Share Change Report, Automated Encrypted DB Backup `v2.25.0` และ Per-Spoke SSO Portal Branding `v2.26.0`) พร้อม Deploy ขึ้น VPS (`/var/www/Ciam`)
 
 ### 4.1 สถานะระบบที่ตรวจสอบและส่งมอบแล้ว (Verified & Production Ready)
 * **Git Commits ล่าสุดบน `origin/main` (Central-IAM):**
+  - *(Sprint 95 / `v2.26.0`)* — `feat(portal): add configurable per-spoke color, icon, and custom logo picker with soft duplicate warnings`
   - `717209c` — `feat(backup): add automated encrypted DB backup, web download, and on-premise pull agent` (Sprint 94 / `v2.25.0`)
   - `922cfd3` — `fix(sync,file-shares): eliminate inherited L2 false positives and harden scheduler/SAP pagination` (Sprint 93.1 / `v2.24.1`)
   - `e020c78` — `feat(dashboard): add daily account and file share change report widget and page` (Sprint 93 / `v2.24.0`)
@@ -2293,8 +2304,9 @@ docker compose up -d api web
 
 * **เอกสารนำเสนอผู้บริหาร (Executive Deliverable):**
   - [WindowAsia_CIAM_Executive_Presentation_v2.20.pptx](file:///d:/Python/Central-IAM/docs/WindowAsia_CIAM_Executive_Presentation_v2.20.pptx) — 14 สไลด์ 16:9 พร้อม Architecture Diagrams (AD Sync Agent & SAP B1) และ Speaker Notes ภาษาไทย
-* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Verification Summary — 180 total backend tests):**
+* **ผลการตรวจสอบคุณภาพและความถูกต้องล่าสุด (Verification Summary — 188 total backend tests):**
   - **Central-IAM Backend Test Suite:**
+    - Full suite หลัง Sprint 95: **188/188 passed (100%)** (รวม `test_portal_branding.py` 8 tests)
     - Targeted suite หลัง Sprint 94 (`717209c`): **12/12 passed** (`test_backup_service.py`, `test_blueprint.py`, `test_owasp_api_security.py`)
     - Targeted suite หลัง Sprint 93.1 (`922cfd3`): **31/31 passed** (`test_account_change_report.py`, `test_file_share_governance.py`, `test_ad_sync_safety.py`, `test_daily_email_digest.py`)
     - Full suite หลัง Sprint 93 (`e020c78`): **176/176 passed (100%)**

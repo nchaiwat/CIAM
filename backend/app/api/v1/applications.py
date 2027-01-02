@@ -13,6 +13,11 @@ logger = logging.getLogger("ciam.applications")
 from app.core.database import get_db
 from app.api.deps import get_current_admin, require_admin_write, require_ops_write, require_system_admin
 from app.core.url_security import validate_outbound_service_url
+from app.core.portal_branding import (
+    validate_portal_color,
+    validate_portal_icon,
+    validate_portal_logo_url,
+)
 from app.models.user import AdminUser
 from app.models.application import ConnectedApplication
 from app.models.mapping import AppAccountMapping
@@ -141,6 +146,10 @@ def list_applications(
             last_sync_at=app.last_sync_at,
             client_id=app.client_id,
             redirect_uris=app.redirect_uris,
+            portal_launch_url=getattr(app, "portal_launch_url", None),
+            portal_color=getattr(app, "portal_color", None),
+            portal_icon=getattr(app, "portal_icon", None),
+            portal_logo_url=getattr(app, "portal_logo_url", None),
             sso_enabled=app.sso_enabled,
             spoke_sso_status=getattr(app, "spoke_sso_status", "UNKNOWN") or "UNKNOWN",
             spoke_framework_version=getattr(app, "spoke_framework_version", None),
@@ -181,6 +190,13 @@ def register_application(
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))
 
+    try:
+        clean_portal_color = validate_portal_color(data.portal_color)
+        clean_portal_icon = validate_portal_icon(data.portal_icon)
+        clean_portal_logo_url = validate_portal_logo_url(data.portal_logo_url)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
     # Generate M2M API Key if not supplied
     api_key = data.api_key or f"sec_{data.app_code}_{secrets.token_hex(16)}"
     client_id = data.client_id or f"{data.app_code}-spoke-client"
@@ -197,6 +213,9 @@ def register_application(
         client_secret=client_secret,
         redirect_uris=data.redirect_uris,
         portal_launch_url=data.portal_launch_url.strip() if data.portal_launch_url else None,
+        portal_color=clean_portal_color,
+        portal_icon=clean_portal_icon,
+        portal_logo_url=clean_portal_logo_url,
         sso_enabled=data.sso_enabled,
         sap_company_db=data.sap_company_db.strip() if data.sap_company_db else None,
         sap_username=data.sap_username.strip() if data.sap_username else None,
@@ -243,6 +262,9 @@ def register_application(
         client_id=new_app.client_id,
         redirect_uris=new_app.redirect_uris,
         portal_launch_url=new_app.portal_launch_url,
+        portal_color=new_app.portal_color,
+        portal_icon=new_app.portal_icon,
+        portal_logo_url=new_app.portal_logo_url,
         sso_enabled=new_app.sso_enabled,
         spoke_sso_status=getattr(new_app, "spoke_sso_status", "UNKNOWN") or "UNKNOWN",
         spoke_framework_version=getattr(new_app, "spoke_framework_version", None),
@@ -405,6 +427,9 @@ def get_application_credentials(
         client_secret=app.client_secret,
         redirect_uris=app.redirect_uris,
         portal_launch_url=getattr(app, "portal_launch_url", None),
+        portal_color=getattr(app, "portal_color", None),
+        portal_icon=getattr(app, "portal_icon", None),
+        portal_logo_url=getattr(app, "portal_logo_url", None),
         sso_enabled=app.sso_enabled,
         sap_company_db=app.sap_company_db,
         sap_username=app.sap_username,
@@ -457,6 +482,15 @@ def update_application(
         app.redirect_uris = data.redirect_uris.strip() or None
     if data.portal_launch_url is not None:
         app.portal_launch_url = data.portal_launch_url.strip() or None
+    try:
+        if "portal_color" in data.model_fields_set:
+            app.portal_color = validate_portal_color(data.portal_color)
+        if "portal_icon" in data.model_fields_set:
+            app.portal_icon = validate_portal_icon(data.portal_icon)
+        if "portal_logo_url" in data.model_fields_set:
+            app.portal_logo_url = validate_portal_logo_url(data.portal_logo_url)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     if data.sso_enabled is not None:
         app.sso_enabled = data.sso_enabled
     if data.rpa_adapter_name is not None:
@@ -511,6 +545,9 @@ def update_application(
         client_id=app.client_id,
         redirect_uris=app.redirect_uris,
         portal_launch_url=app.portal_launch_url,
+        portal_color=getattr(app, "portal_color", None),
+        portal_icon=getattr(app, "portal_icon", None),
+        portal_logo_url=getattr(app, "portal_logo_url", None),
         sso_enabled=app.sso_enabled,
         spoke_sso_status=getattr(app, "spoke_sso_status", "UNKNOWN") or "UNKNOWN",
         spoke_framework_version=getattr(app, "spoke_framework_version", None),

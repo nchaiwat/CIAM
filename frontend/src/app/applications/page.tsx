@@ -36,9 +36,16 @@ import {
   BookOpen,
   FileText,
   Settings,
+  Palette,
 } from "lucide-react";
 import { ciamApi, ConnectedApp, SyncSchedule, SyncAllResult } from "@/lib/api";
 import { formatDateTime } from "@/lib/date";
+import {
+  PortalAppIcon,
+  getAutoSuggestedBranding,
+  resolvePortalTheme,
+} from "@/lib/portalBranding";
+import PortalAppearancePicker from "@/components/applications/PortalAppearancePicker";
 
 const isDirectInfraApp = (app: ConnectedApp): boolean =>
   ["ad", "m365", "pfsense_ho", "pfsense_fac", "sap_b1", "wa_rdt2"].includes(
@@ -83,6 +90,9 @@ export default function ApplicationsPage() {
   const [networkPolicy, setNetworkPolicy] = useState<string>("ANYWHERE");
   const [vpnRestrictionMode, setVpnRestrictionMode] = useState<string>("HIDE");
   const [allowedNetworkCidrs, setAllowedNetworkCidrs] = useState<string>("");
+  const [newPortalColor, setNewPortalColor] = useState<string>("");
+  const [newPortalIcon, setNewPortalIcon] = useState<string>("");
+  const [newPortalLogoUrl, setNewPortalLogoUrl] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [showSpecModal, setShowSpecModal] = useState(false);
   const [specModalTab, setSpecModalTab] = useState<"spec" | "changelog">("spec");
@@ -177,7 +187,10 @@ export default function ApplicationsPage() {
 
   // Settings / Secret Key & SSO Modal states
   const [editApp, setEditApp] = useState<ConnectedApp | null>(null);
-  const [editTab, setEditTab] = useState<"M2M" | "SSO" | "SAP_B1" | "AD_PROXY" | "M365" | "NETWORK">("M2M");
+  const [editTab, setEditTab] = useState<"M2M" | "SSO" | "SAP_B1" | "AD_PROXY" | "M365" | "NETWORK" | "APPEARANCE">("M2M");
+  const [editPortalColor, setEditPortalColor] = useState<string>("");
+  const [editPortalIcon, setEditPortalIcon] = useState<string>("");
+  const [editPortalLogoUrl, setEditPortalLogoUrl] = useState<string>("");
   const [editNetworkPolicy, setEditNetworkPolicy] = useState<string>("ANYWHERE");
   const [editVpnRestrictionMode, setEditVpnRestrictionMode] = useState<string>("HIDE");
   const [editAllowedNetworkCidrs, setEditAllowedNetworkCidrs] = useState<string>("");
@@ -254,7 +267,7 @@ export default function ApplicationsPage() {
     setTimeout(() => setter(false), 2000);
   };
 
-  const handleOpenEdit = async (app: ConnectedApp, defaultTab: "M2M" | "SSO" | "SAP_B1" | "AD_PROXY" | "M365" | "NETWORK" = "M2M") => {
+  const handleOpenEdit = async (app: ConnectedApp, defaultTab: "M2M" | "SSO" | "SAP_B1" | "AD_PROXY" | "M365" | "NETWORK" | "APPEARANCE" = "M2M") => {
     setEditApp(app);
     setEditAppName(app.app_name);
     setEditBaseUrl(app.base_url || "");
@@ -265,6 +278,10 @@ export default function ApplicationsPage() {
     setEditVpnRestrictionMode(app.vpn_restriction_mode || "HIDE");
     setEditAllowedNetworkCidrs(app.allowed_network_cidrs || "");
     setEditIdleTimeoutMinutes(app.idle_timeout_minutes || 30);
+    const initialTheme = resolvePortalTheme(app, apps);
+    setEditPortalColor(app.portal_color || initialTheme.colorKey);
+    setEditPortalIcon(app.portal_icon || initialTheme.iconKey);
+    setEditPortalLogoUrl(app.portal_logo_url || "");
     setShowSecret(false);
     setShowClientSecret(false);
     setShowEditSapPassword(false);
@@ -299,6 +316,9 @@ export default function ApplicationsPage() {
       if (creds.network_policy) setEditNetworkPolicy(creds.network_policy);
       if (creds.vpn_restriction_mode) setEditVpnRestrictionMode(creds.vpn_restriction_mode);
       if (creds.allowed_network_cidrs) setEditAllowedNetworkCidrs(creds.allowed_network_cidrs);
+      if (creds.portal_color) setEditPortalColor(creds.portal_color);
+      if (creds.portal_icon) setEditPortalIcon(creds.portal_icon);
+      if (creds.portal_logo_url !== undefined) setEditPortalLogoUrl(creds.portal_logo_url || "");
     } catch {
       setEditApiKey("");
       setEditClientId(isAd ? "CIAM" : `${app.app_code.toLowerCase()}-spoke-client`);
@@ -330,6 +350,9 @@ export default function ApplicationsPage() {
         client_secret: editClientSecret || undefined,
         redirect_uris: editRedirectUris || undefined,
         portal_launch_url: editPortalLaunchUrl.trim() || undefined,
+        portal_color: editPortalColor || "",
+        portal_icon: editPortalIcon || "",
+        portal_logo_url: editPortalLogoUrl.trim(),
         sso_enabled: editSsoEnabled,
         sap_company_db: editSapCompanyDb || undefined,
         sap_username: editSapUsername || undefined,
@@ -592,6 +615,9 @@ export default function ApplicationsPage() {
         network_policy: networkPolicy,
         vpn_restriction_mode: vpnRestrictionMode,
         allowed_network_cidrs: allowedNetworkCidrs.trim() || undefined,
+        portal_color: newPortalColor || undefined,
+        portal_icon: newPortalIcon || undefined,
+        portal_logo_url: newPortalLogoUrl.trim() || undefined,
       });
       setShowAddModal(false);
       setAppCode("");
@@ -604,6 +630,9 @@ export default function ApplicationsPage() {
       setNetworkPolicy("ANYWHERE");
       setVpnRestrictionMode("HIDE");
       setAllowedNetworkCidrs("");
+      setNewPortalColor("");
+      setNewPortalIcon("");
+      setNewPortalLogoUrl("");
       fetchApps();
 
     } catch (err: any) {
@@ -698,6 +727,10 @@ export default function ApplicationsPage() {
             onClick={() => {
               const initialKey = generateRandomKey(appCode || "spoke");
               setApiKey(initialKey);
+              const suggested = getAutoSuggestedBranding(apps);
+              setNewPortalColor(suggested.portal_color);
+              setNewPortalIcon(suggested.portal_icon);
+              setNewPortalLogoUrl("");
               setShowAddModal(true);
             }}
             className="flex items-center space-x-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs sm:text-sm font-bold transition-colors shadow-sm cursor-pointer"
@@ -814,15 +847,17 @@ export default function ApplicationsPage() {
               <div>
                 <div className="flex items-start justify-between">
                   <div className="flex items-center space-x-3">
-                    <div
-                      className={`w-10 h-10 rounded-lg border-2 flex items-center justify-center font-bold text-sm shadow-2xs ${
-                        isDirectInfra
-                          ? "bg-amber-100 text-amber-800 border-amber-300"
-                          : "bg-blue-100 text-blue-800 border-blue-300"
-                      }`}
-                    >
-                      {isDirectInfra ? <Server className="w-5 h-5" /> : <Zap className="w-5 h-5" />}
-                    </div>
+                    {isDirectInfra ? (
+                      <div className="w-10 h-10 rounded-lg border-2 flex items-center justify-center font-bold text-sm shadow-2xs bg-amber-100 text-amber-800 border-amber-300 shrink-0">
+                        <Server className="w-5 h-5" />
+                      </div>
+                    ) : (
+                      <PortalAppIcon
+                        app={app}
+                        theme={resolvePortalTheme(app, apps)}
+                        size="sm"
+                      />
+                    )}
                     <div>
                       <h3 className="font-extrabold text-slate-900 text-base leading-tight">{app.app_name}</h3>
                       <div className="text-xs text-slate-600 font-mono font-bold mt-0.5 uppercase">
@@ -1165,7 +1200,7 @@ export default function ApplicationsPage() {
             </div>
 
             {/* Navigation Tabs */}
-            <div className="flex items-center border-b border-slate-200 gap-1 shrink-0">
+            <div className="flex items-center border-b border-slate-200 gap-1 shrink-0 overflow-x-auto">
               {(editApp.connector_type === "AD_PROXY" || editApp.app_code.toLowerCase() === "ad") && (
                 <button
                   type="button"
@@ -1243,7 +1278,7 @@ export default function ApplicationsPage() {
               <button
                 type="button"
                 onClick={() => setEditTab("NETWORK")}
-                className={`flex items-center gap-1.5 px-4 py-2 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-4 py-2 text-xs font-bold border-b-2 transition-all cursor-pointer shrink-0 ${
                   editTab === "NETWORK"
                     ? "border-purple-600 text-purple-800 bg-purple-50/50"
                     : "border-transparent text-slate-500 hover:text-slate-800"
@@ -1256,6 +1291,18 @@ export default function ApplicationsPage() {
                 ) : (
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditTab("APPEARANCE")}
+                className={`flex items-center gap-1.5 px-4 py-2 text-xs font-bold border-b-2 transition-all cursor-pointer shrink-0 ${
+                  editTab === "APPEARANCE"
+                    ? "border-pink-600 text-pink-800 bg-pink-50/50"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <Palette className="w-3.5 h-3.5 text-pink-600" />
+                <span>ไอคอน & สี Portal</span>
               </button>
             </div>
 
@@ -2232,6 +2279,22 @@ export default function ApplicationsPage() {
                 </div>
               )}
 
+              {/* TAB: Portal Icon, Color & Custom Logo */}
+              {editTab === "APPEARANCE" && (
+                <PortalAppearancePicker
+                  appName={editAppName || editApp.app_name}
+                  appCode={editApp.app_code}
+                  currentAppId={editApp.id}
+                  portalColor={editPortalColor}
+                  portalIcon={editPortalIcon}
+                  portalLogoUrl={editPortalLogoUrl}
+                  onChangeColor={setEditPortalColor}
+                  onChangeIcon={setEditPortalIcon}
+                  onChangeLogoUrl={setEditPortalLogoUrl}
+                  existingApps={apps}
+                />
+              )}
+
               {/* Action Buttons */}
               <div className="pt-3 border-t-2 border-slate-200 flex justify-end space-x-2 shrink-0">
                 <button
@@ -2566,7 +2629,7 @@ export default function ApplicationsPage() {
       {/* Add App Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white max-w-lg w-full p-6 space-y-4 rounded-lg border-2 border-slate-300 shadow-2xl">
+          <div className="bg-white max-w-2xl w-full p-6 space-y-4 rounded-lg border-2 border-slate-300 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b-2 border-slate-200">
               <h3 className="text-base font-bold text-slate-900">ลงทะเบียนระบบลูกใหม่</h3>
               <button
@@ -2849,6 +2912,23 @@ export default function ApplicationsPage() {
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* Portal Color, Icon & Custom Logo Picker */}
+              <div className="pt-1">
+                <PortalAppearancePicker
+                  appName={appName || "ระบบงานใหม่"}
+                  appCode={appCode || "new_app"}
+                  currentAppId={null}
+                  portalColor={newPortalColor}
+                  portalIcon={newPortalIcon}
+                  portalLogoUrl={newPortalLogoUrl}
+                  onChangeColor={setNewPortalColor}
+                  onChangeIcon={setNewPortalIcon}
+                  onChangeLogoUrl={setNewPortalLogoUrl}
+                  existingApps={apps}
+                  compact
+                />
               </div>
 
               <div className="pt-3 border-t-2 border-slate-200 flex justify-end space-x-2">

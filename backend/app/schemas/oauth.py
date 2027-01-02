@@ -102,6 +102,9 @@ class PortalAppItem(BaseModel):
     latency_ms: Optional[int] = None
     launch_url: Optional[str] = None
     portal_launch_url: Optional[str] = None
+    portal_color: Optional[str] = None
+    portal_icon: Optional[str] = None
+    portal_logo_url: Optional[str] = None
     redirect_uris: Optional[str] = None
     network_policy: Optional[str] = "ANYWHERE"
     is_vpn_locked: Optional[bool] = False

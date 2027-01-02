@@ -376,6 +376,9 @@ export interface ConnectedApp {
   client_id?: string | null;
   redirect_uris?: string | null;
   portal_launch_url?: string | null;
+  portal_color?: string | null;
+  portal_icon?: string | null;
+  portal_logo_url?: string | null;
   sso_enabled?: boolean;
   spoke_sso_status?: "ACTIVE" | "DISABLED" | "UNKNOWN" | string;
   spoke_framework_version?: string | null;
@@ -1059,6 +1062,9 @@ export const ciamApi = {
     vpn_restriction_mode?: string;
     allowed_network_cidrs?: string;
     portal_launch_url?: string;
+    portal_color?: string;
+    portal_icon?: string;
+    portal_logo_url?: string;
   }) =>
     fetchApi<ConnectedApp>("/applications", {
       method: "POST",
@@ -1078,6 +1084,9 @@ export const ciamApi = {
       client_secret?: string | null;
       redirect_uris?: string | null;
       portal_launch_url?: string | null;
+      portal_color?: string | null;
+      portal_icon?: string | null;
+      portal_logo_url?: string | null;
       sso_enabled?: boolean;
       sap_company_db?: string | null;
       sap_username?: string | null;
@@ -1101,6 +1110,9 @@ export const ciamApi = {
       client_secret?: string;
       redirect_uris?: string;
       portal_launch_url?: string;
+      portal_color?: string;
+      portal_icon?: string;
+      portal_logo_url?: string;
       sso_enabled?: boolean;
       sap_company_db?: string;
       sap_username?: string;
@@ -1787,6 +1799,9 @@ export interface PortalAppItem {
   latency_ms?: number;
   launch_url?: string;
   portal_launch_url?: string | null;
+  portal_color?: string | null;
+  portal_icon?: string | null;
+  portal_logo_url?: string | null;
   redirect_uris?: string;
   network_policy?: string;
   is_vpn_locked?: boolean;

@@ -11,19 +11,14 @@ import {
   markPasskeyEnrolledOnDevice,
 } from "@/lib/webauthn";
 import {
-  ExternalLink,
   ShieldCheck,
   RefreshCw,
   ArrowUpRight,
-  Boxes,
-  ClipboardCheck,
-  FileSpreadsheet,
   Building2,
   Layers,
   LogOut,
   User,
   Shield,
-  Sparkles,
   Inbox,
   Lock,
   Key,
@@ -33,20 +28,18 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  Activity,
   Search,
   X,
   AlertTriangle,
   Clock,
-  Monitor,
   Download,
-  Terminal,
   Sun,
   Moon,
   GripVertical,
   RotateCcw,
 } from "lucide-react";
 import { api, PortalAppItem, AdminUserOut } from "@/lib/api";
+import { PortalAppIcon, resolvePortalTheme } from "@/lib/portalBranding";
 import {
   useSessionWatchdog,
   checkSessionExpiration,
@@ -400,67 +393,6 @@ export default function PortalPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
-
-  const getAppTheme = (appCode: string) => {
-    switch (appCode.toLowerCase()) {
-      case "irm":
-        return {
-          icon: <Boxes className="w-5.5 h-5.5 text-white" />,
-          iconContainer: "bg-gradient-to-tr from-amber-500 to-orange-600 shadow-md shadow-amber-500/25",
-          cardGlow: "hover:border-amber-400/90 hover:shadow-amber-500/10",
-          btn: "bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white shadow-sm shadow-amber-500/25",
-        };
-      case "qms":
-        return {
-          icon: <ClipboardCheck className="w-5.5 h-5.5 text-white" />,
-          iconContainer: "bg-gradient-to-tr from-emerald-500 to-teal-600 shadow-md shadow-emerald-500/25",
-          cardGlow: "hover:border-emerald-400/90 hover:shadow-emerald-500/10",
-          btn: "bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-sm shadow-emerald-500/25",
-        };
-      case "qol":
-        return {
-          icon: <FileSpreadsheet className="w-5.5 h-5.5 text-white" />,
-          iconContainer: "bg-gradient-to-tr from-blue-500 to-indigo-600 shadow-md shadow-blue-500/25",
-          cardGlow: "hover:border-blue-400/90 hover:shadow-blue-500/10",
-          btn: "bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-sm shadow-blue-500/25",
-        };
-      case "sap_b1":
-        return {
-          icon: <Building2 className="w-5.5 h-5.5 text-white" />,
-          iconContainer: "bg-gradient-to-tr from-indigo-500 to-purple-600 shadow-md shadow-indigo-500/25",
-          cardGlow: "hover:border-indigo-400/90 hover:shadow-indigo-500/10",
-          btn: "bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white shadow-sm shadow-indigo-500/25",
-        };
-      case "mtpulse":
-        return {
-          icon: <Activity className="w-5.5 h-5.5 text-white" />,
-          iconContainer: "bg-gradient-to-tr from-cyan-500 to-blue-600 shadow-md shadow-cyan-500/25",
-          cardGlow: "hover:border-cyan-400/90 hover:shadow-cyan-500/10",
-          btn: "bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-700 hover:to-blue-700 text-white shadow-sm shadow-cyan-500/25",
-        };
-      case "wa_rdt2":
-        return {
-          icon: <Monitor className="w-5.5 h-5.5 text-white" />,
-          iconContainer: "bg-gradient-to-tr from-blue-600 to-slate-800 shadow-md shadow-blue-500/25",
-          cardGlow: "hover:border-blue-500/90 hover:shadow-blue-500/15",
-          btn: "bg-gradient-to-r from-blue-700 to-indigo-800 hover:from-blue-800 hover:to-indigo-900 text-white shadow-sm shadow-blue-700/25",
-        };
-      case "worksync":
-        return {
-          icon: <Layers className="w-5.5 h-5.5 text-white" />,
-          iconContainer: "bg-gradient-to-tr from-violet-500 to-fuchsia-600 shadow-md shadow-violet-500/25",
-          cardGlow: "hover:border-violet-400/90 hover:shadow-violet-500/10",
-          btn: "bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white shadow-sm shadow-violet-500/25",
-        };
-      default:
-        return {
-          icon: <Layers className="w-5.5 h-5.5 text-white" />,
-          iconContainer: "bg-gradient-to-tr from-slate-600 to-slate-800 shadow-md shadow-slate-500/25",
-          cardGlow: "hover:border-slate-400/90 hover:shadow-slate-500/10",
-          btn: "bg-gradient-to-r from-slate-700 to-slate-900 hover:from-slate-800 hover:to-black text-white shadow-sm shadow-slate-700/25",
-        };
-    }
-  };
 
   const isAdmin = currentUser?.role && currentUser.role !== "PORTAL_USER";
   const isDark = portalTheme === "dark";
@@ -994,7 +926,7 @@ export default function PortalPage() {
         {!loading && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
             {filteredApps.map((app) => {
-              const theme = getAppTheme(app.app_code);
+              const theme = resolvePortalTheme(app, apps);
               const isLaunching = launchingAppCode === app.app_code;
               const isSsoClientMode = app.connector_type === "SSO_ONLY" || app.connector_type === "SSO_CLIENT";
               const isOffline = app.health_status === "OFFLINE" && !isSsoClientMode;
@@ -1066,28 +998,24 @@ export default function PortalPage() {
                         : "border-slate-300/80 bg-slate-100/70 shadow-none opacity-80 hover:opacity-100 hover:border-slate-400"
                       : isDark
                       ? "bg-slate-900/90 backdrop-blur-md shadow-md hover:shadow-xl sm:hover:-translate-y-1 border-slate-700/90 hover:border-sky-500/70"
-                      : `bg-white/95 backdrop-blur-md shadow-2xs hover:shadow-lg sm:hover:-translate-y-1 border-slate-200/90 ${theme.cardGlow}`
+                      : `bg-white/95 backdrop-blur-md shadow-2xs hover:shadow-lg sm:hover:-translate-y-1 border-slate-200/90 ${theme.colorPreset.cardGlow}`
                   }`}
                 >
                   <div className="space-y-2.5">
                     {/* Top: App Icon, Grip Handle, Code & Status */}
                     <div className="flex items-start justify-between gap-2.5">
-                      {/* Compact Squircle 3D Icon - Grayed out when unavailable */}
-                      <div
-                        className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 ring-2 ${
-                          isDark ? "ring-slate-800" : "ring-white"
-                        } ${
+                      {/* Compact Squircle 3D Icon / Custom Logo - Grayed out when unavailable */}
+                      <PortalAppIcon
+                        app={app}
+                        theme={theme}
+                        isDark={isDark}
+                        grayscale={isOffline || isSpokeSsoDisabled || isVpnLocked || isVpnChecking}
+                        className={
                           isOffline || isSpokeSsoDisabled || isVpnLocked || isVpnChecking
-                            ? isDark
-                              ? "bg-slate-800 text-slate-500 shadow-none grayscale"
-                              : "bg-slate-200 text-slate-400 shadow-none grayscale"
-                            : isVpnConnected
-                            ? "bg-gradient-to-tr from-sky-500 to-blue-600 text-white shadow-md shadow-sky-500/25 group-hover:scale-105"
-                            : `${theme.iconContainer} group-hover:scale-105`
-                        }`}
-                      >
-                        {theme.icon}
-                      </div>
+                            ? ""
+                            : "group-hover:scale-105"
+                        }
+                      />
 
                       {/* Code Pill, Drag Grip & Live Status Indicators */}
                       <div className="flex flex-col items-end gap-1">
@@ -1248,12 +1176,12 @@ export default function PortalPage() {
                             ? "bg-slate-800 text-slate-400 border border-slate-700 cursor-wait shadow-none font-semibold"
                             : "bg-slate-200/70 text-slate-500 border border-slate-300/60 cursor-wait shadow-none font-semibold"
                           : isVpnConnected
-                          ? "bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white shadow-sky-500/20 cursor-pointer"
+                          ? `${theme.colorPreset.btn} cursor-pointer`
                           : isVpnLocked
                           ? isDark
                             ? "bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer shadow-none font-bold"
                             : "bg-slate-200/90 hover:bg-slate-300 text-slate-600 border border-slate-300 cursor-pointer shadow-none font-bold"
-                          : `${theme.btn} cursor-pointer`
+                          : `${theme.colorPreset.btn} cursor-pointer`
                       }`}
                     >
                       {isLaunching ? (

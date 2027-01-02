@@ -72,6 +72,9 @@ erDiagram
         string spoke_framework_version
         string network_policy
         int idle_timeout_minutes
+        string portal_color
+        string portal_icon
+        text portal_logo_url
         string health_status
     }
 
@@ -323,6 +326,21 @@ erDiagram
 | `GET /api/v1/backups/pull/latest` | M2M (`X-Backup-API-Key`) | Metadata + SHA-256 ของ Backup ล่าสุด (Rate Limit `30/min`) |
 | `GET /api/v1/backups/pull/latest/download` | M2M (`X-Backup-API-Key`) | ดาวน์โหลด Backup ล่าสุด + อัปเดต `last_pulled_at`/`last_pulled_by_ip` (`5602`) |
 | `GET /api/v1/backups/pull/{backup_code}/download` | M2M (`X-Backup-API-Key`) | ดาวน์โหลดตามรหัส `backup_code` (`5602`) |
+
+---
+
+## 9. ส่วนขยาย Data Model — Per-Spoke SSO Portal Branding (Sprint 95)
+
+### 9.1 คอลัมน์เพิ่มเติมใน `connected_applications`
+| คอลัมน์ | ชนิดข้อมูล | หน้าที่ |
+| :--- | :--- | :--- |
+| `portal_color` | `VARCHAR(40)` (nullable) | คีย์สีธีมการ์ดบน `/portal` (`amber`, `emerald`, `blue`, `indigo`, `cyan`, `violet`, `rose`, `lime`, `gold`, `teal`, `purple`, `crimson`, `sky`, `orange`, `fuchsia`, `cobalt`, `mint`, `slate`) |
+| `portal_icon` | `VARCHAR(60)` (nullable) | คีย์ไอคอนมาตรฐาน Lucide (30 แบบ ตรวจสอบผ่าน `app/core/portal_branding.py`) |
+| `portal_logo_url` | `TEXT` (nullable) | โลโก้เฉพาะของระบบ (รองรับ `https://`/`http://` ผ่าน `validate_outbound_service_url` หรือ Base64 PNG/JPEG/WebP/GIF/ICO ไม่เกิน 200 KB; ปฏิเสธ SVG Data URI ดิบเพื่อป้องกัน XSS) |
+
+- Endpoints ที่เกี่ยวข้อง: `POST /api/v1/applications`, `GET /api/v1/applications`, `GET /api/v1/applications/{app_id}/credentials`, `PATCH /api/v1/applications/{app_id}` (ใช้ `model_fields_set` เพื่อให้ส่ง `portal_logo_url: ""` ล้างค่าเป็น `NULL` ได้), และ `GET /api/v1/oauth/portal/apps`
+- นโยบายกันซ้ำ: **Soft Warning** ฝั่ง UI เท่านั้น (ไม่บล็อกการบันทึกฝั่ง Backend) พร้อม Auto-pick สี/ไอคอนที่ยังว่างตอนลงทะเบียนระบบใหม่ และ Backfill ค่าเริ่มต้นที่ไม่ซ้ำกันผ่าน `init_db()` โดยไม่ทับค่าที่ Admin ตั้งไว้
+
 
 ### 8.3 Audit Event IDs ที่เพิ่มใหม่ (`audit_events.py`)
 - **`5305`** (`BACKUP_EXECUTED`, `SYNC`, `INFO`): `BACKUP_CREATED`, `BACKUP_FAILED`
